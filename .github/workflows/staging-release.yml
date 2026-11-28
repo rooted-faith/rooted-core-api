@@ -164,7 +164,8 @@ jobs:
           RENDER_REGISTRY_CREDENTIAL_ID: ${{ secrets.RENDER_REGISTRY_CREDENTIAL_ID }}
           RENDER_ENVIRONMENT_STG_ID: ${{ secrets.RENDER_ENVIRONMENT_STG_ID }}
           STAGING_URL: https://api-stg.rootedfaith.app
-          IMAGE: ${{ needs.publish.outputs.image }}
+          # Deploy the immutable tag, not the digest reference.
+          IMAGE: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:${{ needs.validate.outputs.image_tag }}
           RELEASE: ${{ needs.validate.outputs.release }}
         run: scripts/deploy-staging-render.sh "$IMAGE" "$RELEASE" | tee -a "$GITHUB_OUTPUT"
 
@@ -176,16 +177,18 @@ jobs:
           REVISION: ${{ needs.validate.outputs.revision }}
           IMAGE_TAG: ${{ needs.validate.outputs.image_tag }}
           RELEASE: ${{ needs.validate.outputs.release }}
-          IMAGE: ${{ needs.publish.outputs.image }}
+          IMAGE: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:${{ needs.validate.outputs.image_tag }}
+          DIGEST_IMAGE: ${{ needs.publish.outputs.image }}
           PREVIOUS_IMAGE: ${{ steps.deploy.outputs.previous_image }}
           SMOKE: ${{ steps.deploy.outputs.smoke || 'not run' }}
         run: |
           jq -n --arg ref "$REF" --arg run "$RUN_URL" --arg revision "$REVISION" --arg image_tag "$IMAGE_TAG" \
-            --arg release "$RELEASE" --arg image "$IMAGE" --arg previous_image "$PREVIOUS_IMAGE" --arg smoke "$SMOKE" \
+            --arg release "$RELEASE" --arg image "$IMAGE" --arg digest_image "$DIGEST_IMAGE" \
+            --arg previous_image "$PREVIOUS_IMAGE" --arg smoke "$SMOKE" \
             --arg deployed_at "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
             '{environment: "staging", ref: $ref, revision: $revision, image_tag: $image_tag, release: $release,
-              image: $image, previous_image: $previous_image, smoke: $smoke, deployed_at: $deployed_at, run: $run,
-              migration: "pending operator check"}' >release-record.json
+              image: $image, digest_image: $digest_image, previous_image: $previous_image, smoke: $smoke,
+              deployed_at: $deployed_at, run: $run, migration: "pending operator check"}' >release-record.json
           {
             echo "### Staging deployment"
             echo '```json'

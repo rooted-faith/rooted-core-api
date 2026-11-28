@@ -7,9 +7,9 @@ DEPLOY="${ROOT_DIR}/scripts/deploy-staging-render.sh"
 WORK="$(mktemp -d)"
 trap 'rm -rf "${WORK}"' EXIT
 
-IMAGE="ghcr.io/rooted-faith/rooted-core-api@sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
-OLD_IMAGE="ghcr.io/rooted-faith/rooted-core-api@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 RELEASE="stg.261128.1"
+IMAGE="ghcr.io/rooted-faith/rooted-core-api:${RELEASE}"
+OLD_IMAGE="ghcr.io/rooted-faith/rooted-core-api:stg.261127.1"
 
 pass_count=0
 fail_count=0
@@ -74,7 +74,8 @@ if [[ "${method}" == "POST" && "${url}" == *"/deploys" ]]; then
 fi
 
 if [[ "${method}" == "PATCH" && "${url}" == *"/services/"* ]]; then
-  if [[ -n "${IMAGE_AFTER_PATCH:-}" ]]; then
+  # IMAGE_AFTER_PATCH may be set to empty to simulate a blank Render imagePath.
+  if [[ -n "${IMAGE_AFTER_PATCH+x}" ]]; then
     echo "${IMAGE_AFTER_PATCH}" >"${state_dir}/service-image"
   else
     echo "${WANTED_IMAGE}" >"${state_dir}/service-image"
@@ -91,7 +92,7 @@ fi
 
 if [[ "${method}" == "GET" && "${url}" == *"/services/"* ]]; then
   img="$(cat "${state_dir}/service-image" 2>/dev/null || echo "${FAKE_SERVICE_IMAGE}")"
-  echo "{\"image\":{\"imagePath\":\"${img}\"}}"
+  echo "{\"id\":\"srv-stg\",\"imagePath\":\"${img}\"}"
   exit 0
 fi
 
@@ -147,6 +148,7 @@ run_deploy
 check "deploy exits 0" test "${actual_exit}" -eq 0
 check "deploy lists deploys before mutating" has "${calls}" "/deploys?limit=1"
 check "deploy patches service image" has "${calls}" "--request PATCH"
+check "deploy patches the immutable tag" has "${calls}" "\"imagePath\": \"${IMAGE}\""
 check "deploy triggers a new deploy" has "${calls}" "--request POST"
 check "deploy writes staging VERSION" has "${calls}" "/env-groups/evg-stg/env-vars/VERSION"
 check "deploy records previous image" has "${output}" "previous_image=${OLD_IMAGE}"
@@ -182,6 +184,22 @@ check "readiness failure reports" has "${output}" "smoke=failed"
 IMAGE_AFTER_PATCH="${OLD_IMAGE}" run_deploy
 check "wrong running image fails" test "${actual_exit}" -ne 0
 check "wrong running image explains" has "${output}" "still runs"
+
+IMAGE_AFTER_PATCH="" run_deploy
+check "empty running image fails" test "${actual_exit}" -ne 0
+check "empty running image explains" has "${output}" "still runs"
+
+set +e
+digest_out="$(
+  PATH="${WORK}/bin:${PATH}" RENDER_API_KEY=rk RENDER_SERVICE_ID=s RENDER_OWNER_ID=o \
+    RENDER_REGISTRY_CREDENTIAL_ID=c RENDER_ENVIRONMENT_STG_ID=e STAGING_URL=https://x \
+    "${DEPLOY}" "ghcr.io/rooted-faith/rooted-core-api@sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" \
+    "${RELEASE}" 2>&1
+)"
+digest_exit=$?
+set -e
+check "digest image refs are refused" test "${digest_exit}" -ne 0
+check "digest image refs explain tag shape" has "${digest_out}" "immutable staging tag reference"
 
 set +e
 usage_out="$(
