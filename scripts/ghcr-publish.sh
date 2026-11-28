@@ -2,6 +2,7 @@
 # Publish a locally built image to GHCR under an immutable staging tag (ADR 0017).
 #   - The local image's org.opencontainers.image.revision label must equal <revision>.
 #   - A tag that already exists is never overwritten. Matching revision digests are reused.
+#   - Login before probing: private GHCR packages reject anonymous imagetools inspect (401).
 # Prints key=value lines for $GITHUB_OUTPUT: digest, image (digest reference), reused.
 #
 # Usage: ghcr-publish.sh <local-image> <image-tag> <revision>
@@ -31,6 +32,10 @@ if [[ "${local_revision}" != "${revision}" ]]; then
   exit 1
 fi
 
+# Authenticate before any registry probe. Private packages return 401 to anonymous pulls,
+# which must not be confused with "tag missing" or block first publication.
+echo "${REGISTRY_TOKEN}" | docker login "${registry}" -u "${REGISTRY_USER}" --password-stdin >/dev/null
+
 probe_remote_tag() {
   # Prints: missing | exists <revision> <digest> | error <message>
   local inspect_out
@@ -55,7 +60,6 @@ probe_remote_tag() {
 probe="$(probe_remote_tag)"
 case "${probe}" in
   missing)
-    echo "${REGISTRY_TOKEN}" | docker login "${registry}" -u "${REGISTRY_USER}" --password-stdin >/dev/null
     docker tag "${local_image}" "${remote}:${tag}"
     docker push "${remote}:${tag}" >/dev/null
     probe="$(probe_remote_tag)"

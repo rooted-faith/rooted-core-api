@@ -86,6 +86,9 @@ lacks() { [[ "$1" != *"$2"* ]]; }
 FAKE_REMOTE_MISSING=1 FAKE_LOCAL_REV="${REV}" run_publish rooted-core-api:ci stg.261128.1 "${REV}"
 check "new tag exits 0" test "${actual_exit}" -eq 0
 check "new tag logs in" has "${calls}" "docker login ghcr.io"
+check "new tag logs in before probe" test \
+  "$(grep -n 'docker login' <<<"${calls}" | head -1 | cut -d: -f1)" -lt \
+  "$(grep -n 'imagetools inspect' <<<"${calls}" | head -1 | cut -d: -f1)"
 check "new tag pushes" has "${calls}" "docker push ghcr.io/${IMAGE_NAME}:stg.261128.1"
 check "new tag prints digest" has "${output}" "digest=${DIGEST}"
 check "new tag prints image ref" has "${output}" "image=ghcr.io/${IMAGE_NAME}@${DIGEST}"
@@ -94,6 +97,7 @@ check "new tag is not reused" has "${output}" "reused=false"
 FAKE_REMOTE_MISSING= FAKE_REMOTE_REV="${REV}" FAKE_REMOTE_DIGEST="${DIGEST}" FAKE_LOCAL_REV="${REV}" \
   run_publish rooted-core-api:ci stg.261128.1 "${REV}"
 check "rerun exits 0" test "${actual_exit}" -eq 0
+check "rerun logs in before probe" has "${calls}" "docker login ghcr.io"
 check "rerun does not push" lacks "${calls}" "docker push"
 check "rerun reuses" has "${output}" "reused=true"
 check "rerun prints digest" has "${output}" "digest=${DIGEST}"
@@ -110,6 +114,7 @@ check "label mismatch explains" has "${output}" "revision label ${OTHER}"
 
 FAKE_FAIL="imagetools inspect" FAKE_LOCAL_REV="${REV}" run_publish rooted-core-api:ci stg.261128.1 "${REV}"
 check "inspect failure fails closed" test "${actual_exit}" -ne 0
+check "inspect failure still logs in first" has "${calls}" "docker login ghcr.io"
 check "inspect failure does not push" lacks "${calls}" "docker push"
 
 FAKE_REMOTE_MISSING=1 FAKE_FAIL="push" FAKE_LOCAL_REV="${REV}" \
