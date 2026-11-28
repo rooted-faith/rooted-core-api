@@ -25,9 +25,8 @@ if [[ "${branch}" =~ ^spike/${slug}$ ]]; then
   exit 0
 fi
 
-# Issue number is a Linear id: optional lowercase team key + digits
-# (e.g. roo-39) or a bare number (legacy).
-if [[ "${branch}" =~ ^(${topic_types})/([a-z]+-)?[0-9]+-${slug}$ ]]; then
+# The issue is the Linear id of team ROO, lowercased (docs/agents/issue-tracker.md).
+if [[ "${branch}" =~ ^(${topic_types})/roo-[0-9]+-${slug}$ ]]; then
   exit 0
 fi
 
@@ -39,10 +38,10 @@ Expected one of:
   develop
   release/<major>.<minor>.<patch>          e.g. release/1.4.0
   spike/<short-description>                e.g. spike/explore-calendar
-  <type>/<issue-number>-<short-description> e.g. feat/roo-39-bible-reader
+  <type>/roo-<number>-<short-description>  e.g. feat/roo-39-bible-reader-book-selector
 
 Types: feat fix hotfix refactor perf test docs chore build ci
-Issue number: Linear id (roo-39) or bare digits (39)
+Issue: the Linear id (roo-39), not a GitHub issue number
 Short description: lowercase a-z, 0-9, single hyphens only
 EOF
 exit 1
