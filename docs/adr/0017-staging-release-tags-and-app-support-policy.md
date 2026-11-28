@@ -35,6 +35,7 @@ Continuous deployment from `main` can replace the backend while an installed App
 - Compatible API changes do not require raising the minimum. For breaking changes, coordinate the replacement App, policy change, and backend deployment; request-level enforcement must cover Apps already running.
 - An older App without version checking or build identity cannot be made to display the update screen remotely. Introduce that capability before depending on it for a breaking rollout, and specify handling of missing or invalid client identity before enforcement.
 - Backend rollback and minimum-version policy rollback must be considered together: a lowered support minimum must never admit an App incompatible with the selected backend.
+- Amended 2026-11-28 (ROO-171, ROO-183): the per-platform policies and the environment-wide enforcement mode (`compatible` / `enforced`) are environment-local System settings in namespace `app_support`, operated through the existing admin setting API and Portal screen. Policy lookup and the request gate read the same settings at request time, so a policy change or an enforcement toggle needs no tag, image build, or restart. Adopting this needs one backend release per environment. A missing mode is `compatible`; an invalid or unreadable mode never relaxes the gate.
 
 ### Policy lookup failure
 

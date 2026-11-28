@@ -8,8 +8,8 @@ from uuid import UUID, uuid4
 from portal.application.rbac.commands import BulkIdsCommand, DeleteCommand
 from portal.application.system.commands import CreateSettingCommand, UpdateSettingCommand
 from portal.application.system.results import CreateIdResult, SettingListResult, SettingResult
-from portal.domain.app_support.constants import APP_SUPPORT_SETTING_NAMESPACE, AppPlatform
-from portal.domain.app_support.policy import InvalidAppSupportPolicy, parse_platform_policy
+from portal.domain.app_support.constants import APP_SUPPORT_ENFORCEMENT_SETTING_KEY, APP_SUPPORT_SETTING_NAMESPACE, AppPlatform
+from portal.domain.app_support.policy import InvalidAppSupportPolicy, parse_enforcement, parse_platform_policy
 from portal.domain.system.constants import SettingValueType, SystemErrorCode
 from portal.domain.system.entities import Setting
 from portal.exceptions.responses import BadRequestException, ConflictErrorException, NotFoundException
@@ -62,11 +62,20 @@ class SettingService:
         def invalid(detail: str, reasons: list[str]) -> BadRequestException:
             return BadRequestException(detail=detail, error_code=SystemErrorCode.SETTING_VALUE_INVALID.value, context={"reasons": reasons})
 
+        if setting_key == APP_SUPPORT_ENFORCEMENT_SETTING_KEY:
+            if value_type != SettingValueType.STRING.value:
+                raise invalid(f"{namespace}.{setting_key} must have value_type string", [f"value_type: must be string, got {value_type!r}"])
+            try:
+                parse_enforcement(value)
+            except InvalidAppSupportPolicy as exc:
+                raise invalid("Invalid App support enforcement mode", exc.reasons) from None
+            return
+
         try:
             platform = AppPlatform(setting_key)
         except ValueError:
-            platforms = ", ".join(item.value for item in AppPlatform)
-            raise invalid(f"{namespace} setting_key must be one of: {platforms}", [f"setting_key: unknown platform {setting_key!r}"]) from None
+            keys = ", ".join([*(item.value for item in AppPlatform), APP_SUPPORT_ENFORCEMENT_SETTING_KEY])
+            raise invalid(f"{namespace} setting_key must be one of: {keys}", [f"setting_key: unknown key {setting_key!r}"]) from None
         if value_type != SettingValueType.OBJECT.value:
             raise invalid(f"{namespace} settings must have value_type object", [f"value_type: must be object, got {value_type!r}"])
         try:
@@ -130,6 +139,8 @@ class SettingService:
                 remark=command.remark,
             )
         )
+        # A reader may have cached "no setting" for this key (the App support enforcement mode does).
+        await self._cache.invalidate(namespace, setting_key)
         return CreateIdResult(id=setting_id)
 
     @distributed_trace()
