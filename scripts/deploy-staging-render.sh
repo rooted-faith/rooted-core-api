@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# Point the staging Render service at a published image digest, set VERSION, wait for the
+# Point the staging Render service at a published immutable image tag, set VERSION, wait for the
 # asynchronous deploy to finish, verify image identity, then smoke-test /healthz (ADR 0017).
 # Waits for any in-progress deploy before starting another. Does not cancel active rollouts.
 # A failed smoke or status check is reported; there is no automatic rollback.
 #
-# Usage: deploy-staging-render.sh <registry>/<image>@sha256:<digest> <stg.YYMMDD.N>
+# Usage: deploy-staging-render.sh <registry>/<image>:<stg.YYMMDD.N> <stg.YYMMDD.N>
 #   RENDER_API_KEY RENDER_SERVICE_ID RENDER_OWNER_ID RENDER_REGISTRY_CREDENTIAL_ID
 #   RENDER_ENVIRONMENT_STG_ID STAGING_URL
 #   POLL_INTERVAL ACTIVE_WAIT_INTERVAL SMOKE_DELAY SMOKE_TRIES SMOKE_INTERVAL (seconds)
@@ -23,15 +23,19 @@ active_wait_interval="${ACTIVE_WAIT_INTERVAL:-10}"
 api_base="https://api.render.com/v1"
 
 if [[ -z "${image}" || -z "${release}" ]]; then
-  echo "Usage: $0 <registry>/<image>@sha256:<digest> <stg.YYMMDD.N>" >&2
-  exit 1
-fi
-if [[ ! "${image}" =~ ^[a-z0-9./_-]+@sha256:[0-9a-f]{64}$ ]]; then
-  echo "${image} is not a digest reference" >&2
+  echo "Usage: $0 <registry>/<image>:<stg.YYMMDD.N> <stg.YYMMDD.N>" >&2
   exit 1
 fi
 if [[ ! "${release}" =~ ^stg\.[0-9]{6}\.[1-9][0-9]*$ ]]; then
   echo "${release} is not a staging release tag" >&2
+  exit 1
+fi
+if [[ ! "${image}" =~ ^[a-z0-9./_-]+:stg\.[0-9]{6}\.[1-9][0-9]*$ ]]; then
+  echo "${image} is not an immutable staging tag reference (registry/image:stg.YYMMDD.N)" >&2
+  exit 1
+fi
+if [[ "${image##*:}" != "${release}" ]]; then
+  echo "image tag ${image##*:} does not match release ${release}" >&2
   exit 1
 fi
 if [[ -z "${api_key}" || -z "${service_id}" || -z "${owner_id}" || -z "${credential_id}" || -z "${env_group_id}" || -z "${url}" ]]; then
@@ -54,7 +58,24 @@ render_curl() {
 }
 
 service_image_path() {
-  render_curl GET "/services/${service_id}" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("image",{}).get("imagePath",""))'
+  # GET /services/{id} returns imagePath on the service root (PATCH uses nested image.imagePath).
+  render_curl GET "/services/${service_id}" | python3 -c '
+import json,sys
+body=json.load(sys.stdin)
+service=body.get("service", body)
+path=service.get("imagePath") or (service.get("image") or {}).get("imagePath") or ""
+print(path)
+'
+}
+
+image_matches_selected() {
+  local running="$1"
+  local wanted="$2"
+  local release_tag="$3"
+  [[ -n "${running}" ]] || return 1
+  [[ "${running}" == "${wanted}" ]] && return 0
+  [[ "${running}" == *":${release_tag}" ]] && return 0
+  return 1
 }
 
 deploy_status() {
@@ -147,7 +168,7 @@ echo "deploy_id=${deploy_id}"
 wait_for_deploy "${deploy_id}"
 
 running="$(service_image_path)"
-if [[ "${running}" != "${image}" && "${running}" != *"${image#*@}"* ]]; then
+if ! image_matches_selected "${running}" "${image}" "${release}"; then
   echo "${service_id} still runs ${running}, expected ${image}" >&2
   exit 1
 fi
