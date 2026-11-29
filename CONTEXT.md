@@ -198,12 +198,24 @@ _Avoid_: treating unassigned as an error state, restoring a former Group on rejo
 A block placed by administrative removal that stops the person joining or applying through any invitation until an Owner or Admin lifts it. Voluntary departure creates none.
 _Avoid_: blocking voluntary leavers, letting a direct invitation bypass it
 
-**Prayer request**:
-A prayer need explicitly published on a fellowship prayer wall. Others may mark **prayed** (代禱) and leave a response.
-_Avoid_: DM, chat message
+**Prayer request (代禱事項)**:
+A prayer need explicitly published to a chosen internal **Content audience**, like a Post. Others in the audience may mark **prayed** and leave an **Encouragement**. Never published for public reading.
+_Avoid_: DM, chat message, conflating with **Personal prayer**
 
-**Encouragement**:
-Short response tied to a prayer request — lightweight, not a nested forum.
+**Prayed (代禱)**:
+A person's acknowledgement that they prayed for a **Prayer request**. Counted once per person per request, however often they tap or retry; who prayed is not listed.
+_Avoid_: a like or reaction count that grows with repeated taps
+
+**Answered (蒙應允)**:
+The outcome an author gives their own **Prayer request**, optionally with a note on what happened. The request stays readable; it no longer takes new prayer. Distinct from **Withdrawal**, which removes the request.
+_Avoid_: treating withdrawal as answered, letting someone else mark another person's request answered
+
+**Comment (留言)**:
+A short, flat response to one publication, readable by that publication's current audience only. The author may withdraw it. An author who keeps their own publication after a transfer does not keep its comment thread.
+_Avoid_: nested replies, carrying comments into a wider audience
+
+**Encouragement (鼓勵)**:
+A **Comment** on a **Prayer request**: the same contract, named for its purpose.
 
 **Share (亮光)**:
 An explicitly published devotional insight or faith response for a chosen internal **Content audience**, optionally associated with a **Daily lesson**. Unlike a **Post**, a Share is never published for public reading.

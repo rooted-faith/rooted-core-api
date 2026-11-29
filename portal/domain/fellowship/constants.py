@@ -62,6 +62,10 @@ class FellowshipErrorCode(str, Enum):
     PUBLICATION_NOT_PINNABLE = "FELLOWSHIP_PUBLICATION_NOT_PINNABLE"
     CARE_REQUEST_NOT_FOUND = "FELLOWSHIP_CARE_REQUEST_NOT_FOUND"
     INVALID_CARE_STATUS = "FELLOWSHIP_INVALID_CARE_STATUS"
+    NOT_A_PRAYER_REQUEST = "FELLOWSHIP_NOT_A_PRAYER_REQUEST"
+    INVALID_PRAYER_OUTCOME = "FELLOWSHIP_INVALID_PRAYER_OUTCOME"
+    PRAYER_ANSWERED = "FELLOWSHIP_PRAYER_ANSWERED"
+    COMMENT_NOT_FOUND = "FELLOWSHIP_COMMENT_NOT_FOUND"
 
 
 FELLOWSHIP_MANAGER_ROLES = frozenset({FellowshipRole.OWNER, FellowshipRole.ADMIN})
@@ -172,11 +176,16 @@ DEFAULT_FELLOWSHIP_MAX_GROUP_MEMBERS = 15
 
 
 class PublicationKind(str, Enum):
-    """Text publications sharing one publication identity; Prayer requests and Gatherings join later (ROO-133, ROO-135)."""
+    """Publications sharing one identity, audience, and comment contract; Gatherings join later (ROO-135)."""
 
     POST = "post"
     SHARE = "share"
     ANNOUNCEMENT = "announcement"
+    PRAYER = "prayer"
+
+
+# Only these kinds may ever be published for public reading (ROO-139); Prayer requests and Shares stay internal.
+PUBLIC_PUBLICATION_KINDS = frozenset({PublicationKind.POST, PublicationKind.ANNOUNCEMENT})
 
 
 class AudienceScope(str, Enum):
@@ -196,3 +205,23 @@ class PublicationStatus(str, Enum):
 
 PUBLICATION_TITLE_MAX_LENGTH = 120
 PUBLICATION_BODY_MAX_LENGTH = 5000
+
+
+class PrayerOutcome(str, Enum):
+    """A Prayer request's outcome, set by its author. Answering is not withdrawal: an answered request stays readable."""
+
+    ONGOING = "ongoing"
+    ANSWERED = "answered"
+
+
+PRAYER_ANSWER_NOTE_MAX_LENGTH = 1000
+
+
+class CommentStatus(str, Enum):
+    """`withdrawn` is the comment author's own removal; nobody reads it afterwards."""
+
+    ACTIVE = "active"
+    WITHDRAWN = "withdrawn"
+
+
+COMMENT_BODY_MAX_LENGTH = 1000

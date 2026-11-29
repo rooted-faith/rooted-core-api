@@ -10,7 +10,7 @@ from .fellowship import (
     FellowshipMembership,
     FellowshipReentryRestriction,
 )
-from .publication import FellowshipPublication, FellowshipPublicationAudienceGroup
+from .publication import FellowshipPublication, FellowshipPublicationAudienceGroup, FellowshipPublicationComment, FellowshipPublicationPrayer
 
 __all__ = [
     "FellowshipApplication",
@@ -22,5 +22,7 @@ __all__ = [
     "FellowshipMembership",
     "FellowshipPublication",
     "FellowshipPublicationAudienceGroup",
+    "FellowshipPublicationComment",
+    "FellowshipPublicationPrayer",
     "FellowshipReentryRestriction",
 ]

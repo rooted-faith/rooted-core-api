@@ -19,6 +19,7 @@ from portal.domain.fellowship.constants import (
     InvitationStatus,
     InvitationValidity,
     InvitationViewerState,
+    PrayerOutcome,
     PublicationKind,
     PublicationStatus,
 )
@@ -199,6 +200,22 @@ class PublicationViewerResult(BaseModel):
     can_withdraw: bool
     can_hide: bool
     can_pin: bool
+    can_comment: bool
+    can_pray: bool
+    has_prayed: bool
+    can_update_prayer_outcome: bool
+
+
+class PrayerResult(BaseModel):
+    """A Prayer request's outcome and how many distinct people prayed. Participant identities are never listed.
+
+    `prayer_count` is None on the own-content path, like the comment count: it is the old audience's participation.
+    """
+
+    outcome: PrayerOutcome
+    answered_at: Optional[datetime] = None
+    answer_note: Optional[str] = None
+    prayer_count: Optional[int] = None
 
 
 class PublicationResult(BaseModel):
@@ -215,11 +232,34 @@ class PublicationResult(BaseModel):
     pinned_at: Optional[datetime] = None
     created_at: datetime
     edited_at: Optional[datetime] = None
+    prayer: Optional[PrayerResult] = None
+    comment_count: Optional[int] = None
     viewer: PublicationViewerResult
 
 
 class PublicationPageResult(BaseModel):
     items: list[PublicationResult] = Field(default_factory=list)
+    page: int
+    page_size: int
+    total: int
+    total_pages: int
+
+
+class CommentViewerResult(BaseModel):
+    can_withdraw: bool
+
+
+class CommentResult(BaseModel):
+    id: UUID
+    publication_id: UUID
+    body: str
+    author: PublicationAuthorResult
+    created_at: datetime
+    viewer: CommentViewerResult
+
+
+class CommentPageResult(BaseModel):
+    items: list[CommentResult] = Field(default_factory=list)
     page: int
     page_size: int
     total: int

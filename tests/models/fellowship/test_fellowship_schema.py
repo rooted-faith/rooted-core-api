@@ -73,3 +73,23 @@ def test_care_tables_key_on_membership_and_keep_request_and_tracking_apart() -> 
     assert "uq_care_tracking_membership" in {index.name for index in FellowshipCareTracking.__table__.indexes}
     columns = set(FellowshipCareRequest.__table__.columns.keys()) | set(FellowshipCareTracking.__table__.columns.keys())
     assert not {"note", "notes", "content", "body"} & columns
+
+
+def test_prayer_and_comment_tables_hang_off_one_publication() -> None:
+    from portal.models.fellowship import FellowshipPublication, FellowshipPublicationComment, FellowshipPublicationPrayer
+
+    assert {(model.__table__.schema, model.__tablename__) for model in (FellowshipPublicationComment, FellowshipPublicationPrayer)} == {
+        ("fellowship", "publication_comment"),
+        ("fellowship", "publication_prayer"),
+    }
+    assert {
+        "ck_publication_prayer_outcome_prayer_only",
+        "ck_publication_prayer_outcome",
+        "ck_publication_answered_at_matches_outcome",
+        "ck_publication_answer_note_answered_only",
+    } <= {constraint.name for constraint in FellowshipPublication.__table__.constraints}
+    assert "uq_publication_prayer_publication_id_user_id" in {constraint.name for constraint in FellowshipPublicationPrayer.__table__.constraints}
+    comment_fks = {tuple(element.parent.name for element in fk.elements): fk.ondelete for fk in FellowshipPublicationComment.__table__.foreign_key_constraints}
+    assert comment_fks == {("publication_id", "fellowship_id"): "CASCADE", ("author_user_id",): "CASCADE", ("author_membership_id",): "SET NULL"}
+    [prayer_user_fk] = FellowshipPublicationPrayer.__table__.columns["user_id"].foreign_keys
+    assert prayer_user_fk.ondelete == "CASCADE"

@@ -34,6 +34,9 @@ async def committed():
     if await session.fetchval("SELECT to_regclass('fellowship.publication') IS NULL OR to_regclass('fellowship.publication_audience_group') IS NULL"):
         await session.close()
         pytest.skip("ROO-131 tables are not migrated yet (docs/migrations/roo-131-fellowship-publications-checklist.md)")
+    if await session.fetchval("SELECT to_regclass('fellowship.publication_comment') IS NULL OR to_regclass('fellowship.publication_prayer') IS NULL"):
+        await session.close()
+        pytest.skip("The publication reads need the ROO-133 schema (docs/migrations/roo-133-fellowship-prayer-comments-checklist.md)")
     rows = Committed(session)
     try:
         yield rows

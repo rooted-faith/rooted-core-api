@@ -2,10 +2,13 @@ import logging
 import sys
 from logging.config import fileConfig
 
+from alembic.ddl.impl import ComparisonResult
+from alembic.ddl.postgresql import PostgresqlImpl
 from sqlalchemy import engine_from_config, pool
 
 from alembic import context
 from portal.config import settings
+from portal.libs.database.check_constraint_literals import changed_check_literals
 from portal.libs.database.orm import Base
 from portal.models import *  # noqa
 
@@ -70,6 +73,21 @@ _emit_env_startup_logs()
 # my_important_option = config.get_main_option("my_important_option")
 # ... etc.
 config.set_main_option("sqlalchemy.url", settings.SQLALCHEMY_DATABASE_URI)
+
+
+class RootedPostgresqlImpl(PostgresqlImpl):
+    """PostgreSQL impl that notices a changed CHECK body, not only an added or removed CHECK name.
+
+    Alembic's default `compare_check_constraint` always answers "equal", so widening an existing
+    CHECK (e.g. a new `kind` value) produced no operation and `alembic check` passed. Re-using
+    `__dialect__` replaces the registered PostgreSQL impl; autogenerate then emits drop + add.
+    """
+
+    __dialect__ = "postgresql"
+
+    def compare_check_constraint(self, metadata_constraint, reflected_constraint) -> ComparisonResult:
+        difference = changed_check_literals(str(metadata_constraint.sqltext), str(reflected_constraint.sqltext))
+        return ComparisonResult.Equal() if difference is None else ComparisonResult.Different(difference)
 
 
 def include_name(name, type_, parent_names):
