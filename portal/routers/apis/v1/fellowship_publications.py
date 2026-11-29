@@ -1,4 +1,4 @@
-"""Posts, Shares, and Announcements with explicit audiences (ADR 0017 / ROO-131).
+"""Posts, Shares, Announcements, and Prayer requests with explicit audiences, plus prayer and comments (ADR 0017 / ROO-131, ROO-133).
 
 Mounted under `/fellowships`. Every read and mutation is authorized on the server from the caller's
 current membership; a publication the caller may not read answers `404 FELLOWSHIP_PUBLICATION_NOT_FOUND`.
@@ -10,11 +10,15 @@ from uuid import UUID
 from dependency_injector.wiring import Provide, inject
 from fastapi import Depends, Query, status
 
-from portal.application.fellowship.commands import PublicationListQuery
+from portal.application.fellowship.commands import CommentListQuery, PublicationListQuery
 from portal.application.fellowship.fellowship_publication_service import FellowshipPublicationService
 from portal.application.fellowship.mappers import (
+    add_comment_to_command,
     audience_options_to_api,
+    comment_page_to_api,
+    comment_to_api,
     edit_publication_to_command,
+    prayer_outcome_to_command,
     publication_page_to_api,
     publication_to_api,
     publish_to_command,
@@ -25,11 +29,15 @@ from portal.libs.contexts.user_context import get_user_context
 from portal.libs.depends.rate_limiters import WRITE_RATE_LIMITERS
 from portal.routers.auth_router import AuthRouter
 from portal.serializers.apis.v1.fellowship_publications import (
+    AddCommentRequest,
     AudienceOptionsResponse,
+    CommentPageResponse,
+    CommentResponse,
     EditPublicationRequest,
     PublicationPageResponse,
     PublicationResponse,
     PublishRequest,
+    UpdatePrayerOutcomeRequest,
 )
 
 router: AuthRouter = AuthRouter()
@@ -52,7 +60,7 @@ def _auth_user_id():
 @inject
 async def list_publications(
     fellowship_id: UUID,
-    kind: Optional[str] = Query(default=None, description="post | share | announcement"),
+    kind: Optional[str] = Query(default=None, description="post | share | announcement | prayer"),
     pinned: Optional[bool] = Query(default=None, description="true: pinned Announcements only; false: unpinned only"),
     page: int = Query(default=0, ge=0),
     page_size: int = Query(default=20, ge=1, le=100),
@@ -72,7 +80,7 @@ async def list_publications(
 @inject
 async def get_audience_options(
     fellowship_id: UUID,
-    kind: str = Query(..., description="post | share | announcement"),
+    kind: str = Query(..., description="post | share | announcement | prayer"),
     publication_service: FellowshipPublicationService = Depends(Provide[Container.fellowship_publication_service]),
 ) -> AudienceOptionsResponse:
     result = await publication_service.audience_options(auth_user_id=_auth_user_id(), fellowship_id=fellowship_id, kind=kind)
@@ -86,7 +94,7 @@ async def get_audience_options(
     status_code=status.HTTP_201_CREATED,
     dependencies=[*WRITE_RATE_LIMITERS],
     operation_id="publish_fellowship_publication",
-    summary="Publish a Post, Share, or Announcement to an explicit audience",
+    summary="Publish a Post, Share, Announcement, or Prayer request to an explicit audience",
 )
 @inject
 async def publish(
@@ -187,3 +195,94 @@ async def unpin_publication(
 ) -> PublicationResponse:
     result = await publication_service.unpin(auth_user_id=_auth_user_id(), fellowship_id=fellowship_id, publication_id=publication_id)
     return publication_to_api(result)
+
+
+@router.put(
+    "/{fellowship_id}/publications/{publication_id}/prayer-outcome",
+    response_model=PublicationResponse,
+    response_model_by_alias=True,
+    dependencies=[*WRITE_RATE_LIMITERS],
+    operation_id="update_fellowship_prayer_outcome",
+    summary="Mark your Prayer request answered or ongoing (author only; withdrawal is separate)",
+)
+@inject
+async def update_prayer_outcome(
+    fellowship_id: UUID,
+    publication_id: UUID,
+    request: UpdatePrayerOutcomeRequest,
+    publication_service: FellowshipPublicationService = Depends(Provide[Container.fellowship_publication_service]),
+) -> PublicationResponse:
+    command = prayer_outcome_to_command(fellowship_id, publication_id, request)
+    return publication_to_api(await publication_service.update_prayer_outcome(auth_user_id=_auth_user_id(), command=command))
+
+
+@router.put(
+    "/{fellowship_id}/publications/{publication_id}/prayed",
+    response_model=PublicationResponse,
+    response_model_by_alias=True,
+    dependencies=[*WRITE_RATE_LIMITERS],
+    operation_id="pray_for_fellowship_prayer_request",
+    summary="Mark that you prayed (代禱); counted once per person, so repeats and retries change nothing",
+)
+@inject
+async def pray(
+    fellowship_id: UUID, publication_id: UUID, publication_service: FellowshipPublicationService = Depends(Provide[Container.fellowship_publication_service])
+) -> PublicationResponse:
+    result = await publication_service.pray(auth_user_id=_auth_user_id(), fellowship_id=fellowship_id, publication_id=publication_id)
+    return publication_to_api(result)
+
+
+@router.get(
+    "/{fellowship_id}/publications/{publication_id}/comments",
+    response_model=CommentPageResponse,
+    response_model_by_alias=True,
+    operation_id="list_fellowship_publication_comments",
+    summary="List comments (Encouragements on Prayer requests), oldest first",
+)
+@inject
+async def list_comments(
+    fellowship_id: UUID,
+    publication_id: UUID,
+    page: int = Query(default=0, ge=0),
+    page_size: int = Query(default=50, ge=1, le=100),
+    publication_service: FellowshipPublicationService = Depends(Provide[Container.fellowship_publication_service]),
+) -> CommentPageResponse:
+    query = CommentListQuery(fellowship_id=fellowship_id, publication_id=publication_id, page=page, page_size=page_size)
+    return comment_page_to_api(await publication_service.list_comments(auth_user_id=_auth_user_id(), query=query))
+
+
+@router.post(
+    "/{fellowship_id}/publications/{publication_id}/comments",
+    response_model=CommentResponse,
+    response_model_by_alias=True,
+    status_code=status.HTTP_201_CREATED,
+    dependencies=[*WRITE_RATE_LIMITERS],
+    operation_id="add_fellowship_publication_comment",
+    summary="Comment on, or encourage, a publication you can respond to",
+)
+@inject
+async def add_comment(
+    fellowship_id: UUID,
+    publication_id: UUID,
+    request: AddCommentRequest,
+    publication_service: FellowshipPublicationService = Depends(Provide[Container.fellowship_publication_service]),
+) -> CommentResponse:
+    command = add_comment_to_command(fellowship_id, publication_id, request)
+    return comment_to_api(await publication_service.add_comment(auth_user_id=_auth_user_id(), command=command))
+
+
+@router.post(
+    "/{fellowship_id}/publications/{publication_id}/comments/{comment_id}/withdraw",
+    status_code=status.HTTP_204_NO_CONTENT,
+    dependencies=[*WRITE_RATE_LIMITERS],
+    operation_id="withdraw_fellowship_publication_comment",
+    summary="Withdraw your own comment (author only)",
+)
+@inject
+async def withdraw_comment(
+    fellowship_id: UUID,
+    publication_id: UUID,
+    comment_id: UUID,
+    publication_service: FellowshipPublicationService = Depends(Provide[Container.fellowship_publication_service]),
+) -> None:
+    await publication_service.withdraw_comment(auth_user_id=_auth_user_id(), fellowship_id=fellowship_id, publication_id=publication_id, comment_id=comment_id)

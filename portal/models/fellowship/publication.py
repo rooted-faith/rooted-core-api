@@ -11,21 +11,25 @@ from portal.models.mixins import AuditMixin, DeletedMixin
 
 
 class FellowshipPublication(ModelBase, AuditMixin, DeletedMixin):
-    """One internal publication with a fixed audience. Prayer requests and Gatherings reuse this identity later."""
+    """One internal publication with a fixed audience. Gatherings reuse this identity later."""
 
     __extra_table_args__ = (
-        sa.CheckConstraint("kind IN ('post', 'share', 'announcement')", name="kind"),
+        sa.CheckConstraint("kind IN ('post', 'share', 'announcement', 'prayer')", name="kind"),
         sa.CheckConstraint("audience_scope IN ('fellowship', 'groups')", name="audience_scope"),
         sa.CheckConstraint("status IN ('active', 'hidden', 'withdrawn')", name="status"),
         sa.CheckConstraint("kind = 'share' OR lesson_date IS NULL", name="lesson_date_share_only"),
         sa.CheckConstraint("kind = 'announcement' OR pinned_at IS NULL", name="pinned_announcement_only"),
+        sa.CheckConstraint("(kind = 'prayer') = (prayer_outcome IS NOT NULL)", name="prayer_outcome_prayer_only"),
+        sa.CheckConstraint("prayer_outcome IS NULL OR prayer_outcome IN ('ongoing', 'answered')", name="prayer_outcome"),
+        sa.CheckConstraint("(prayer_outcome IS NOT DISTINCT FROM 'answered') = (answered_at IS NOT NULL)", name="answered_at_matches_outcome"),
+        sa.CheckConstraint("answer_note IS NULL OR prayer_outcome = 'answered'", name="answer_note_answered_only"),
         sa.UniqueConstraint("id", "fellowship_id"),
         sa.Index("ix_publication_fellowship_id_kind_created_at", "fellowship_id", "kind", "created_at"),
-        {"comment": "Fellowship Post, Share, or Announcement; audience is fixed at publication (ADR 0017)"},
+        {"comment": "Fellowship Post, Share, Announcement, or Prayer request; audience is fixed at publication (ADR 0017)"},
     )
 
     fellowship_id = Column(UUID, sa.ForeignKey(FellowshipFellowship.id, ondelete="CASCADE"), nullable=False, comment="FK to fellowship.fellowship")
-    kind = Column(sa.String(32), nullable=False, comment="post|share|announcement")
+    kind = Column(sa.String(32), nullable=False, comment="post|share|announcement|prayer")
     author_user_id = Column(
         UUID, sa.ForeignKey(AppUser.id, ondelete="SET NULL"), nullable=True, index=True, comment="Author End user (app.user.id); null after account deletion"
     )
@@ -45,6 +49,9 @@ class FellowshipPublication(ModelBase, AuditMixin, DeletedMixin):
     pinned_by_user_id = Column(UUID, sa.ForeignKey(AppUser.id, ondelete="SET NULL"), nullable=True, comment="End user who pinned it")
     status_changed_at = Column(sa.DateTime(timezone=True), nullable=True, comment="When withdrawn or hidden")
     status_changed_by_user_id = Column(UUID, sa.ForeignKey(AppUser.id, ondelete="SET NULL"), nullable=True, comment="Author who withdrew or manager who hid")
+    prayer_outcome = Column(sa.String(16), nullable=True, comment="Prayer requests only: ongoing|answered; withdrawal is status, never an outcome")
+    answered_at = Column(sa.DateTime(timezone=True), nullable=True, comment="When the author marked the Prayer request answered")
+    answer_note = Column(sa.Text, nullable=True, comment="Optional author note on how the prayer was answered")
 
 
 class FellowshipPublicationAudienceGroup(ModelBase, AuditMixin):
@@ -67,3 +74,50 @@ class FellowshipPublicationAudienceGroup(ModelBase, AuditMixin):
     publication_id = Column(UUID, nullable=False, comment="FK to fellowship.publication (same Fellowship)")
     fellowship_id = Column(UUID, nullable=False, comment="Fellowship of both the publication and the Group")
     group_id = Column(UUID, nullable=False, index=True, comment="FK to fellowship.group (same Fellowship)")
+
+
+class FellowshipPublicationComment(ModelBase, AuditMixin):
+    """A comment (an Encouragement on a Prayer request) on one publication. It stays with that publication; audiences never widen."""
+
+    __extra_table_args__ = (
+        sa.ForeignKeyConstraint(["publication_id", "fellowship_id"], [FellowshipPublication.id, FellowshipPublication.fellowship_id], ondelete="CASCADE"),
+        sa.CheckConstraint("status IN ('active', 'withdrawn')", name="status"),
+        sa.CheckConstraint("(status = 'withdrawn') = (withdrawn_at IS NOT NULL)", name="withdrawn_at_matches_status"),
+        sa.Index("ix_publication_comment_publication_id_created_at", "publication_id", "created_at"),
+        {"comment": "Comments and Encouragements on Fellowship publications (ROO-133); readable only through the publication's audience"},
+    )
+
+    publication_id = Column(UUID, nullable=False, comment="FK to fellowship.publication (same Fellowship)")
+    fellowship_id = Column(UUID, nullable=False, comment="Fellowship of the publication")
+    author_user_id = Column(
+        UUID,
+        sa.ForeignKey(AppUser.id, ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+        comment="Comment author (app.user.id); account deletion deletes the comment",
+    )
+    author_membership_id = Column(
+        UUID,
+        sa.ForeignKey(FellowshipMembership.id, ondelete="SET NULL"),
+        nullable=True,
+        comment="Membership the author wrote under; withdrawal rights end with it",
+    )
+    body = Column(sa.Text, nullable=False, comment="Comment text; never rewritten by moderators")
+    status = Column(sa.String(16), nullable=False, server_default="active", comment="active|withdrawn")
+    withdrawn_at = Column(sa.DateTime(timezone=True), nullable=True, comment="When the author withdrew it")
+
+
+class FellowshipPublicationPrayer(ModelBase, AuditMixin):
+    """One End user's "prayed" (代禱) on one Prayer request. The unique pair keeps repeated taps and retries from inflating the count."""
+
+    __extra_table_args__ = (
+        sa.UniqueConstraint("publication_id", "user_id"),
+        {"comment": "Prayer acknowledgements on Prayer requests (ROO-133), unique per End user and request"},
+    )
+
+    publication_id = Column(
+        UUID, sa.ForeignKey(FellowshipPublication.id, ondelete="CASCADE"), nullable=False, comment="FK to fellowship.publication (a Prayer request)"
+    )
+    user_id = Column(
+        UUID, sa.ForeignKey(AppUser.id, ondelete="CASCADE"), nullable=False, index=True, comment="End user who prayed; account deletion deletes the row"
+    )

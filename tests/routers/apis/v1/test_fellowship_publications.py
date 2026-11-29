@@ -12,8 +12,8 @@ from pydantic import ValidationError
 
 from portal.application.fellowship.fellowship_publication_service import FellowshipPublicationService
 from portal.domain.app.entities import EndUser
-from portal.domain.fellowship.constants import AudienceScope, FellowshipErrorCode, FellowshipRole, PublicationStatus
-from portal.domain.fellowship.entities import Publication, PublicationReader
+from portal.domain.fellowship.constants import AudienceScope, CommentStatus, FellowshipErrorCode, FellowshipRole, PublicationStatus
+from portal.domain.fellowship.entities import Publication, PublicationComment, PublicationReader
 from portal.libs.contexts.user_context import UserContext
 from portal.routers.apis.v1 import fellowship_publications as publications_router_module
 from portal.routers.apis.v1.fellowship_publications import (
@@ -33,17 +33,28 @@ from tests.routers.apis.v1.test_fellowship_lifecycle import World as LifecycleWo
 
 
 class StubPublications:
-    """In-memory publications; `list_readable` mirrors the SQL filter rather than calling the domain rule."""
+    """In-memory publications; `list_readable` mirrors the SQL filter rather than calling the domain rule.
+
+    Prayer is a set of (publication, End user) pairs, like the database's unique pair, so a repeat cannot add a row.
+    """
 
     def __init__(self, groups):
         self.groups = groups
         self.rows: dict[UUID, Publication] = {}
+        self.prayers: set[tuple[UUID, UUID]] = set()
+        self.comments: dict[UUID, PublicationComment] = {}
 
     async def insert_publication(self, publication: Publication) -> None:
         self.rows[publication.id] = publication
 
     def _with_author(self, publication: Publication) -> Publication:
-        return publication.model_copy(update={"author_display_name": self.groups.display_names.get(publication.author_user_id)})
+        return publication.model_copy(
+            update={
+                "author_display_name": self.groups.display_names.get(publication.author_user_id),
+                "prayer_count": sum(1 for publication_id, _ in self.prayers if publication_id == publication.id),
+                "comment_count": sum(1 for item in self.comments.values() if item.publication_id == publication.id and item.status == CommentStatus.ACTIVE),
+            }
+        )
 
     async def get_publication(self, *, fellowship_id: UUID, publication_id: UUID):
         publication = self.rows.get(publication_id)
@@ -74,6 +85,39 @@ class StubPublications:
 
     async def set_pinned(self, *, publication_id: UUID, pinned_at, pinned_by_user_id) -> None:
         self.rows[publication_id] = self.rows[publication_id].model_copy(update={"pinned_at": pinned_at})
+
+    async def set_prayer_outcome(self, *, publication_id: UUID, outcome, answered_at, answer_note) -> None:
+        self.rows[publication_id] = self.rows[publication_id].model_copy(
+            update={"prayer_outcome": outcome, "answered_at": answered_at, "answer_note": answer_note}
+        )
+
+    async def add_prayer(self, *, publication_id: UUID, user_id: UUID) -> None:
+        self.prayers.add((publication_id, user_id))
+
+    async def prayed_publication_ids(self, *, user_id: UUID, publication_ids: list[UUID]) -> set[UUID]:
+        return {publication_id for publication_id, person in self.prayers if person == user_id and publication_id in publication_ids}
+
+    async def insert_comment(self, comment: PublicationComment) -> None:
+        self.comments[comment.id] = comment
+
+    def _comment_with_author(self, comment: PublicationComment) -> PublicationComment:
+        return comment.model_copy(update={"author_display_name": self.groups.display_names.get(comment.author_user_id)})
+
+    async def get_comment(self, *, fellowship_id: UUID, publication_id: UUID, comment_id: UUID):
+        comment = self.comments.get(comment_id)
+        if comment is None or comment.fellowship_id != fellowship_id or comment.publication_id != publication_id:
+            return None
+        return self._comment_with_author(comment)
+
+    async def list_comments(self, *, publication_id: UUID, page: int, page_size: int):
+        items = sorted(
+            (item for item in self.comments.values() if item.publication_id == publication_id and item.status == CommentStatus.ACTIVE),
+            key=lambda item: item.created_at,
+        )
+        return [self._comment_with_author(item) for item in items[page * page_size : (page + 1) * page_size]], len(items)
+
+    async def withdraw_comment(self, *, comment_id: UUID, withdrawn_at) -> None:
+        self.comments[comment_id] = self.comments[comment_id].model_copy(update={"status": CommentStatus.WITHDRAWN})
 
 
 class World(LifecycleWorld):
@@ -173,8 +217,8 @@ def two_groups(world: World):
     return admin, leader_a, member_a, leader_b, member_b, unassigned
 
 
-async def setup(monkeypatch):
-    world = World(monkeypatch)
+async def setup(monkeypatch, world_class=None):
+    world = (world_class or World)(monkeypatch)
     admin, leader_a, member_a, leader_b, member_b, unassigned = two_groups(world)
     group_a = await world.grouped(leader_a, member_a, name="A")
     group_b = await world.grouped(leader_b, member_b, name="B")
@@ -207,7 +251,17 @@ async def test_member_publishes_a_fellowship_wide_post_with_a_camel_case_contrac
     assert (payload["title"], payload["body"]) == ("Picnic", "See you Saturday")
     assert payload["audience"] == {"scope": "fellowship", "groups": [], "visibleToManagers": True}
     assert payload["author"] == {"userId": str(people["member_a"].id), "displayName": "Mia"}
-    assert payload["viewer"] == {"canEdit": True, "canWithdraw": True, "canHide": False, "canPin": False}
+    assert payload["viewer"] == {
+        "canEdit": True,
+        "canWithdraw": True,
+        "canHide": False,
+        "canPin": False,
+        "canComment": True,
+        "canPray": False,
+        "hasPrayed": False,
+        "canUpdatePrayerOutcome": False,
+    }
+    assert (payload["prayer"], payload["commentCount"]) == (None, 0)
     assert payload["isPinned"] is False and payload["lessonDate"] is None and payload["editedAt"] is None
     assert await world.readers(payload["id"], people) == EVERYONE
 
@@ -253,7 +307,7 @@ async def test_audience_targets_must_be_groups_of_the_same_fellowship(monkeypatc
     await expect_error(world.publish(world.owner, scope="groups"), 400, FellowshipErrorCode.INVALID_AUDIENCE)
     await expect_error(world.publish(world.owner, groups=[group_a, group_a]), 400, FellowshipErrorCode.INVALID_AUDIENCE)
     await expect_error(world.publish(world.owner, scope="everyone"), 400, FellowshipErrorCode.INVALID_AUDIENCE)
-    await expect_error(world.publish(world.owner, kind="prayer"), 400, FellowshipErrorCode.INVALID_PUBLICATION_KIND)
+    await expect_error(world.publish(world.owner, kind="gathering"), 400, FellowshipErrorCode.INVALID_PUBLICATION_KIND)
     await expect_error(world.publish(people["member_a"], fellowship_id=other_fellowship), 403, FellowshipErrorCode.NOT_MEMBER)
     assert world.publications.rows == {}
 
@@ -371,7 +425,16 @@ async def test_managers_hide_without_rewriting_and_the_author_keeps_view_and_wit
     assert await world.readers(payload["id"], people) == {"owner", "admin", "member_a"}
     as_author = await world.read(people["member_a"], payload["id"])
     assert (as_author["status"], as_author["body"]) == ("hidden", "Original words")
-    assert as_author["viewer"] == {"canEdit": False, "canWithdraw": True, "canHide": False, "canPin": False}
+    assert as_author["viewer"] == {
+        "canEdit": False,
+        "canWithdraw": True,
+        "canHide": False,
+        "canPin": False,
+        "canComment": False,
+        "canPray": False,
+        "hasPrayed": False,
+        "canUpdatePrayerOutcome": False,
+    }
     await expect_error(world.edit(people["member_a"], payload["id"]), 409, FellowshipErrorCode.PUBLICATION_HIDDEN)
     await world.withdraw(people["member_a"], payload["id"])
     assert await world.readers(payload["id"], people) == set()
@@ -448,7 +511,16 @@ async def test_transfer_keeps_content_in_its_group_and_leaves_the_author_view_an
 
     as_author = await world.read(people["member_a"], mine["id"])
     assert as_author["audience"]["groups"] == [{"id": group_a, "name": "A", "status": "active"}]
-    assert as_author["viewer"] == {"canEdit": False, "canWithdraw": True, "canHide": False, "canPin": False}
+    assert as_author["viewer"] == {
+        "canEdit": False,
+        "canWithdraw": True,
+        "canHide": False,
+        "canPin": False,
+        "canComment": False,
+        "canPray": False,
+        "hasPrayed": False,
+        "canUpdatePrayerOutcome": False,
+    }
     await expect_error(world.edit(people["member_a"], mine["id"]), 403, FellowshipErrorCode.PERMISSION_DENIED)
     assert await world.readers(theirs["id"], people) == {"owner", "admin", "leader_a"}
     assert "member_a" in await world.readers(b_history["id"], people)
@@ -511,7 +583,16 @@ async def test_rejoining_does_not_restore_rights_over_publications_written_befor
     await expect_error(world.read(people["member_a"], group_post["id"]), 404, FellowshipErrorCode.PUBLICATION_NOT_FOUND)
     await expect_error(world.read(people["member_a"], hidden_post["id"]), 404, FellowshipErrorCode.PUBLICATION_NOT_FOUND)
     as_ordinary_reader = await world.read(people["member_a"], wide_post["id"])
-    assert as_ordinary_reader["viewer"] == {"canEdit": False, "canWithdraw": False, "canHide": False, "canPin": False}
+    assert as_ordinary_reader["viewer"] == {
+        "canEdit": False,
+        "canWithdraw": False,
+        "canHide": False,
+        "canPin": False,
+        "canComment": True,
+        "canPray": False,
+        "hasPrayed": False,
+        "canUpdatePrayerOutcome": False,
+    }
     await expect_error(world.edit(people["member_a"], wide_post["id"]), 403, FellowshipErrorCode.PERMISSION_DENIED)
     await expect_error(world.withdraw(people["member_a"], wide_post["id"]), 403, FellowshipErrorCode.PERMISSION_DENIED)
     assert set(await world.feed_ids(people["member_a"])) == {wide_post["id"]}

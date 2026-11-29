@@ -11,12 +11,14 @@ from portal.domain.fellowship.constants import (
     AudienceScope,
     CareRequestStatus,
     CareTrackingStatus,
+    CommentStatus,
     FellowshipDiscoverability,
     FellowshipRole,
     GroupStatus,
     InvitationAdmissionPolicy,
     InvitationStatus,
     InvitationValidity,
+    PrayerOutcome,
     PublicationKind,
     PublicationStatus,
     leads_group,
@@ -150,10 +152,11 @@ class FellowshipReentryRestriction(BaseModel):
 
 
 class Publication(BaseModel):
-    """A Post, Share, or Announcement in one Fellowship, addressed to an explicit audience.
+    """A Post, Share, Announcement, or Prayer request in one Fellowship, addressed to an explicit audience.
 
     The audience is fixed at publication: editing never changes it, and a wider audience needs a new
-    publication. `audience_group_ids` is empty for a Fellowship-wide audience.
+    publication. `audience_group_ids` is empty for a Fellowship-wide audience. The prayer fields are
+    set for Prayer requests only; the counts are read-time aggregates.
     """
 
     model_config = ConfigDict(from_attributes=True)
@@ -175,6 +178,27 @@ class Publication(BaseModel):
     pinned_at: Optional[datetime] = None
     created_at: datetime
     edited_at: Optional[datetime] = None
+    prayer_outcome: Optional[PrayerOutcome] = None
+    answered_at: Optional[datetime] = None
+    answer_note: Optional[str] = None
+    prayer_count: int = Field(default=0, description="Distinct End users who prayed; retries never add to it")
+    comment_count: int = Field(default=0, description="Comments not withdrawn")
+
+
+class PublicationComment(BaseModel):
+    """A comment on one publication; on a Prayer request it is an Encouragement. It never moves to another publication."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    publication_id: UUID
+    fellowship_id: UUID
+    author_user_id: Optional[UUID] = None
+    author_membership_id: Optional[UUID] = Field(default=None, description="Withdrawal follows this membership, like publication authorship")
+    author_display_name: Optional[str] = None
+    body: str
+    status: CommentStatus = CommentStatus.ACTIVE
+    created_at: datetime
 
 
 class PublicationReader(BaseModel):

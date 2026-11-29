@@ -4,7 +4,15 @@ from datetime import date, datetime
 from typing import Optional, Protocol
 from uuid import UUID
 
-from portal.domain.fellowship.constants import ApplicationStatus, CareTrackingStatus, FellowshipRole, MembershipEndReason, PublicationKind, PublicationStatus
+from portal.domain.fellowship.constants import (
+    ApplicationStatus,
+    CareTrackingStatus,
+    FellowshipRole,
+    MembershipEndReason,
+    PrayerOutcome,
+    PublicationKind,
+    PublicationStatus,
+)
 from portal.domain.fellowship.entities import (
     Fellowship,
     FellowshipApplication,
@@ -17,6 +25,7 @@ from portal.domain.fellowship.entities import (
     FellowshipMembershipSummary,
     FellowshipReentryRestriction,
     Publication,
+    PublicationComment,
     PublicationReader,
 )
 
@@ -132,7 +141,7 @@ class FellowshipGroupRepositoryPort(Protocol):
 
 
 class PublicationRepositoryPort(Protocol):
-    """Persistence for Posts, Shares, and Announcements and their audience Groups.
+    """Persistence for publications, their audience Groups, comments, and prayer acknowledgements.
 
     Nothing here reads journals, personal prayers, or Lesson notes: a Share is written explicitly by
     its author, never mirrored from private data.
@@ -159,6 +168,30 @@ class PublicationRepositoryPort(Protocol):
         ...
 
     async def set_pinned(self, *, publication_id: UUID, pinned_at: Optional[datetime], pinned_by_user_id: Optional[UUID]) -> None: ...
+
+    async def set_prayer_outcome(self, *, publication_id: UUID, outcome: PrayerOutcome, answered_at: Optional[datetime], answer_note: Optional[str]) -> None:
+        """Active Prayer requests only."""
+        ...
+
+    async def add_prayer(self, *, publication_id: UUID, user_id: UUID) -> None:
+        """Record that `user_id` prayed; a repeat, retry, or concurrent duplicate changes nothing (unique per pair in the database)."""
+        ...
+
+    async def prayed_publication_ids(self, *, user_id: UUID, publication_ids: list[UUID]) -> set[UUID]:
+        """Which of these publications `user_id` has prayed for."""
+        ...
+
+    async def insert_comment(self, comment: PublicationComment) -> None: ...
+
+    async def get_comment(self, *, fellowship_id: UUID, publication_id: UUID, comment_id: UUID) -> Optional[PublicationComment]:
+        """Any status; the caller applies the rule."""
+        ...
+
+    async def list_comments(self, *, publication_id: UUID, page: int, page_size: int) -> tuple[list[PublicationComment], int]:
+        """One page of comments not withdrawn, oldest first."""
+        ...
+
+    async def withdraw_comment(self, *, comment_id: UUID, withdrawn_at: datetime) -> None: ...
 
 
 class FellowshipCareRepositoryPort(Protocol):

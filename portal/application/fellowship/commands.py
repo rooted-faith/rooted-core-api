@@ -131,6 +131,30 @@ class PublicationListQuery(BaseModel):
     page_size: int = Field(default=20, ge=1, le=100)
 
 
+class UpdatePrayerOutcomeCommand(BaseModel):
+    """The author marks their Prayer request answered (optionally with a note) or ongoing again."""
+
+    fellowship_id: UUID
+    publication_id: UUID
+    outcome: str
+    answer_note: Optional[str] = None
+
+
+class AddCommentCommand(BaseModel):
+    """A comment, or an Encouragement on a Prayer request; the author is the caller."""
+
+    fellowship_id: UUID
+    publication_id: UUID
+    body: str
+
+
+class CommentListQuery(BaseModel):
+    fellowship_id: UUID
+    publication_id: UUID
+    page: int = Field(default=0, ge=0)
+    page_size: int = Field(default=50, ge=1, le=100)
+
+
 class UpdateCareTrackingCommand(BaseModel):
     """A care manager sets the follow-up state of another member's care."""
 

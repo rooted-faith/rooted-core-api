@@ -35,6 +35,8 @@ from .fellowship import (
     FellowshipMembership,
     FellowshipPublication,
     FellowshipPublicationAudienceGroup,
+    FellowshipPublicationComment,
+    FellowshipPublicationPrayer,
     FellowshipReentryRestriction,
 )
 from .push import PushDevice, PushNotification, PushNotificationDelivery
@@ -62,6 +64,8 @@ __all__ = [
     "FellowshipMembership",
     "FellowshipPublication",
     "FellowshipPublicationAudienceGroup",
+    "FellowshipPublicationComment",
+    "FellowshipPublicationPrayer",
     "FellowshipReentryRestriction",
     # rbac
     "AuthRole",

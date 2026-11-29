@@ -4,6 +4,7 @@ from uuid import UUID
 
 from portal.application.fellowship.commands import (
     AcceptCovenantCommand,
+    AddCommentCommand,
     AssignGroupMemberCommand,
     ChangeMemberRoleCommand,
     CreateFellowshipCommand,
@@ -16,6 +17,7 @@ from portal.application.fellowship.commands import (
     TransferGroupMemberCommand,
     TransferOwnershipCommand,
     UpdateCareTrackingCommand,
+    UpdatePrayerOutcomeCommand,
 )
 from portal.application.fellowship.results import (
     AdmissionResult,
@@ -25,6 +27,8 @@ from portal.application.fellowship.results import (
     CareRecordListResult,
     CareRecordResult,
     CareRequestResult,
+    CommentPageResult,
+    CommentResult,
     FellowshipListResult,
     FellowshipResult,
     GroupDetailResult,
@@ -72,11 +76,15 @@ from portal.serializers.apis.v1.fellowship_groups import (
     TransferOwnershipRequest,
 )
 from portal.serializers.apis.v1.fellowship_publications import (
+    AddCommentRequest,
     AudienceOptionsResponse,
+    CommentPageResponse,
+    CommentResponse,
     EditPublicationRequest,
     PublicationPageResponse,
     PublicationResponse,
     PublishRequest,
+    UpdatePrayerOutcomeRequest,
 )
 
 
@@ -228,3 +236,19 @@ def care_record_to_api(result: CareRecordResult) -> CareRecordResponse:
 
 def care_record_list_to_api(result: CareRecordListResult) -> CareRecordListResponse:
     return CareRecordListResponse.model_validate(result.model_dump())
+
+
+def prayer_outcome_to_command(fellowship_id: UUID, publication_id: UUID, request: UpdatePrayerOutcomeRequest) -> UpdatePrayerOutcomeCommand:
+    return UpdatePrayerOutcomeCommand(fellowship_id=fellowship_id, publication_id=publication_id, outcome=request.outcome, answer_note=request.answer_note)
+
+
+def add_comment_to_command(fellowship_id: UUID, publication_id: UUID, request: AddCommentRequest) -> AddCommentCommand:
+    return AddCommentCommand(fellowship_id=fellowship_id, publication_id=publication_id, body=request.body)
+
+
+def comment_to_api(result: CommentResult) -> CommentResponse:
+    return CommentResponse.model_validate(result.model_dump())
+
+
+def comment_page_to_api(result: CommentPageResult) -> CommentPageResponse:
+    return CommentPageResponse.model_validate(result.model_dump())
