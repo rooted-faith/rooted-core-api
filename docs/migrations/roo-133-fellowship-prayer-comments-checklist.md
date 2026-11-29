@@ -4,7 +4,7 @@ Agents must **not** add, modify, or delete files under `alembic/versions/`. The 
 
 ## Status
 
-**Revision not generated yet.** The delta was checked on a throwaway database (`rooted-core-roo133`): `alembic upgrade head`, then the reference DDL below, then `alembic check` reported no new upgrade operations. All real-PostgreSQL Fellowship tests passed there, none skipped. Until the revision is applied, the publication routes fail (the list query reads the new columns), and `tests/infrastructure/persistence/repositories/fellowship/test_fellowship_prayer_comment_repository.py` skips.
+**Revision generated:** `alembic/versions/2026_11_29_1654-306380eca910.py` (revises `14a08beef2c8`). Autogenerate reported the changed `ck_publication_kind` through the `env.py` hook and emitted its drop + re-create in both directions. On the local database it upgraded, downgraded, and upgraded again cleanly. `alembic check` reported no new upgrade operations, `ck_publication_kind` lists `'prayer'`, and all 81 real-PostgreSQL Fellowship tests passed with none skipped. The publication routes fail on any database without this revision, and `tests/infrastructure/persistence/repositories/fellowship/test_fellowship_prayer_comment_repository.py` skips there.
 
 ## Changed CHECK: `ck_publication_kind`
 
