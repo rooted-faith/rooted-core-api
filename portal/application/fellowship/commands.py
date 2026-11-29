@@ -48,3 +48,43 @@ class JoinByInvitationCommand(BaseModel):
 
     token: str
     covenant_accepted: bool
+
+
+class CreateGroupCommand(BaseModel):
+    """Owner/Admin creates a Group with its first Group Leader, who must be an Unassigned Member."""
+
+    fellowship_id: UUID
+    name: str = Field(..., min_length=1, max_length=100)
+    leader_user_id: UUID
+
+
+class AssignGroupMemberCommand(BaseModel):
+    """Owner/Admin places an Unassigned Member (possibly themselves) into a Group."""
+
+    fellowship_id: UUID
+    group_id: UUID
+    user_id: UUID
+
+
+class ChangeMemberRoleCommand(BaseModel):
+    """Change another person's role; the Owner role only moves through ownership transfer."""
+
+    fellowship_id: UUID
+    user_id: UUID
+    role: str
+
+
+class TransferOwnershipCommand(BaseModel):
+    """The Owner hands ownership to another member and becomes an Admin."""
+
+    fellowship_id: UUID
+    new_owner_user_id: UUID
+
+
+class MemberFilter(BaseModel):
+    """Member list filters; they narrow the caller's authorized view, never widen it."""
+
+    name: Optional[str] = None
+    role: Optional[str] = None
+    group_id: Optional[UUID] = None
+    unassigned: Optional[bool] = None

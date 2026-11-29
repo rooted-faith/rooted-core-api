@@ -59,6 +59,7 @@ class RootContainer(containers.DeclarativeContainer):
     preferences_service = app.preferences_service
     fellowship_service = app.fellowship_service
     fellowship_admission_service = app.fellowship_admission_service
+    fellowship_group_service = app.fellowship_group_service
     app_auth_service = app.app_auth_service
     app_apple_auth_service = app.app_apple_auth_service
     app_google_auth_service = app.app_google_auth_service

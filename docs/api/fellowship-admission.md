@@ -154,6 +154,6 @@ The usual error envelope: `{"detail": "…", "error_code": "…"}`. Every refusa
 ## Not in this contract
 
 - Removing members and lifting reentry restrictions (ROO-129).
-- Group assignment after admission (ROO-127).
+- Group assignment after admission: see [fellowship-groups.md](fellowship-groups.md) (ROO-127).
 - Notifications for applications and outcomes.
 - Anonymous invitation preview before sign-in.

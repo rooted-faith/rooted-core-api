@@ -23,20 +23,33 @@ class FellowshipFellowship(ModelBase, AuditMixin, DeletedMixin):
     )
 
 
+class FellowshipGroup(ModelBase, AuditMixin, DeletedMixin):
+    """A Group within one Fellowship. Reorganization creates new Groups; old ones are archived, never reused."""
+
+    __extra_table_args__ = (sa.UniqueConstraint("id", "fellowship_id"), {"comment": "Group (小組) inside a Fellowship; archived_at set by ROO-129 archival"})
+
+    fellowship_id = Column(UUID, sa.ForeignKey(FellowshipFellowship.id, ondelete="CASCADE"), nullable=False, index=True, comment="FK to fellowship.fellowship")
+    name = Column(sa.String(100), nullable=False, comment="Group display name")
+    archived_at = Column(sa.DateTime(timezone=True), nullable=True, comment="When archived; null while operating")
+
+
 class FellowshipMembership(ModelBase, AuditMixin, DeletedMixin):
-    """End-user participation in a Fellowship."""
+    """End-user participation in a Fellowship, with at most one Group."""
 
     __extra_table_args__ = (
         sa.CheckConstraint("role IN ('owner', 'admin', 'group_leader', 'member')", name="role"),
+        sa.CheckConstraint("role <> 'group_leader' OR group_id IS NOT NULL", name="group_leader_has_group"),
+        sa.ForeignKeyConstraint(["group_id", "fellowship_id"], [FellowshipGroup.id, FellowshipGroup.fellowship_id]),
         sa.Index("uq_membership_active_user", "fellowship_id", "user_id", unique=True, postgresql_where=sa.text("is_deleted = false")),
         sa.Index("uq_membership_one_owner", "fellowship_id", unique=True, postgresql_where=sa.text("role = 'owner' AND is_deleted = false")),
-        {"comment": "Fellowship membership with covenant acceptance and fixed roles"},
+        {"comment": "Fellowship membership with covenant acceptance, fixed roles, and at most one Group"},
     )
 
     fellowship_id = Column(UUID, sa.ForeignKey(FellowshipFellowship.id, ondelete="CASCADE"), nullable=False, index=True, comment="FK to fellowship.fellowship")
     user_id = Column(UUID, sa.ForeignKey(AppUser.id, ondelete="CASCADE"), nullable=False, index=True, comment="FK to app.user.id (End user)")
     role = Column(sa.String(32), nullable=False, comment="owner|admin|group_leader|member")
     covenant_accepted_at = Column(sa.DateTime(timezone=True), nullable=True, comment="When the member explicitly accepted the Covenant; null until accepted")
+    group_id = Column(UUID, nullable=True, index=True, comment="Current Group (same Fellowship); null = Unassigned Member. Owner/Admin in a Group also lead it")
 
 
 class FellowshipInvitation(ModelBase, AuditMixin, DeletedMixin):

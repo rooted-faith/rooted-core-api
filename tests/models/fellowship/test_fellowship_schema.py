@@ -27,3 +27,13 @@ def test_admission_tables_live_in_the_fellowship_schema() -> None:
         ("fellowship", "application"),
         ("fellowship", "reentry_restriction"),
     }
+
+
+def test_group_table_and_membership_group_affiliation() -> None:
+    from portal.models.fellowship import FellowshipGroup
+
+    assert (FellowshipGroup.__table__.schema, FellowshipGroup.__tablename__) == ("fellowship", "group")
+    assert {"fellowship_id", "name", "archived_at"} <= set(FellowshipGroup.__table__.columns.keys())
+    assert FellowshipMembership.__table__.columns["group_id"].nullable
+    constraint_names = {constraint.name for constraint in FellowshipMembership.__table__.constraints}
+    assert {"fk_membership_group_id_fellowship_id_group", "ck_membership_group_leader_has_group"} <= constraint_names

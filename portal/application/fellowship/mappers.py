@@ -4,10 +4,14 @@ from uuid import UUID
 
 from portal.application.fellowship.commands import (
     AcceptCovenantCommand,
+    AssignGroupMemberCommand,
+    ChangeMemberRoleCommand,
     CreateFellowshipCommand,
+    CreateGroupCommand,
     IssueInvitationCommand,
     JoinByInvitationCommand,
     SetPrimaryFellowshipCommand,
+    TransferOwnershipCommand,
 )
 from portal.application.fellowship.results import (
     AdmissionResult,
@@ -15,9 +19,14 @@ from portal.application.fellowship.results import (
     ApplicationResult,
     FellowshipListResult,
     FellowshipResult,
+    GroupDetailResult,
+    GroupListResult,
     InvitationListResult,
     InvitationPreviewResult,
     InvitationResult,
+    MemberListResult,
+    MemberResult,
+    OwnershipTransferResult,
 )
 from portal.serializers.apis.v1.fellowship import CreateFellowshipRequest, FellowshipListResponse, FellowshipResponse, SetPrimaryFellowshipRequest
 from portal.serializers.apis.v1.fellowship_admission import (
@@ -29,6 +38,17 @@ from portal.serializers.apis.v1.fellowship_admission import (
     InvitationResponse,
     IssueInvitationRequest,
     JoinByInvitationRequest,
+)
+from portal.serializers.apis.v1.fellowship_groups import (
+    AssignGroupMemberRequest,
+    ChangeMemberRoleRequest,
+    CreateGroupRequest,
+    GroupDetailResponse,
+    GroupListResponse,
+    MemberListResponse,
+    MemberResponse,
+    OwnershipTransferResponse,
+    TransferOwnershipRequest,
 )
 
 
@@ -86,3 +106,39 @@ def admission_result_to_api(result: AdmissionResult) -> AdmissionResponse:
         fellowship=None if result.fellowship is None else fellowship_result_to_api(result.fellowship),
         application=None if result.application is None else application_result_to_api(result.application),
     )
+
+
+def create_group_to_command(fellowship_id: UUID, request: CreateGroupRequest) -> CreateGroupCommand:
+    return CreateGroupCommand(fellowship_id=fellowship_id, name=request.name, leader_user_id=request.leader_user_id)
+
+
+def assign_group_member_to_command(fellowship_id: UUID, group_id: UUID, request: AssignGroupMemberRequest) -> AssignGroupMemberCommand:
+    return AssignGroupMemberCommand(fellowship_id=fellowship_id, group_id=group_id, user_id=request.user_id)
+
+
+def change_member_role_to_command(fellowship_id: UUID, user_id: UUID, request: ChangeMemberRoleRequest) -> ChangeMemberRoleCommand:
+    return ChangeMemberRoleCommand(fellowship_id=fellowship_id, user_id=user_id, role=request.role)
+
+
+def transfer_ownership_to_command(fellowship_id: UUID, request: TransferOwnershipRequest) -> TransferOwnershipCommand:
+    return TransferOwnershipCommand(fellowship_id=fellowship_id, new_owner_user_id=request.new_owner_user_id)
+
+
+def member_result_to_api(result: MemberResult) -> MemberResponse:
+    return MemberResponse.model_validate(result.model_dump())
+
+
+def member_list_to_api(result: MemberListResult) -> MemberListResponse:
+    return MemberListResponse(items=[member_result_to_api(item) for item in result.items])
+
+
+def group_list_to_api(result: GroupListResult) -> GroupListResponse:
+    return GroupListResponse.model_validate(result.model_dump())
+
+
+def group_detail_to_api(result: GroupDetailResult) -> GroupDetailResponse:
+    return GroupDetailResponse.model_validate(result.model_dump())
+
+
+def ownership_transfer_to_api(result: OwnershipTransferResult) -> OwnershipTransferResponse:
+    return OwnershipTransferResponse(previous_owner=member_result_to_api(result.previous_owner), owner=member_result_to_api(result.owner))

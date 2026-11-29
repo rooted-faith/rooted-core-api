@@ -10,9 +10,11 @@ from portal.domain.fellowship.constants import (
     ApplicationStatus,
     FellowshipDiscoverability,
     FellowshipRole,
+    GroupStatus,
     InvitationAdmissionPolicy,
     InvitationStatus,
     InvitationValidity,
+    leads_group,
 )
 
 
@@ -37,6 +39,7 @@ class FellowshipMembership(BaseModel):
     user_id: UUID
     role: FellowshipRole
     covenant_accepted_at: Optional[datetime] = None
+    group_id: Optional[UUID] = None
     is_deleted: bool = False
 
 
@@ -92,3 +95,37 @@ class FellowshipApplication(BaseModel):
     created_at: datetime
     decided_at: Optional[datetime] = None
     decided_by_user_id: Optional[UUID] = None
+
+
+class FellowshipGroup(BaseModel):
+    """A Group within one Fellowship; its identity is never reused for a reorganized Group."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    fellowship_id: UUID
+    name: str
+    archived_at: Optional[datetime] = None
+    created_at: datetime
+
+    @property
+    def status(self) -> GroupStatus:
+        return GroupStatus.ARCHIVED if self.archived_at is not None else GroupStatus.ACTIVE
+
+
+class FellowshipMember(BaseModel):
+    """One active membership with the person's display name, for Member and Group administration."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    membership_id: UUID
+    fellowship_id: UUID
+    user_id: UUID
+    display_name: Optional[str] = None
+    role: FellowshipRole
+    group_id: Optional[UUID] = None
+    joined_at: datetime
+
+    @property
+    def is_group_leader(self) -> bool:
+        return leads_group(self.role, self.group_id)

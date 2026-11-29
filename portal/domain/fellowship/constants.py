@@ -1,6 +1,8 @@
 """Fellowship domain constants."""
 
 from enum import Enum
+from typing import Optional
+from uuid import UUID
 
 
 class FellowshipDiscoverability(str, Enum):
@@ -39,9 +41,35 @@ class FellowshipErrorCode(str, Enum):
     APPLICATION_PENDING = "FELLOWSHIP_APPLICATION_PENDING"
     APPLICATION_NOT_PENDING = "FELLOWSHIP_APPLICATION_NOT_PENDING"
     INVALID_APPLICATION_STATUS = "FELLOWSHIP_INVALID_APPLICATION_STATUS"
+    MEMBER_NOT_FOUND = "FELLOWSHIP_MEMBER_NOT_FOUND"
+    INVALID_ROLE = "FELLOWSHIP_INVALID_ROLE"
+    SELF_ROLE_CHANGE = "FELLOWSHIP_SELF_ROLE_CHANGE"
+    SOLE_OWNER = "FELLOWSHIP_SOLE_OWNER"
+    GROUP_NOT_FOUND = "FELLOWSHIP_GROUP_NOT_FOUND"
+    GROUP_FULL = "FELLOWSHIP_GROUP_FULL"
+    GROUP_ARCHIVED = "FELLOWSHIP_GROUP_ARCHIVED"
+    GROUP_REQUIRED = "FELLOWSHIP_GROUP_REQUIRED"
+    MEMBER_ALREADY_GROUPED = "FELLOWSHIP_MEMBER_ALREADY_GROUPED"
+    LAST_GROUP_LEADER = "FELLOWSHIP_LAST_GROUP_LEADER"
+    INVALID_GROUP_STATUS = "FELLOWSHIP_INVALID_GROUP_STATUS"
 
 
 FELLOWSHIP_MANAGER_ROLES = frozenset({FellowshipRole.OWNER, FellowshipRole.ADMIN})
+
+# An Owner or Admin who joins a Group also holds Group Leader responsibility for it.
+GROUP_LEADING_ROLES = frozenset({FellowshipRole.OWNER, FellowshipRole.ADMIN, FellowshipRole.GROUP_LEADER})
+
+
+def leads_group(role: FellowshipRole, group_id: Optional[UUID]) -> bool:
+    """Whether a membership with this role and Group carries Group Leader responsibility."""
+    return group_id is not None and role in GROUP_LEADING_ROLES
+
+
+class GroupStatus(str, Enum):
+    """Operating or archived; archival itself is ROO-129."""
+
+    ACTIVE = "active"
+    ARCHIVED = "archived"
 
 
 class InvitationAdmissionPolicy(str, Enum):
