@@ -11,6 +11,7 @@ from portal.domain.fellowship.constants import (
     ApplicationStatus,
     FellowshipDiscoverability,
     FellowshipRole,
+    GroupStatus,
     InvitationAdmissionPolicy,
     InvitationStatus,
     InvitationValidity,
@@ -90,3 +91,61 @@ class AdmissionResult(BaseModel):
     outcome: AdmissionOutcome
     fellowship: Optional[FellowshipResult] = None
     application: Optional[ApplicationResult] = None
+
+
+class MemberResult(BaseModel):
+    """One Fellowship member as seen in Member and Group administration."""
+
+    user_id: UUID
+    display_name: Optional[str] = None
+    role: FellowshipRole
+    group_id: Optional[UUID] = None
+    group_name: Optional[str] = None
+    is_group_leader: bool
+    joined_at: datetime
+
+
+class MemberListResult(BaseModel):
+    """Members of one Fellowship matching the filters."""
+
+    items: list[MemberResult] = Field(default_factory=list)
+
+
+class GroupLeaderResult(BaseModel):
+    """A person carrying Group Leader responsibility for a Group."""
+
+    user_id: UUID
+    display_name: Optional[str] = None
+
+
+class GroupResult(BaseModel):
+    """Group summary; `awaiting_group_leader` is true for an operating Group with no Group Leader."""
+
+    id: UUID
+    fellowship_id: UUID
+    name: str
+    status: GroupStatus
+    member_count: int
+    max_members: int
+    leaders: list[GroupLeaderResult] = Field(default_factory=list)
+    awaiting_group_leader: bool
+    created_at: datetime
+
+
+class GroupListResult(BaseModel):
+    """Groups of one Fellowship matching the filters, oldest first."""
+
+    items: list[GroupResult] = Field(default_factory=list)
+
+
+class GroupDetailResult(GroupResult):
+    """Group with its current members."""
+
+    members: list[MemberResult] = Field(default_factory=list)
+
+
+class OwnershipTransferResult(BaseModel):
+    """Both sides of an ownership handover."""
+
+    previous_owner: MemberResult
+    owner: MemberResult

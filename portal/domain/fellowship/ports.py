@@ -4,8 +4,16 @@ from datetime import datetime
 from typing import Optional, Protocol
 from uuid import UUID
 
-from portal.domain.fellowship.constants import ApplicationStatus
-from portal.domain.fellowship.entities import Fellowship, FellowshipApplication, FellowshipInvitation, FellowshipMembership, FellowshipMembershipSummary
+from portal.domain.fellowship.constants import ApplicationStatus, FellowshipRole
+from portal.domain.fellowship.entities import (
+    Fellowship,
+    FellowshipApplication,
+    FellowshipGroup,
+    FellowshipInvitation,
+    FellowshipMember,
+    FellowshipMembership,
+    FellowshipMembershipSummary,
+)
 
 
 class FellowshipRepositoryPort(Protocol):
@@ -66,6 +74,30 @@ class FellowshipAdmissionRepositoryPort(Protocol):
     ) -> None: ...
 
     async def has_active_reentry_restriction(self, *, fellowship_id: UUID, user_id: UUID) -> bool: ...
+
+
+class FellowshipGroupRepositoryPort(Protocol):
+    """Persistence for Groups, Group affiliation, and Fellowship roles.
+
+    Mutations run after `FellowshipRepositoryPort.lock_fellowship`, so counts read here are
+    serialized with every other membership change in the same Fellowship.
+    """
+
+    async def insert_group(self, payload: dict) -> None: ...
+
+    async def get_group(self, *, fellowship_id: UUID, group_id: UUID) -> Optional[FellowshipGroup]: ...
+
+    async def list_groups(self, fellowship_id: UUID) -> list[FellowshipGroup]: ...
+
+    async def list_members(self, fellowship_id: UUID) -> list[FellowshipMember]: ...
+
+    async def get_member(self, *, fellowship_id: UUID, user_id: UUID) -> Optional[FellowshipMember]: ...
+
+    async def count_group_members(self, group_id: UUID) -> int: ...
+
+    async def count_group_leaders(self, group_id: UUID) -> int: ...
+
+    async def update_member(self, *, membership_id: UUID, role: FellowshipRole, group_id: Optional[UUID]) -> None: ...
 
 
 class FellowshipCapacitySettingsPort(Protocol):
