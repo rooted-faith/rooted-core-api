@@ -1,4 +1,4 @@
-"""Publish, read, edit, withdraw, hide, and pin publications; pray, mark outcomes, and comment (ADR 0017, ROO-131, ROO-133).
+"""Publish, read, edit, withdraw, hide, and pin publications; pray, mark outcomes, comment, and RSVP (ADR 0017, ROO-131, ROO-133, ROO-135).
 
 Rules live in `portal.domain.fellowship.publication_policies`; this service loads the caller's current
 membership and the Fellowship's Groups, applies them, and picks the error a client can act on.
@@ -14,8 +14,10 @@ from portal.application.fellowship.commands import (
     AddCommentCommand,
     CommentListQuery,
     EditPublicationCommand,
+    GatheringCommand,
     PublicationListQuery,
     PublishCommand,
+    RsvpCommand,
     UpdatePrayerOutcomeCommand,
 )
 from portal.application.fellowship.results import (
@@ -26,15 +28,41 @@ from portal.application.fellowship.results import (
     CommentPageResult,
     CommentResult,
     CommentViewerResult,
+    GatheringCoordinatesResult,
+    GatheringDestinationResult,
+    GatheringOnlineResult,
+    GatheringResult,
     PrayerResult,
     PublicationAuthorResult,
     PublicationPageResult,
     PublicationResult,
     PublicationViewerResult,
+    RsvpCountsResult,
+    RsvpResult,
 )
 from portal.domain.app.ports import EndUserRepositoryPort
-from portal.domain.fellowship.constants import AudienceScope, CommentStatus, FellowshipErrorCode, GroupStatus, PrayerOutcome, PublicationKind, PublicationStatus
-from portal.domain.fellowship.entities import FellowshipGroup, FellowshipMember, Publication, PublicationComment
+from portal.domain.fellowship.constants import (
+    AudienceScope,
+    CommentStatus,
+    FellowshipErrorCode,
+    GatheringSchedule,
+    GroupStatus,
+    PrayerOutcome,
+    PublicationKind,
+    PublicationStatus,
+    RsvpAnswer,
+)
+from portal.domain.fellowship.entities import (
+    FellowshipGroup,
+    FellowshipMember,
+    Gathering,
+    GatheringCoordinates,
+    GatheringDestination,
+    Publication,
+    PublicationComment,
+    RsvpCounts,
+)
+from portal.domain.fellowship.gatherings import GatheringRuleError, build_gathering
 from portal.domain.fellowship.policies import can_interact_in_group
 from portal.domain.fellowship.ports import FellowshipGroupRepositoryPort, FellowshipRepositoryPort, PublicationRepositoryPort
 from portal.domain.fellowship.publication_policies import (
@@ -45,6 +73,7 @@ from portal.domain.fellowship.publication_policies import (
     can_pray,
     can_read_publication,
     can_read_responses,
+    can_rsvp,
     can_update_prayer_outcome,
     can_withdraw_comment,
     can_withdraw_publication,
@@ -58,7 +87,11 @@ from portal.libs.tracing.distributed_trace import distributed_trace
 
 
 class FellowshipPublicationService:
-    """Internal publications with explicit Fellowship, single-Group, or multi-Group audiences, and the responses to them."""
+    """Internal publications with explicit Fellowship, single-Group, or multi-Group audiences, and the responses to them.
+
+    Gatherings are a publication kind: they share audiences, reading, hiding, withdrawal, and comments, and add
+    an arrangement (schedule and location). Only One-time gatherings take RSVPs.
+    """
 
     def __init__(
         self,
@@ -111,7 +144,46 @@ class FellowshipPublicationService:
     # --- Results ---------------------------------------------------------------------------
 
     @staticmethod
-    def _result(caller: FellowshipMember, publication: Publication, groups: list[FellowshipGroup], *, has_prayed: bool) -> PublicationResult:
+    def _gathering_result(gathering: Optional[Gathering]) -> Optional[GatheringResult]:
+        if gathering is None:
+            return None
+        destination = None
+        if gathering.destination is not None:
+            coordinates = gathering.destination.coordinates
+            destination = GatheringDestinationResult(
+                name=gathering.destination.name,
+                address=gathering.destination.address,
+                coordinates=None if coordinates is None else GatheringCoordinatesResult(latitude=coordinates.latitude, longitude=coordinates.longitude),
+            )
+        return GatheringResult(
+            schedule=gathering.schedule,
+            time_zone=gathering.time_zone,
+            weekday=gathering.weekday,
+            start_date=gathering.start_date,
+            start_time=gathering.start_time,
+            starts_at=gathering.starts_at(),
+            format=gathering.format,
+            destination=destination,
+            online=None if gathering.online_url is None else GatheringOnlineResult(url=gathering.online_url),
+        )
+
+    @staticmethod
+    def _rsvp_result(publication: Publication, *, reads_thread: bool, answer: Optional[RsvpAnswer]) -> Optional[RsvpResult]:
+        """Regular gatherings (and every other kind) carry no RSVP data at all."""
+        if not publication.is_one_time_gathering:
+            return None
+        counts = publication.rsvp_counts
+        return RsvpResult(
+            counts=None
+            if not reads_thread or counts is None
+            else RsvpCountsResult(attending=counts.attending, uncertain=counts.uncertain, unavailable=counts.unavailable),
+            viewer_answer=answer,
+        )
+
+    @classmethod
+    def _result(
+        cls, caller: FellowshipMember, publication: Publication, groups: list[FellowshipGroup], *, has_prayed: bool, rsvp_answer: Optional[RsvpAnswer] = None
+    ) -> PublicationResult:
         reads_thread = can_read_responses(caller, publication, groups)
         author = None
         if publication.author_user_id is not None:
@@ -140,6 +212,8 @@ class FellowshipPublicationService:
                 answer_note=publication.answer_note,
                 prayer_count=publication.prayer_count if reads_thread else None,
             ),
+            gathering=cls._gathering_result(publication.gathering),
+            rsvp=cls._rsvp_result(publication, reads_thread=reads_thread, answer=rsvp_answer),
             # The own-content path (after a transfer, or while hidden) shows the publication but not its responses.
             comment_count=publication.comment_count if reads_thread else None,
             viewer=PublicationViewerResult(
@@ -151,6 +225,7 @@ class FellowshipPublicationService:
                 can_pray=can_pray(caller, publication, groups) and not has_prayed,
                 has_prayed=has_prayed,
                 can_update_prayer_outcome=can_update_prayer_outcome(caller, publication, groups),
+                can_rsvp=can_rsvp(caller, publication, groups),
             ),
         )
 
@@ -159,9 +234,17 @@ class FellowshipPublicationService:
             return False
         return publication.id in await self._publication_repository.prayed_publication_ids(user_id=caller.user_id, publication_ids=[publication.id])
 
+    async def _rsvp_answer(self, caller: FellowshipMember, publication: Publication) -> Optional[RsvpAnswer]:
+        if not publication.is_one_time_gathering:
+            return None
+        answers = await self._publication_repository.rsvp_answers(membership_id=caller.membership_id, publication_ids=[publication.id])
+        return answers.get(publication.id)
+
     async def _reread(self, caller: FellowshipMember, publication_id: UUID) -> PublicationResult:
         publication, groups = await self._require_readable(caller, publication_id)
-        return self._result(caller, publication, groups, has_prayed=await self._has_prayed(caller, publication))
+        return self._result(
+            caller, publication, groups, has_prayed=await self._has_prayed(caller, publication), rsvp_answer=await self._rsvp_answer(caller, publication)
+        )
 
     # --- Parsing ---------------------------------------------------------------------------
 
@@ -171,7 +254,7 @@ class FellowshipPublicationService:
             return PublicationKind(value)
         except ValueError as exc:
             raise BadRequestException(
-                detail="kind must be post, share, announcement, or prayer", error_code=FellowshipErrorCode.INVALID_PUBLICATION_KIND.value
+                detail="kind must be post, share, announcement, prayer, or gathering", error_code=FellowshipErrorCode.INVALID_PUBLICATION_KIND.value
             ) from exc
 
     @staticmethod
@@ -195,6 +278,61 @@ class FellowshipPublicationService:
     def _clean_optional_text(text: Optional[str]) -> Optional[str]:
         stripped = (text or "").strip()
         return stripped or None
+
+    @staticmethod
+    def _invalid_gathering(detail: str) -> BadRequestException:
+        return BadRequestException(detail=detail, error_code=FellowshipErrorCode.INVALID_GATHERING.value)
+
+    @classmethod
+    def _parse_gathering(cls, kind: PublicationKind, command: Optional[GatheringCommand], title: Optional[str]) -> Optional[Gathering]:
+        """A Gathering needs a title and an arrangement; every other kind refuses one."""
+        if kind != PublicationKind.GATHERING:
+            if command is not None:
+                raise BadRequestException(
+                    detail="Only Gatherings carry a schedule and location", error_code=FellowshipErrorCode.GATHERING_DETAILS_NOT_ALLOWED.value
+                )
+            return None
+        if command is None:
+            raise cls._invalid_gathering("A Gathering needs its schedule and location")
+        if title is None:
+            raise cls._invalid_gathering("A Gathering needs a title")
+        destination = None
+        if command.destination is not None:
+            coordinates = command.destination.coordinates
+            destination = GatheringDestination(
+                name=command.destination.name,
+                address=command.destination.address,
+                coordinates=None if coordinates is None else GatheringCoordinates(latitude=coordinates.latitude, longitude=coordinates.longitude),
+            )
+        try:
+            return build_gathering(
+                schedule=command.schedule,
+                time_zone=command.time_zone,
+                weekday=command.weekday,
+                start_date=command.start_date,
+                start_time=command.start_time,
+                format=command.format,
+                destination=destination,
+                online_url=command.online_url,
+            )
+        except GatheringRuleError as exc:
+            raise cls._invalid_gathering(str(exc)) from exc
+
+    @staticmethod
+    def _parse_schedule(value: str) -> GatheringSchedule:
+        try:
+            return GatheringSchedule(value)
+        except ValueError as exc:
+            raise BadRequestException(detail="gathering_schedule must be regular or one_time", error_code=FellowshipErrorCode.INVALID_GATHERING.value) from exc
+
+    @staticmethod
+    def _parse_answer(value: str) -> RsvpAnswer:
+        try:
+            return RsvpAnswer(value)
+        except ValueError as exc:
+            raise BadRequestException(
+                detail="answer must be attending, uncertain, or unavailable", error_code=FellowshipErrorCode.INVALID_RSVP_ANSWER.value
+            ) from exc
 
     @staticmethod
     def _parse_outcome(value: str) -> PrayerOutcome:
@@ -242,15 +380,27 @@ class FellowshipPublicationService:
     async def list_publications(self, *, auth_user_id: UUID, query: PublicationListQuery) -> PublicationPageResult:
         caller = await self._require_member(auth_user_id=auth_user_id, fellowship_id=query.fellowship_id)
         kind = None if query.kind is None else self._parse_kind(query.kind)
+        schedule = None if query.gathering_schedule is None else self._parse_schedule(query.gathering_schedule)
         groups_by_id = await self._groups_by_id(query.fellowship_id)
         items, total = await self._publication_repository.list_readable(
-            reader=publication_reader(caller, list(groups_by_id.values())), kind=kind, pinned=query.pinned, page=query.page, page_size=query.page_size
+            reader=publication_reader(caller, list(groups_by_id.values())),
+            kind=kind,
+            pinned=query.pinned,
+            page=query.page,
+            page_size=query.page_size,
+            gathering_schedule=schedule,
         )
         prayed = await self._publication_repository.prayed_publication_ids(
             user_id=caller.user_id, publication_ids=[item.id for item in items if item.kind == PublicationKind.PRAYER]
         )
+        answers = await self._publication_repository.rsvp_answers(
+            membership_id=caller.membership_id, publication_ids=[item.id for item in items if item.is_one_time_gathering]
+        )
         return PublicationPageResult(
-            items=[self._result(caller, item, self._audience_groups(item, groups_by_id), has_prayed=item.id in prayed) for item in items],
+            items=[
+                self._result(caller, item, self._audience_groups(item, groups_by_id), has_prayed=item.id in prayed, rsvp_answer=answers.get(item.id))
+                for item in items
+            ],
             page=query.page,
             page_size=query.page_size,
             total=total,
@@ -271,6 +421,8 @@ class FellowshipPublicationService:
         scope = self._parse_scope(command.audience_scope, command.audience_group_ids)
         self._refuse_lesson_date(kind, command.lesson_date)
         body = self._clean_body(command.body)
+        title = self._clean_optional_text(command.title)
+        gathering = self._parse_gathering(kind, command.gathering, title)
         groups_by_id = await self._groups_by_id(command.fellowship_id)
         if any(group_id not in groups_by_id for group_id in command.audience_group_ids):
             # A Group from another Fellowship is not found here, exactly like a Group that never existed.
@@ -286,13 +438,15 @@ class FellowshipPublicationService:
             author_user_id=caller.user_id,
             author_membership_id=caller.membership_id,
             author_display_name=caller.display_name,
-            title=self._clean_optional_text(command.title),
+            title=title,
             body=body,
             lesson_date=command.lesson_date,
             audience_scope=scope,
             audience_group_ids=command.audience_group_ids,
             prayer_outcome=PrayerOutcome.ONGOING if kind == PublicationKind.PRAYER else None,
             created_at=self._clock(),
+            gathering=gathering,
+            rsvp_counts=RsvpCounts() if gathering is not None and gathering.schedule == GatheringSchedule.ONE_TIME else None,
         )
         await self._publication_repository.insert_publication(publication)
         return self._result(caller, publication, groups, has_prayed=False)
@@ -306,17 +460,23 @@ class FellowshipPublicationService:
         self._refuse_hidden(publication, "Hidden publications cannot be edited")
         self._refuse_archived(groups)
         self._refuse_lesson_date(publication.kind, command.lesson_date)
+        title = self._clean_optional_text(command.title)
+        body = self._clean_body(command.body)
+        gathering = self._parse_gathering(publication.kind, command.gathering, title)
+        if gathering is not None and publication.gathering is not None and gathering.schedule != publication.gathering.schedule:
+            raise BadRequestException(
+                detail="A Regular gathering cannot become a One-time one, or the reverse; publish a new Gathering",
+                error_code=FellowshipErrorCode.GATHERING_SCHEDULE_FIXED.value,
+            )
         if not can_edit_publication(caller, publication, groups):
             raise ForbiddenException(
                 detail="You can no longer publish to this audience; withdraw it or publish anew", error_code=FellowshipErrorCode.PERMISSION_DENIED.value
             )
         await self._publication_repository.update_content(
-            publication_id=publication.id,
-            title=self._clean_optional_text(command.title),
-            body=self._clean_body(command.body),
-            lesson_date=command.lesson_date,
-            edited_at=self._clock(),
+            publication_id=publication.id, title=title, body=body, lesson_date=command.lesson_date, edited_at=self._clock()
         )
+        if gathering is not None:
+            await self._publication_repository.update_gathering(publication_id=publication.id, gathering=gathering)
         return await self._reread(caller, publication.id)
 
     @distributed_trace()
@@ -430,6 +590,28 @@ class FellowshipPublicationService:
         if not can_pray(caller, publication, groups):
             raise ForbiddenException(detail="You cannot pray for this request", error_code=FellowshipErrorCode.PERMISSION_DENIED.value)
         await self._publication_repository.add_prayer(publication_id=publication.id, user_id=caller.user_id)
+        return await self._reread(caller, publication.id)
+
+    # --- Gatherings -----------------------------------------------------------------------
+
+    @distributed_trace()
+    async def rsvp(self, *, auth_user_id: UUID, command: RsvpCommand) -> PublicationResult:
+        """Answer a One-time gathering; a new answer replaces the caller's previous one. Regular gatherings refuse it."""
+        caller = await self._lock_and_require_member(auth_user_id=auth_user_id, fellowship_id=command.fellowship_id)
+        publication, groups = await self._require_readable(caller, command.publication_id)
+        if not publication.is_one_time_gathering:
+            raise BadRequestException(
+                detail="Only One-time gatherings take RSVPs; Regular gatherings never do", error_code=FellowshipErrorCode.NOT_A_ONE_TIME_GATHERING.value
+            )
+        answer = self._parse_answer(command.answer)
+        self._require_thread(caller, publication, groups)
+        self._refuse_hidden(publication)
+        self._refuse_archived(groups)
+        if not can_rsvp(caller, publication, groups):
+            raise ForbiddenException(detail="You cannot answer this gathering", error_code=FellowshipErrorCode.PERMISSION_DENIED.value)
+        await self._publication_repository.set_rsvp(
+            publication_id=publication.id, user_id=caller.user_id, membership_id=caller.membership_id, answer=answer, answered_at=self._clock()
+        )
         return await self._reread(caller, publication.id)
 
     # --- Comments and Encouragements -------------------------------------------------------

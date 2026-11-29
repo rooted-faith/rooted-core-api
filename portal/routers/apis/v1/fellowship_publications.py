@@ -1,4 +1,4 @@
-"""Posts, Shares, Announcements, and Prayer requests with explicit audiences, plus prayer and comments (ADR 0017 / ROO-131, ROO-133).
+"""Posts, Shares, Announcements, Prayer requests, and Gatherings with explicit audiences, plus prayer, RSVPs, and comments (ADR 0017 / ROO-131, ROO-133, ROO-135).
 
 Mounted under `/fellowships`. Every read and mutation is authorized on the server from the caller's
 current membership; a publication the caller may not read answers `404 FELLOWSHIP_PUBLICATION_NOT_FOUND`.
@@ -22,6 +22,7 @@ from portal.application.fellowship.mappers import (
     publication_page_to_api,
     publication_to_api,
     publish_to_command,
+    rsvp_to_command,
 )
 from portal.container import Container
 from portal.exceptions.responses import UnauthorizedException
@@ -37,6 +38,7 @@ from portal.serializers.apis.v1.fellowship_publications import (
     PublicationPageResponse,
     PublicationResponse,
     PublishRequest,
+    RsvpRequest,
     UpdatePrayerOutcomeRequest,
 )
 
@@ -60,13 +62,14 @@ def _auth_user_id():
 @inject
 async def list_publications(
     fellowship_id: UUID,
-    kind: Optional[str] = Query(default=None, description="post | share | announcement | prayer"),
+    kind: Optional[str] = Query(default=None, description="post | share | announcement | prayer | gathering"),
     pinned: Optional[bool] = Query(default=None, description="true: pinned Announcements only; false: unpinned only"),
+    gathering_schedule: Optional[str] = Query(default=None, description="regular | one_time: Gatherings of that schedule only"),
     page: int = Query(default=0, ge=0),
     page_size: int = Query(default=20, ge=1, le=100),
     publication_service: FellowshipPublicationService = Depends(Provide[Container.fellowship_publication_service]),
 ) -> PublicationPageResponse:
-    query = PublicationListQuery(fellowship_id=fellowship_id, kind=kind, pinned=pinned, page=page, page_size=page_size)
+    query = PublicationListQuery(fellowship_id=fellowship_id, kind=kind, pinned=pinned, gathering_schedule=gathering_schedule, page=page, page_size=page_size)
     return publication_page_to_api(await publication_service.list_publications(auth_user_id=_auth_user_id(), query=query))
 
 
@@ -80,7 +83,7 @@ async def list_publications(
 @inject
 async def get_audience_options(
     fellowship_id: UUID,
-    kind: str = Query(..., description="post | share | announcement | prayer"),
+    kind: str = Query(..., description="post | share | announcement | prayer | gathering"),
     publication_service: FellowshipPublicationService = Depends(Provide[Container.fellowship_publication_service]),
 ) -> AudienceOptionsResponse:
     result = await publication_service.audience_options(auth_user_id=_auth_user_id(), fellowship_id=fellowship_id, kind=kind)
@@ -94,7 +97,7 @@ async def get_audience_options(
     status_code=status.HTTP_201_CREATED,
     dependencies=[*WRITE_RATE_LIMITERS],
     operation_id="publish_fellowship_publication",
-    summary="Publish a Post, Share, Announcement, or Prayer request to an explicit audience",
+    summary="Publish a Post, Share, Announcement, Prayer request, or Gathering to an explicit audience",
 )
 @inject
 async def publish(
@@ -124,7 +127,7 @@ async def get_publication(
     response_model_by_alias=True,
     dependencies=[*WRITE_RATE_LIMITERS],
     operation_id="edit_fellowship_publication",
-    summary="Edit the text of your own active publication (the audience never changes)",
+    summary="Edit your own active publication's text and a Gathering's arrangement (the audience never changes)",
 )
 @inject
 async def edit_publication(
@@ -230,6 +233,25 @@ async def pray(
 ) -> PublicationResponse:
     result = await publication_service.pray(auth_user_id=_auth_user_id(), fellowship_id=fellowship_id, publication_id=publication_id)
     return publication_to_api(result)
+
+
+@router.put(
+    "/{fellowship_id}/publications/{publication_id}/rsvp",
+    response_model=PublicationResponse,
+    response_model_by_alias=True,
+    dependencies=[*WRITE_RATE_LIMITERS],
+    operation_id="rsvp_fellowship_gathering",
+    summary="Answer a One-time gathering (attending, uncertain, unavailable); replaces your previous answer. Regular gatherings refuse it",
+)
+@inject
+async def rsvp(
+    fellowship_id: UUID,
+    publication_id: UUID,
+    request: RsvpRequest,
+    publication_service: FellowshipPublicationService = Depends(Provide[Container.fellowship_publication_service]),
+) -> PublicationResponse:
+    command = rsvp_to_command(fellowship_id, publication_id, request)
+    return publication_to_api(await publication_service.rsvp(auth_user_id=_auth_user_id(), command=command))
 
 
 @router.get(

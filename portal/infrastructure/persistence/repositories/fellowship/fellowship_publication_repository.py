@@ -1,7 +1,8 @@
-"""SQLAlchemy-backed persistence for publications, their audience Groups, comments, and prayer.
+"""SQLAlchemy-backed persistence for publications, their audience Groups, Gathering arrangements, comments, prayer, and RSVPs.
 
-The only tables read here are the publication tables and `app.user_preferences` (author display
-name): no journal, personal-prayer, or Lesson-note table ever joins a Fellowship query.
+The only tables read here are the publication and gathering tables, `fellowship.membership` (which
+RSVPs count), and `app.user_preferences` (author display name): no journal, personal-prayer, or
+Lesson-note table ever joins a Fellowship query.
 """
 
 from datetime import date, datetime
@@ -10,11 +11,64 @@ from uuid import UUID
 
 import sqlalchemy as sa
 
-from portal.domain.fellowship.constants import AudienceScope, CommentStatus, PrayerOutcome, PublicationKind, PublicationStatus
-from portal.domain.fellowship.entities import Publication, PublicationComment, PublicationReader
+from portal.domain.fellowship.constants import AudienceScope, CommentStatus, GatheringSchedule, PrayerOutcome, PublicationKind, PublicationStatus, RsvpAnswer
+from portal.domain.fellowship.entities import (
+    Gathering,
+    GatheringCoordinates,
+    GatheringDestination,
+    Publication,
+    PublicationComment,
+    PublicationReader,
+    RsvpCounts,
+)
 from portal.libs.database import Session
 from portal.models.app import AppUserPreferences
-from portal.models.fellowship import FellowshipPublication, FellowshipPublicationAudienceGroup, FellowshipPublicationComment, FellowshipPublicationPrayer
+from portal.models.fellowship import (
+    FellowshipGatheringRsvp,
+    FellowshipMembership,
+    FellowshipPublication,
+    FellowshipPublicationAudienceGroup,
+    FellowshipPublicationComment,
+    FellowshipPublicationGathering,
+    FellowshipPublicationPrayer,
+)
+
+
+def _gathering_values(gathering: Gathering) -> dict:
+    destination = gathering.destination
+    coordinates = None if destination is None else destination.coordinates
+    return {
+        "schedule": gathering.schedule.value,
+        "time_zone": gathering.time_zone,
+        "weekday": None if gathering.weekday is None else gathering.weekday.value,
+        "start_date": gathering.start_date,
+        "start_time": gathering.start_time,
+        "format": gathering.format.value,
+        "destination_name": None if destination is None else destination.name,
+        "destination_address": None if destination is None else destination.address,
+        "latitude": None if coordinates is None else coordinates.latitude,
+        "longitude": None if coordinates is None else coordinates.longitude,
+        "online_url": gathering.online_url,
+    }
+
+
+def _gathering_from_row(row) -> Gathering:
+    destination = None
+    if row["destination_address"] is not None:
+        coordinates = None
+        if row["latitude"] is not None:
+            coordinates = GatheringCoordinates(latitude=row["latitude"], longitude=row["longitude"])
+        destination = GatheringDestination(name=row["destination_name"], address=row["destination_address"], coordinates=coordinates)
+    return Gathering(
+        schedule=row["schedule"],
+        time_zone=row["time_zone"],
+        weekday=row["weekday"],
+        start_date=row["start_date"],
+        start_time=row["start_time"],
+        format=row["format"],
+        destination=destination,
+        online_url=row["online_url"],
+    )
 
 
 class FellowshipPublicationRepository:
@@ -89,6 +143,12 @@ class FellowshipPublicationRepository:
             )
             .execute()
         )
+        if publication.gathering is not None:
+            await (
+                self._session.insert(FellowshipPublicationGathering)
+                .values(publication_id=publication.id, fellowship_id=publication.fellowship_id, **_gathering_values(publication.gathering))
+                .execute()
+            )
         for group_id in publication.audience_group_ids:
             await (
                 self._session.insert(FellowshipPublicationAudienceGroup)
@@ -96,16 +156,70 @@ class FellowshipPublicationRepository:
                 .execute()
             )
 
+    async def _with_gatherings(self, publications: list[Publication]) -> list[Publication]:
+        """Attach each Gathering's arrangement and, for One-time ones, current members' RSVP counts."""
+        ids = [item.id for item in publications if item.kind == PublicationKind.GATHERING]
+        if not ids:
+            return publications
+
+        def answered(answer: RsvpAnswer):
+            # Only answers given under a still-active membership count: leaving ends them, and rejoining does not revive them.
+            return (
+                sa.select(sa.func.count())
+                .select_from(FellowshipGatheringRsvp)
+                .join(FellowshipMembership, sa.and_(FellowshipMembership.id == FellowshipGatheringRsvp.membership_id, FellowshipMembership.is_deleted == False))
+                .where(FellowshipGatheringRsvp.publication_id == FellowshipPublicationGathering.publication_id)
+                .where(FellowshipGatheringRsvp.answer == answer.value)
+                .scalar_subquery()
+                .label(answer.value)
+            )
+
+        rows = await (
+            self._session.select(
+                FellowshipPublicationGathering.publication_id,
+                FellowshipPublicationGathering.schedule,
+                FellowshipPublicationGathering.time_zone,
+                FellowshipPublicationGathering.weekday,
+                FellowshipPublicationGathering.start_date,
+                FellowshipPublicationGathering.start_time,
+                FellowshipPublicationGathering.format,
+                FellowshipPublicationGathering.destination_name,
+                FellowshipPublicationGathering.destination_address,
+                FellowshipPublicationGathering.latitude,
+                FellowshipPublicationGathering.longitude,
+                FellowshipPublicationGathering.online_url,
+                *(answered(answer) for answer in RsvpAnswer),
+            )
+            .where(FellowshipPublicationGathering.publication_id.in_(ids))
+            .fetch()
+        )
+        by_id = {}
+        for row in rows or []:
+            gathering = _gathering_from_row(row)
+            counts = None
+            if gathering.schedule == GatheringSchedule.ONE_TIME:
+                counts = RsvpCounts(**{answer.value: int(row[answer.value] or 0) for answer in RsvpAnswer})
+            by_id[row["publication_id"]] = {"gathering": gathering, "rsvp_counts": counts}
+        return [item.model_copy(update=by_id[item.id]) if item.id in by_id else item for item in publications]
+
     async def get_publication(self, *, fellowship_id: UUID, publication_id: UUID) -> Optional[Publication]:
-        return await (
+        publication = await (
             self._select()
             .where(FellowshipPublication.id == publication_id)
             .where(FellowshipPublication.fellowship_id == fellowship_id)
             .fetchrow(as_model=Publication)
         )
+        return None if publication is None else (await self._with_gatherings([publication]))[0]
 
     async def list_readable(
-        self, *, reader: PublicationReader, kind: Optional[PublicationKind], pinned: Optional[bool], page: int, page_size: int
+        self,
+        *,
+        reader: PublicationReader,
+        kind: Optional[PublicationKind],
+        pinned: Optional[bool],
+        page: int,
+        page_size: int,
+        gathering_schedule: Optional[GatheringSchedule] = None,
     ) -> tuple[list[Publication], int]:
         query = (
             self._select()
@@ -132,6 +246,13 @@ class FellowshipPublicationRepository:
             query = query.where(FellowshipPublication.kind == kind.value)
         if pinned is not None:
             query = query.where(FellowshipPublication.pinned_at.isnot(None) if pinned else FellowshipPublication.pinned_at.is_(None))
+        if gathering_schedule is not None:
+            query = query.where(
+                sa.select(sa.literal_column("1"))
+                .where(FellowshipPublicationGathering.publication_id == FellowshipPublication.id)
+                .where(FellowshipPublicationGathering.schedule == gathering_schedule.value)
+                .exists()
+            )
         rows, total = await (
             query.order_by(
                 # A list: this builder's order_by takes one clause (or a list), not several arguments.
@@ -146,7 +267,7 @@ class FellowshipPublicationRepository:
             .offset(page * page_size)
             .fetchpages(no_order_by=False, as_model=Publication)
         )
-        return rows or [], int(total or 0)
+        return await self._with_gatherings(rows or []), int(total or 0)
 
     async def update_content(self, *, publication_id: UUID, title: Optional[str], body: str, lesson_date: Optional[date], edited_at: datetime) -> None:
         await (
@@ -184,6 +305,38 @@ class FellowshipPublicationRepository:
             .where(FellowshipPublication.status == PublicationStatus.ACTIVE.value)
             .execute()
         )
+
+    # --- Gatherings --------------------------------------------------------------------------
+
+    async def update_gathering(self, *, publication_id: UUID, gathering: Gathering) -> None:
+        await (
+            self._session.update(FellowshipPublicationGathering)
+            .values(**_gathering_values(gathering))
+            .where(FellowshipPublicationGathering.publication_id == publication_id)
+            .where(FellowshipPublicationGathering.schedule == gathering.schedule.value)
+            .execute()
+        )
+
+    async def set_rsvp(self, *, publication_id: UUID, user_id: UUID, membership_id: UUID, answer: RsvpAnswer, answered_at: datetime) -> None:
+        await (
+            self._session.insert(FellowshipGatheringRsvp)
+            .values(publication_id=publication_id, user_id=user_id, membership_id=membership_id, answer=answer.value, answered_at=answered_at)
+            .on_conflict_do_update(
+                index_elements=["publication_id", "user_id"], set_={"membership_id": membership_id, "answer": answer.value, "answered_at": answered_at}
+            )
+            .execute()
+        )
+
+    async def rsvp_answers(self, *, membership_id: UUID, publication_ids: list[UUID]) -> dict[UUID, RsvpAnswer]:
+        if not publication_ids:
+            return {}
+        rows = await (
+            self._session.select(FellowshipGatheringRsvp.publication_id, FellowshipGatheringRsvp.answer)
+            .where(FellowshipGatheringRsvp.membership_id == membership_id)
+            .where(FellowshipGatheringRsvp.publication_id.in_(publication_ids))
+            .fetch()
+        )
+        return {row["publication_id"]: RsvpAnswer(row["answer"]) for row in rows or []}
 
     # --- Prayer -----------------------------------------------------------------------------
 

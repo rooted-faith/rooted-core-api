@@ -1,6 +1,6 @@
 """Fellowship application results."""
 
-from datetime import date, datetime
+from datetime import date, datetime, time
 from typing import Optional
 from uuid import UUID
 
@@ -14,6 +14,8 @@ from portal.domain.fellowship.constants import (
     CareTrackingStatus,
     FellowshipDiscoverability,
     FellowshipRole,
+    GatheringFormat,
+    GatheringSchedule,
     GroupStatus,
     InvitationAdmissionPolicy,
     InvitationStatus,
@@ -22,6 +24,8 @@ from portal.domain.fellowship.constants import (
     PrayerOutcome,
     PublicationKind,
     PublicationStatus,
+    RsvpAnswer,
+    Weekday,
 )
 
 
@@ -204,6 +208,7 @@ class PublicationViewerResult(BaseModel):
     can_pray: bool
     has_prayed: bool
     can_update_prayer_outcome: bool
+    can_rsvp: bool
 
 
 class PrayerResult(BaseModel):
@@ -216,6 +221,50 @@ class PrayerResult(BaseModel):
     answered_at: Optional[datetime] = None
     answer_note: Optional[str] = None
     prayer_count: Optional[int] = None
+
+
+class GatheringCoordinatesResult(BaseModel):
+    latitude: float
+    longitude: float
+
+
+class GatheringDestinationResult(BaseModel):
+    """The shared destination every platform previews and navigates to; `coordinates` is None when nothing resolved it."""
+
+    name: Optional[str] = None
+    address: str
+    coordinates: Optional[GatheringCoordinatesResult] = None
+
+
+class GatheringOnlineResult(BaseModel):
+    url: str
+
+
+class GatheringResult(BaseModel):
+    """The arrangement, safe for any reader of the publication (a later public representation reuses it). No RSVP data here."""
+
+    schedule: GatheringSchedule
+    time_zone: str
+    weekday: Optional[Weekday] = None
+    start_date: Optional[date] = None
+    start_time: time
+    starts_at: Optional[datetime] = None
+    format: GatheringFormat
+    destination: Optional[GatheringDestinationResult] = None
+    online: Optional[GatheringOnlineResult] = None
+
+
+class RsvpCountsResult(BaseModel):
+    attending: int
+    uncertain: int
+    unavailable: int
+
+
+class RsvpResult(BaseModel):
+    """One-time gatherings only. `counts` is None on the own-content path; who answered is never listed."""
+
+    counts: Optional[RsvpCountsResult] = None
+    viewer_answer: Optional[RsvpAnswer] = None
 
 
 class PublicationResult(BaseModel):
@@ -233,6 +282,8 @@ class PublicationResult(BaseModel):
     created_at: datetime
     edited_at: Optional[datetime] = None
     prayer: Optional[PrayerResult] = None
+    gathering: Optional[GatheringResult] = None
+    rsvp: Optional[RsvpResult] = None
     comment_count: Optional[int] = None
     viewer: PublicationViewerResult
 

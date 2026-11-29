@@ -8,10 +8,12 @@ from portal.domain.fellowship.constants import (
     ApplicationStatus,
     CareTrackingStatus,
     FellowshipRole,
+    GatheringSchedule,
     MembershipEndReason,
     PrayerOutcome,
     PublicationKind,
     PublicationStatus,
+    RsvpAnswer,
 )
 from portal.domain.fellowship.entities import (
     Fellowship,
@@ -24,6 +26,7 @@ from portal.domain.fellowship.entities import (
     FellowshipMembership,
     FellowshipMembershipSummary,
     FellowshipReentryRestriction,
+    Gathering,
     Publication,
     PublicationComment,
     PublicationReader,
@@ -141,24 +144,34 @@ class FellowshipGroupRepositoryPort(Protocol):
 
 
 class PublicationRepositoryPort(Protocol):
-    """Persistence for publications, their audience Groups, comments, and prayer acknowledgements.
+    """Persistence for publications, their audience Groups, Gathering arrangements, comments, prayer acknowledgements, and RSVPs.
 
     Nothing here reads journals, personal prayers, or Lesson notes: a Share is written explicitly by
     its author, never mirrored from private data.
     """
 
     async def insert_publication(self, publication: Publication) -> None:
-        """Insert the publication and one audience row per Group."""
+        """Insert the publication, one audience row per Group, and a Gathering's arrangement."""
         ...
 
     async def get_publication(self, *, fellowship_id: UUID, publication_id: UUID) -> Optional[Publication]:
-        """Any status, withdrawn included; the caller applies the read rule."""
+        """Any status, withdrawn included; the caller applies the read rule. Gatherings come with their arrangement and RSVP counts."""
         ...
 
     async def list_readable(
-        self, *, reader: PublicationReader, kind: Optional[PublicationKind], pinned: Optional[bool], page: int, page_size: int
+        self,
+        *,
+        reader: PublicationReader,
+        kind: Optional[PublicationKind],
+        pinned: Optional[bool],
+        page: int,
+        page_size: int,
+        gathering_schedule: Optional[GatheringSchedule] = None,
     ) -> tuple[list[Publication], int]:
-        """One page of what `reader` may read, matching `can_read_publication`: pinned first, then newest first."""
+        """One page of what `reader` may read, matching `can_read_publication`: pinned first, then newest first.
+
+        `gathering_schedule` narrows to Gatherings of that schedule.
+        """
         ...
 
     async def update_content(self, *, publication_id: UUID, title: Optional[str], body: str, lesson_date: Optional[date], edited_at: datetime) -> None: ...
@@ -179,6 +192,18 @@ class PublicationRepositoryPort(Protocol):
 
     async def prayed_publication_ids(self, *, user_id: UUID, publication_ids: list[UUID]) -> set[UUID]:
         """Which of these publications `user_id` has prayed for."""
+        ...
+
+    async def update_gathering(self, *, publication_id: UUID, gathering: Gathering) -> None:
+        """Replace an active Gathering's arrangement; its schedule kind never changes."""
+        ...
+
+    async def set_rsvp(self, *, publication_id: UUID, user_id: UUID, membership_id: UUID, answer: RsvpAnswer, answered_at: datetime) -> None:
+        """Record the answer under the caller's current membership, replacing any earlier one (unique per End user and gathering)."""
+        ...
+
+    async def rsvp_answers(self, *, membership_id: UUID, publication_ids: list[UUID]) -> dict[UUID, RsvpAnswer]:
+        """Answers given under this membership; one given before leaving and rejoining is not the caller's anymore."""
         ...
 
     async def insert_comment(self, comment: PublicationComment) -> None: ...

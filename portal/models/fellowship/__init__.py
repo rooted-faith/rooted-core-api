@@ -10,19 +10,28 @@ from .fellowship import (
     FellowshipMembership,
     FellowshipReentryRestriction,
 )
-from .publication import FellowshipPublication, FellowshipPublicationAudienceGroup, FellowshipPublicationComment, FellowshipPublicationPrayer
+from .publication import (
+    FellowshipGatheringRsvp,
+    FellowshipPublication,
+    FellowshipPublicationAudienceGroup,
+    FellowshipPublicationComment,
+    FellowshipPublicationGathering,
+    FellowshipPublicationPrayer,
+)
 
 __all__ = [
     "FellowshipApplication",
     "FellowshipCareRequest",
     "FellowshipCareTracking",
     "FellowshipFellowship",
+    "FellowshipGatheringRsvp",
     "FellowshipGroup",
     "FellowshipInvitation",
     "FellowshipMembership",
     "FellowshipPublication",
     "FellowshipPublicationAudienceGroup",
     "FellowshipPublicationComment",
+    "FellowshipPublicationGathering",
     "FellowshipPublicationPrayer",
     "FellowshipReentryRestriction",
 ]

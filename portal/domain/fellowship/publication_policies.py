@@ -1,4 +1,4 @@
-"""Publication authorization: who may publish, read, edit, withdraw, hide, pin, comment, and pray (ADR 0017, ROO-131, ROO-133).
+"""Publication authorization: who may publish, read, edit, withdraw, hide, pin, comment, pray, and RSVP (ADR 0017, ROO-131, ROO-133, ROO-135).
 
 Every rule takes the caller's *current* membership (None after departure or removal, which ends all
 internal-content access) and the publication's audience Groups as loaded from the same Fellowship.
@@ -12,6 +12,7 @@ from typing import Optional, Sequence
 
 from portal.domain.fellowship.constants import (
     FELLOWSHIP_MANAGER_ROLES,
+    ORGANIZER_PUBLICATION_KINDS,
     PUBLIC_PUBLICATION_KINDS,
     AudienceScope,
     CommentStatus,
@@ -37,24 +38,24 @@ def may_publish(member: Optional[FellowshipMember], kind: PublicationKind, scope
     """Whether `member` may address a new `kind` publication to this audience.
 
     Owners/Admins: any audience of operating Groups. Group Leaders and Members: the whole Fellowship
-    or their own single Group; only a Group Leader's own Group for Announcements. Unassigned
-    Members publish Fellowship-wide only.
+    or their own single Group; only a Group Leader's own Group for Announcements and Gatherings.
+    Unassigned Members publish Fellowship-wide only.
     """
     if member is None:
         return False
     if scope == AudienceScope.FELLOWSHIP:
-        return not groups and (kind != PublicationKind.ANNOUNCEMENT or _is_manager(member))
+        return not groups and (kind not in ORGANIZER_PUBLICATION_KINDS or _is_manager(member))
     if not groups or not all(can_interact_in_group(member, group) for group in groups):
         return False
     if _is_manager(member):
         return True
     if len(groups) != 1:
         return False
-    return kind != PublicationKind.ANNOUNCEMENT or member.is_group_leader
+    return kind not in ORGANIZER_PUBLICATION_KINDS or member.is_group_leader
 
 
 def may_publish_publicly(member: Optional[FellowshipMember], kind: PublicationKind, scope: AudienceScope) -> bool:
-    """Public reading is for Owners/Admins' Fellowship-wide Posts and Announcements only; Prayer requests and Shares never (ROO-139 wires it)."""
+    """Public reading is for Owners/Admins' Fellowship-wide Posts, Announcements, and Gatherings only; Prayer requests and Shares never (ROO-139 wires it)."""
     return member is not None and _is_manager(member) and scope == AudienceScope.FELLOWSHIP and kind in PUBLIC_PUBLICATION_KINDS
 
 
@@ -150,3 +151,8 @@ def can_pray(member: Optional[FellowshipMember], publication: Publication, group
 def can_update_prayer_outcome(member: Optional[FellowshipMember], publication: Publication, groups: Sequence[FellowshipGroup]) -> bool:
     """The author marks their Prayer request answered (or ongoing again) while they could still edit it."""
     return publication.kind == PublicationKind.PRAYER and can_edit_publication(member, publication, groups)
+
+
+def can_rsvp(member: Optional[FellowshipMember], publication: Publication, groups: Sequence[FellowshipGroup]) -> bool:
+    """Answer a One-time gathering the caller could comment on. Regular gatherings never take RSVPs."""
+    return publication.is_one_time_gathering and can_comment(member, publication, groups)
