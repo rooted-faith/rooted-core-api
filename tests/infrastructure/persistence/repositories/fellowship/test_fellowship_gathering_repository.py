@@ -1,0 +1,286 @@
+"""Gatherings on real PostgreSQL (ROO-135): arrangements round-trip, RSVPs replace, and the schema refuses bad shapes.
+
+Each simulated request runs the real services on its own Session and commits afterwards, as
+CoreRequestMiddleware does for both successful and handled-error responses.
+"""
+
+import asyncio
+from datetime import UTC, date, datetime, time
+from uuid import UUID, uuid4
+
+import asyncpg
+import pytest
+import pytest_asyncio
+
+from portal.application.fellowship.commands import (
+    EditPublicationCommand,
+    GatheringCommand,
+    GatheringCoordinatesCommand,
+    GatheringDestinationCommand,
+    PublicationListQuery,
+    PublishCommand,
+    RsvpCommand,
+)
+from portal.domain.app.entities import EndUser
+from portal.domain.fellowship.constants import FellowshipErrorCode, GatheringFormat, GatheringSchedule, RsvpAnswer
+from tests.infrastructure.persistence.db import open_session_or_skip
+from tests.infrastructure.persistence.repositories.fellowship.test_fellowship_admission_concurrency import Committed
+from tests.infrastructure.persistence.repositories.fellowship.test_fellowship_group_concurrency import add_member
+from tests.infrastructure.persistence.repositories.fellowship.test_fellowship_publication_repository import as_request, grouped
+
+CHURCH = GatheringDestinationCommand(name="Grace Church", address="1 Main St, Taipei")
+
+
+@pytest_asyncio.fixture
+async def committed():
+    session = await open_session_or_skip()
+    missing = await session.fetchval(
+        "SELECT to_regclass('fellowship.publication_gathering') IS NULL OR to_regclass('fellowship.gathering_rsvp') IS NULL"
+        " OR to_regclass('fellowship.publication_comment') IS NULL"
+    )
+    if missing:
+        await session.close()
+        pytest.skip("ROO-135 schema is not migrated yet (docs/migrations/roo-135-fellowship-gatherings-checklist.md)")
+    rows = Committed(session)
+    try:
+        yield rows
+    finally:
+        await rows.cleanup()
+        await session.close()
+
+
+def one_time(**overrides) -> GatheringCommand:
+    values = {
+        "schedule": "one_time",
+        "time_zone": "America/New_York",
+        "start_date": date(2027, 7, 4),
+        "start_time": time(10, 0),
+        "format": "hybrid",
+        "destination": GatheringDestinationCommand(
+            name="Grace Church", address="1 Main St", coordinates=GatheringCoordinatesCommand(latitude=40.7128, longitude=-74.006)
+        ),
+        "online_url": "https://meet.example.com/abc",
+    }
+    return GatheringCommand(**{**values, **overrides})
+
+
+def weekly(**overrides) -> GatheringCommand:
+    values = {"schedule": "regular", "time_zone": "Asia/Taipei", "weekday": "friday", "start_time": time(19, 30), "format": "in_person", "destination": CHURCH}
+    return GatheringCommand(**{**values, **overrides})
+
+
+def organize(committed: Committed, organizer: EndUser, gathering: GatheringCommand, *, groups=()):
+    async def call(services):
+        command = PublishCommand(
+            fellowship_id=committed.fellowship_id,
+            kind="gathering",
+            title="Gathering",
+            body="All welcome",
+            audience_scope="groups" if groups else "fellowship",
+            audience_group_ids=list(groups),
+            gathering=gathering,
+        )
+        return (await services.publications.publish(auth_user_id=organizer.auth_user_id, command=command)).id
+
+    return call
+
+
+def answer(committed: Committed, person: EndUser, publication_id: UUID, value: str):
+    async def call(services):
+        command = RsvpCommand(fellowship_id=committed.fellowship_id, publication_id=publication_id, answer=value)
+        return (await services.publications.rsvp(auth_user_id=person.auth_user_id, command=command)).rsvp
+
+    return call
+
+
+def read(committed: Committed, person: EndUser, publication_id: UUID):
+    async def call(services):
+        return await services.publications.get_publication(
+            auth_user_id=person.auth_user_id, fellowship_id=committed.fellowship_id, publication_id=publication_id
+        )
+
+    return call
+
+
+@pytest.mark.asyncio
+async def test_arrangements_round_trip_with_only_supplied_coordinates(committed) -> None:
+    owner = await committed.fellowship_with_owner()
+    hybrid = await as_request(committed, organize(committed, owner, one_time()))
+    regular = await as_request(committed, organize(committed, owner, weekly(destination=GatheringDestinationCommand(address="Back room, 3F"))))
+
+    detail = await as_request(committed, read(committed, owner, hybrid))
+    page = await as_request(
+        committed,
+        lambda services: services.publications.list_publications(
+            auth_user_id=owner.auth_user_id, query=PublicationListQuery(fellowship_id=committed.fellowship_id, kind="gathering")
+        ),
+    )
+
+    gathering = detail.gathering
+    assert (gathering.schedule, gathering.format, gathering.start_date, gathering.start_time) == (
+        GatheringSchedule.ONE_TIME,
+        GatheringFormat.HYBRID,
+        date(2027, 7, 4),
+        time(10, 0),
+    )
+    assert gathering.starts_at == datetime(2027, 7, 4, 14, 0, tzinfo=UTC)
+    assert (gathering.destination.coordinates.latitude, gathering.destination.coordinates.longitude) == (40.7128, -74.006)
+    assert gathering.online.url == "https://meet.example.com/abc"
+    assert (detail.rsvp.counts.attending, detail.rsvp.viewer_answer) == (0, None)
+    listed = {item.id: item for item in page.items}
+    assert listed[hybrid].gathering == gathering
+    assert listed[regular].gathering.destination.model_dump() == {"name": None, "address": "Back room, 3F", "coordinates": None}
+    assert (listed[regular].gathering.weekday.value, listed[regular].rsvp) == ("friday", None)
+
+
+@pytest.mark.asyncio
+async def test_the_schedule_filter_runs_in_sql(committed) -> None:
+    owner = await committed.fellowship_with_owner()
+    regular = await as_request(committed, organize(committed, owner, weekly()))
+    event = await as_request(committed, organize(committed, owner, one_time()))
+
+    async def ids(services, schedule):
+        page = await services.publications.list_publications(
+            auth_user_id=owner.auth_user_id, query=PublicationListQuery(fellowship_id=committed.fellowship_id, gathering_schedule=schedule)
+        )
+        return [item.id for item in page.items]
+
+    assert await as_request(committed, lambda services: ids(services, "regular")) == [regular]
+    assert await as_request(committed, lambda services: ids(services, "one_time")) == [event]
+
+
+@pytest.mark.asyncio
+async def test_concurrent_and_changed_answers_keep_one_row_per_person(committed) -> None:
+    owner = await committed.fellowship_with_owner()
+    friend = await add_member(committed)
+    event = await as_request(committed, organize(committed, owner, one_time()))
+
+    await asyncio.gather(*(as_request(committed, answer(committed, friend, event, value)) for value in ("attending", "uncertain") * 3))
+    final = await as_request(committed, answer(committed, friend, event, "unavailable"))
+    await as_request(committed, answer(committed, owner, event, "attending"))
+
+    assert (final.counts.unavailable, final.viewer_answer) == (1, RsvpAnswer.UNAVAILABLE)
+    rows = await committed.session.fetchval("SELECT count(*) FROM fellowship.gathering_rsvp WHERE publication_id = $1", event)
+    assert rows == 2
+    detail = await as_request(committed, read(committed, friend, event))
+    assert (detail.rsvp.counts.attending, detail.rsvp.counts.unavailable, detail.rsvp.viewer_answer) == (1, 1, RsvpAnswer.UNAVAILABLE)
+
+
+@pytest.mark.asyncio
+async def test_answers_count_only_under_a_still_active_membership(committed) -> None:
+    owner = await committed.fellowship_with_owner()
+    friend = await add_member(committed)
+    event = await as_request(committed, organize(committed, owner, one_time()))
+    await as_request(committed, answer(committed, friend, event, "attending"))
+
+    await committed.session.fetchval(
+        "UPDATE fellowship.membership SET is_deleted = true, delete_reason = 'left' WHERE fellowship_id = $1 AND user_id = $2 RETURNING id",
+        committed.fellowship_id,
+        friend.id,
+    )
+    assert (await as_request(committed, read(committed, owner, event))).rsvp.counts.attending == 0
+
+    await committed.session.fetchval(
+        "INSERT INTO fellowship.membership (fellowship_id, user_id, role, covenant_accepted_at, created_by, updated_by)"
+        " VALUES ($1, $2, 'member', now(), 'test', 'test') RETURNING id",
+        committed.fellowship_id,
+        friend.id,
+    )
+    rejoined = await as_request(committed, read(committed, friend, event))
+    assert (rejoined.rsvp.counts.attending, rejoined.rsvp.viewer_answer) == (0, None)
+
+    again = await as_request(committed, answer(committed, friend, event, "uncertain"))
+    assert (again.counts.uncertain, again.counts.attending, again.viewer_answer) == (1, 0, RsvpAnswer.UNCERTAIN)
+    assert await committed.session.fetchval("SELECT count(*) FROM fellowship.gathering_rsvp WHERE publication_id = $1", event) == 1
+
+
+@pytest.mark.asyncio
+async def test_regular_gatherings_refuse_rsvp_and_editing_keeps_the_schedule(committed) -> None:
+    owner = await committed.fellowship_with_owner()
+    leader = await add_member(committed)
+    group = await grouped(committed, owner, leader, name="A")
+    regular = await as_request(committed, organize(committed, leader, weekly(), groups=[group]))
+
+    assert await as_request(committed, answer(committed, leader, regular, "attending")) == FellowshipErrorCode.NOT_A_ONE_TIME_GATHERING.value
+
+    async def edit(services, gathering):
+        command = EditPublicationCommand(fellowship_id=committed.fellowship_id, publication_id=regular, title="Saturday", body="Moved", gathering=gathering)
+        return (await services.publications.edit(auth_user_id=leader.auth_user_id, command=command)).gathering
+
+    refused = await as_request(committed, lambda services: edit(services, one_time()))
+    moved = await as_request(
+        committed, lambda services: edit(services, weekly(weekday="saturday", format="online", destination=None, online_url="https://x.test/a"))
+    )
+
+    assert refused == FellowshipErrorCode.GATHERING_SCHEDULE_FIXED.value
+    assert (moved.weekday.value, moved.format, moved.destination, moved.online.url) == ("saturday", GatheringFormat.ONLINE, None, "https://x.test/a")
+    stored = await committed.session.fetchrow(
+        "SELECT weekday, format, destination_address, online_url FROM fellowship.publication_gathering WHERE publication_id = $1", regular
+    )
+    assert [stored[column] for column in ("weekday", "format", "destination_address", "online_url")] == ["saturday", "online", None, "https://x.test/a"]
+
+
+async def _insert_gathering(committed: Committed, publication_id: UUID, fellowship_id: UUID, **columns) -> None:
+    values = {
+        "schedule": "regular",
+        "time_zone": "Asia/Taipei",
+        "weekday": "friday",
+        "start_date": None,
+        "start_time": time(19, 30),
+        "format": "in_person",
+        "destination_address": "1 Main St",
+        "latitude": None,
+        "longitude": None,
+        "online_url": None,
+        **columns,
+    }
+    await committed.session.fetchval(
+        "INSERT INTO fellowship.publication_gathering (publication_id, fellowship_id, schedule, time_zone, weekday, start_date, start_time, format,"
+        " destination_address, latitude, longitude, online_url, created_by, updated_by)"
+        " VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, 'test', 'test') RETURNING id",
+        publication_id,
+        fellowship_id,
+        *values.values(),
+    )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "columns",
+    [
+        {"format": "hybrid"},
+        {"format": "online"},
+        {"weekday": None},
+        {"start_date": date(2026, 12, 24)},
+        {"schedule": "one_time", "weekday": None},
+        {"latitude": 25.0},
+        {"latitude": 91.0, "longitude": 0.0},
+        {"weekday": "funday"},
+    ],
+)
+async def test_the_schema_refuses_arrangements_the_rules_refuse(committed, columns) -> None:
+    owner = await committed.fellowship_with_owner()
+    gathering = await as_request(committed, organize(committed, owner, weekly()))
+    await committed.session.fetchval("DELETE FROM fellowship.publication_gathering WHERE publication_id = $1 RETURNING id", gathering)
+
+    with pytest.raises(asyncpg.CheckViolationError):
+        await _insert_gathering(committed, gathering, committed.fellowship_id, **columns)
+
+
+@pytest.mark.asyncio
+async def test_the_schema_keeps_an_arrangement_in_its_publications_fellowship_and_one_per_gathering(committed) -> None:
+    owner = await committed.fellowship_with_owner()
+    gathering = await as_request(committed, organize(committed, owner, weekly()))
+
+    with pytest.raises(asyncpg.UniqueViolationError):
+        await _insert_gathering(committed, gathering, committed.fellowship_id)
+    await committed.session.fetchval("DELETE FROM fellowship.publication_gathering WHERE publication_id = $1 RETURNING id", gathering)
+    with pytest.raises(asyncpg.ForeignKeyViolationError):
+        await _insert_gathering(committed, gathering, uuid4())
+    with pytest.raises(asyncpg.CheckViolationError):
+        await committed.session.fetchval(
+            "INSERT INTO fellowship.gathering_rsvp (publication_id, user_id, membership_id, answer, answered_at, created_by, updated_by)"
+            " SELECT $1, $2, id, 'maybe', now(), 'test', 'test' FROM fellowship.membership WHERE user_id = $2 AND is_deleted = false RETURNING id",
+            gathering,
+            owner.id,
+        )

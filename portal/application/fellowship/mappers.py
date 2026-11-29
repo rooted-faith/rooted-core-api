@@ -1,5 +1,6 @@
 """Map Fellowship serializers to commands and results to API models."""
 
+from typing import Optional
 from uuid import UUID
 
 from portal.application.fellowship.commands import (
@@ -10,9 +11,13 @@ from portal.application.fellowship.commands import (
     CreateFellowshipCommand,
     CreateGroupCommand,
     EditPublicationCommand,
+    GatheringCommand,
+    GatheringCoordinatesCommand,
+    GatheringDestinationCommand,
     IssueInvitationCommand,
     JoinByInvitationCommand,
     PublishCommand,
+    RsvpCommand,
     SetPrimaryFellowshipCommand,
     TransferGroupMemberCommand,
     TransferOwnershipCommand,
@@ -81,9 +86,11 @@ from portal.serializers.apis.v1.fellowship_publications import (
     CommentPageResponse,
     CommentResponse,
     EditPublicationRequest,
+    GatheringRequest,
     PublicationPageResponse,
     PublicationResponse,
     PublishRequest,
+    RsvpRequest,
     UpdatePrayerOutcomeRequest,
 )
 
@@ -188,6 +195,29 @@ def reentry_restriction_list_to_api(result: ReentryRestrictionListResult) -> Ree
     return ReentryRestrictionListResponse.model_validate(result.model_dump())
 
 
+def _gathering_to_command(request: Optional[GatheringRequest]) -> Optional[GatheringCommand]:
+    if request is None:
+        return None
+    destination = None
+    if request.destination is not None:
+        coordinates = request.destination.coordinates
+        destination = GatheringDestinationCommand(
+            name=request.destination.name,
+            address=request.destination.address,
+            coordinates=None if coordinates is None else GatheringCoordinatesCommand(latitude=coordinates.latitude, longitude=coordinates.longitude),
+        )
+    return GatheringCommand(
+        schedule=request.schedule,
+        time_zone=request.time_zone,
+        weekday=request.weekday,
+        start_date=request.start_date,
+        start_time=request.start_time,
+        format=request.format,
+        destination=destination,
+        online_url=None if request.online is None else request.online.url,
+    )
+
+
 def publish_to_command(fellowship_id: UUID, request: PublishRequest) -> PublishCommand:
     return PublishCommand(
         fellowship_id=fellowship_id,
@@ -197,13 +227,23 @@ def publish_to_command(fellowship_id: UUID, request: PublishRequest) -> PublishC
         lesson_date=request.lesson_date,
         audience_scope=request.audience.scope,
         audience_group_ids=request.audience.group_ids,
+        gathering=_gathering_to_command(request.gathering),
     )
 
 
 def edit_publication_to_command(fellowship_id: UUID, publication_id: UUID, request: EditPublicationRequest) -> EditPublicationCommand:
     return EditPublicationCommand(
-        fellowship_id=fellowship_id, publication_id=publication_id, title=request.title, body=request.body, lesson_date=request.lesson_date
+        fellowship_id=fellowship_id,
+        publication_id=publication_id,
+        title=request.title,
+        body=request.body,
+        lesson_date=request.lesson_date,
+        gathering=_gathering_to_command(request.gathering),
     )
+
+
+def rsvp_to_command(fellowship_id: UUID, publication_id: UUID, request: RsvpRequest) -> RsvpCommand:
+    return RsvpCommand(fellowship_id=fellowship_id, publication_id=publication_id, answer=request.answer)
 
 
 def publication_to_api(result: PublicationResult) -> PublicationResponse:

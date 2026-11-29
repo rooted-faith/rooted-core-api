@@ -94,6 +94,7 @@ async def test_member_publishes_a_prayer_request_with_its_outcome_and_count(monk
         "canPray": True,
         "hasPrayed": False,
         "canUpdatePrayerOutcome": True,
+        "canRsvp": False,
     }
     assert await world.readers(payload["id"], people) == {"owner", "admin", "leader_a", "member_a"}
     assert [item["id"] for item in (await world.feed(people["leader_a"], kind="prayer"))["items"]] == [payload["id"]]

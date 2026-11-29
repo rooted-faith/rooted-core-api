@@ -66,6 +66,11 @@ class FellowshipErrorCode(str, Enum):
     INVALID_PRAYER_OUTCOME = "FELLOWSHIP_INVALID_PRAYER_OUTCOME"
     PRAYER_ANSWERED = "FELLOWSHIP_PRAYER_ANSWERED"
     COMMENT_NOT_FOUND = "FELLOWSHIP_COMMENT_NOT_FOUND"
+    INVALID_GATHERING = "FELLOWSHIP_INVALID_GATHERING"
+    GATHERING_DETAILS_NOT_ALLOWED = "FELLOWSHIP_GATHERING_DETAILS_NOT_ALLOWED"
+    GATHERING_SCHEDULE_FIXED = "FELLOWSHIP_GATHERING_SCHEDULE_FIXED"
+    NOT_A_ONE_TIME_GATHERING = "FELLOWSHIP_NOT_A_ONE_TIME_GATHERING"
+    INVALID_RSVP_ANSWER = "FELLOWSHIP_INVALID_RSVP_ANSWER"
 
 
 FELLOWSHIP_MANAGER_ROLES = frozenset({FellowshipRole.OWNER, FellowshipRole.ADMIN})
@@ -176,16 +181,20 @@ DEFAULT_FELLOWSHIP_MAX_GROUP_MEMBERS = 15
 
 
 class PublicationKind(str, Enum):
-    """Publications sharing one identity, audience, and comment contract; Gatherings join later (ROO-135)."""
+    """Publications sharing one identity, audience, and comment contract."""
 
     POST = "post"
     SHARE = "share"
     ANNOUNCEMENT = "announcement"
     PRAYER = "prayer"
+    GATHERING = "gathering"
 
 
 # Only these kinds may ever be published for public reading (ROO-139); Prayer requests and Shares stay internal.
-PUBLIC_PUBLICATION_KINDS = frozenset({PublicationKind.POST, PublicationKind.ANNOUNCEMENT})
+PUBLIC_PUBLICATION_KINDS = frozenset({PublicationKind.POST, PublicationKind.ANNOUNCEMENT, PublicationKind.GATHERING})
+
+# Kinds only Owners/Admins (any audience) and Group Leaders (their own Group) publish: announcing and organizing.
+ORGANIZER_PUBLICATION_KINDS = frozenset({PublicationKind.ANNOUNCEMENT, PublicationKind.GATHERING})
 
 
 class AudienceScope(str, Enum):
@@ -225,3 +234,44 @@ class CommentStatus(str, Enum):
 
 
 COMMENT_BODY_MAX_LENGTH = 1000
+
+
+class GatheringSchedule(str, Enum):
+    """A Regular gathering repeats weekly and never takes RSVPs; a One-time gathering or activity has one date and does."""
+
+    REGULAR = "regular"
+    ONE_TIME = "one_time"
+
+
+class Weekday(str, Enum):
+    """The Regular gathering's weekday in its own time zone (never the viewer's)."""
+
+    MONDAY = "monday"
+    TUESDAY = "tuesday"
+    WEDNESDAY = "wednesday"
+    THURSDAY = "thursday"
+    FRIDAY = "friday"
+    SATURDAY = "saturday"
+    SUNDAY = "sunday"
+
+
+class GatheringFormat(str, Enum):
+    """In person needs a physical destination, online a join link, hybrid both."""
+
+    IN_PERSON = "in_person"
+    ONLINE = "online"
+    HYBRID = "hybrid"
+
+
+class RsvpAnswer(str, Enum):
+    """One person's answer to a One-time gathering; a new answer replaces the previous one."""
+
+    ATTENDING = "attending"
+    UNCERTAIN = "uncertain"
+    UNAVAILABLE = "unavailable"
+
+
+GATHERING_TIME_ZONE_MAX_LENGTH = 64
+GATHERING_DESTINATION_NAME_MAX_LENGTH = 120
+GATHERING_ADDRESS_MAX_LENGTH = 300
+GATHERING_ONLINE_URL_MAX_LENGTH = 2048

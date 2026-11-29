@@ -1,13 +1,22 @@
-"""Publication, prayer, and comment API serializers (camelCase JSON via serialization_alias)."""
+"""Publication, prayer, gathering, RSVP, and comment API serializers (camelCase JSON via serialization_alias)."""
 
-from datetime import date, datetime
+from datetime import date, datetime, time
 from typing import Optional
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_serializer
 
 from portal.application.common.query_models import PaginationBaseResponseModel
-from portal.domain.fellowship.constants import COMMENT_BODY_MAX_LENGTH, PRAYER_ANSWER_NOTE_MAX_LENGTH, PUBLICATION_BODY_MAX_LENGTH, PUBLICATION_TITLE_MAX_LENGTH
+from portal.domain.fellowship.constants import (
+    COMMENT_BODY_MAX_LENGTH,
+    GATHERING_ADDRESS_MAX_LENGTH,
+    GATHERING_DESTINATION_NAME_MAX_LENGTH,
+    GATHERING_ONLINE_URL_MAX_LENGTH,
+    GATHERING_TIME_ZONE_MAX_LENGTH,
+    PRAYER_ANSWER_NOTE_MAX_LENGTH,
+    PUBLICATION_BODY_MAX_LENGTH,
+    PUBLICATION_TITLE_MAX_LENGTH,
+)
 
 
 class AudienceRequest(BaseModel):
@@ -17,24 +26,64 @@ class AudienceRequest(BaseModel):
     group_ids: list[UUID] = Field(default_factory=list, description="Groups of this Fellowship; empty for a Fellowship-wide audience")
 
 
-class PublishRequest(BaseModel):
-    """A new Post, Share, Announcement, or Prayer request. The author is the signed-in End user."""
+class CoordinatesRequest(BaseModel):
+    """Only coordinates someone actually resolved; omit them rather than guess."""
 
-    kind: str = Field(..., description="post | share | announcement | prayer")
-    title: Optional[str] = Field(default=None, max_length=PUBLICATION_TITLE_MAX_LENGTH)
+    model_config = ConfigDict(extra="forbid")
+
+    latitude: float = Field(..., ge=-90, le=90)
+    longitude: float = Field(..., ge=-180, le=180)
+
+
+class DestinationRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    name: Optional[str] = Field(default=None, max_length=GATHERING_DESTINATION_NAME_MAX_LENGTH, description="Venue name")
+    address: str = Field(..., min_length=1, max_length=GATHERING_ADDRESS_MAX_LENGTH, description="Readable address")
+    coordinates: Optional[CoordinatesRequest] = None
+
+
+class OnlineRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    url: str = Field(..., min_length=1, max_length=GATHERING_ONLINE_URL_MAX_LENGTH, description="http or https join link")
+
+
+class GatheringRequest(BaseModel):
+    """A Regular gathering (weekday + local time) or a One-time gathering (local date + time), in its own IANA time zone."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    schedule: str = Field(..., description="regular | one_time")
+    time_zone: str = Field(..., min_length=1, max_length=GATHERING_TIME_ZONE_MAX_LENGTH, description="IANA name, such as Asia/Taipei")
+    weekday: Optional[str] = Field(default=None, description="regular only: monday … sunday")
+    start_date: Optional[date] = Field(default=None, description="one_time only: local date")
+    start_time: time = Field(..., description="Local wall-clock time in whole minutes, HH:MM")
+    format: str = Field(..., description="in_person | online | hybrid")
+    destination: Optional[DestinationRequest] = Field(default=None, description="in_person and hybrid only")
+    online: Optional[OnlineRequest] = Field(default=None, description="online and hybrid only")
+
+
+class PublishRequest(BaseModel):
+    """A new Post, Share, Announcement, Prayer request, or Gathering. The author is the signed-in End user."""
+
+    kind: str = Field(..., description="post | share | announcement | prayer | gathering")
+    title: Optional[str] = Field(default=None, max_length=PUBLICATION_TITLE_MAX_LENGTH, description="Required for Gatherings")
     body: str = Field(..., min_length=1, max_length=PUBLICATION_BODY_MAX_LENGTH)
     lesson_date: Optional[date] = Field(default=None, description="Shares only: the Daily lesson's calendar date this Share responds to")
     audience: AudienceRequest
+    gathering: Optional[GatheringRequest] = Field(default=None, description="Gatherings only, and required for them")
 
 
 class EditPublicationRequest(BaseModel):
-    """Replace the text. The audience cannot change: publish anew to reach a wider audience."""
+    """Replace the text, and a Gathering's arrangement. The audience cannot change: publish anew to reach a wider audience."""
 
     model_config = ConfigDict(extra="forbid")
 
     title: Optional[str] = Field(default=None, max_length=PUBLICATION_TITLE_MAX_LENGTH)
     body: str = Field(..., min_length=1, max_length=PUBLICATION_BODY_MAX_LENGTH)
     lesson_date: Optional[date] = Field(default=None, description="Shares only")
+    gathering: Optional[GatheringRequest] = Field(default=None, description="Gatherings only, and required for them; the schedule kind is fixed")
 
 
 class AudienceGroupResponse(BaseModel):
@@ -65,6 +114,7 @@ class PublicationViewerResponse(BaseModel):
     can_pray: bool = Field(..., serialization_alias="canPray", description="False once the caller has prayed")
     has_prayed: bool = Field(..., serialization_alias="hasPrayed")
     can_update_prayer_outcome: bool = Field(..., serialization_alias="canUpdatePrayerOutcome")
+    can_rsvp: bool = Field(..., serialization_alias="canRsvp", description="One-time gatherings only; always false for Regular gatherings")
 
 
 class PrayerResponse(BaseModel):
@@ -76,10 +126,56 @@ class PrayerResponse(BaseModel):
     )
 
 
+class CoordinatesResponse(BaseModel):
+    latitude: float
+    longitude: float
+
+
+class DestinationResponse(BaseModel):
+    """The one destination every platform's map preview and navigation use."""
+
+    name: Optional[str] = None
+    address: str
+    coordinates: Optional[CoordinatesResponse] = Field(
+        default=None, description="null when nothing resolved the address: show the address and let navigation search for it"
+    )
+
+
+class OnlineResponse(BaseModel):
+    url: str
+
+
+class GatheringResponse(BaseModel):
+    schedule: str = Field(..., description="regular | one_time")
+    time_zone: str = Field(..., serialization_alias="timeZone")
+    weekday: Optional[str] = Field(default=None, description="regular only: monday … sunday, in timeZone")
+    start_date: Optional[date] = Field(default=None, serialization_alias="startDate", description="one_time only: local date in timeZone")
+    start_time: time = Field(..., serialization_alias="startTime", description="Local HH:MM in timeZone")
+    starts_at: Optional[datetime] = Field(default=None, serialization_alias="startsAt", description="one_time only: the start instant (UTC)")
+    format: str = Field(..., description="in_person | online | hybrid")
+    destination: Optional[DestinationResponse] = None
+    online: Optional[OnlineResponse] = None
+
+    @field_serializer("start_time")
+    def _minutes(self, value: time) -> str:
+        return value.strftime("%H:%M")
+
+
+class RsvpCountsResponse(BaseModel):
+    attending: int
+    uncertain: int
+    unavailable: int
+
+
+class RsvpResponse(BaseModel):
+    counts: Optional[RsvpCountsResponse] = Field(default=None, description="Current members' answers; null on the own-content path")
+    viewer_answer: Optional[str] = Field(default=None, serialization_alias="viewerAnswer", description="attending | uncertain | unavailable | null")
+
+
 class PublicationResponse(BaseModel):
     id: UUID
     fellowship_id: UUID = Field(..., serialization_alias="fellowshipId")
-    kind: str = Field(..., description="post | share | announcement | prayer")
+    kind: str = Field(..., description="post | share | announcement | prayer | gathering")
     title: Optional[str] = None
     body: str
     lesson_date: Optional[date] = Field(default=None, serialization_alias="lessonDate")
@@ -91,6 +187,8 @@ class PublicationResponse(BaseModel):
     created_at: datetime = Field(..., serialization_alias="createdAt")
     edited_at: Optional[datetime] = Field(default=None, serialization_alias="editedAt")
     prayer: Optional[PrayerResponse] = Field(default=None, description="Prayer requests only")
+    gathering: Optional[GatheringResponse] = Field(default=None, description="Gatherings only")
+    rsvp: Optional[RsvpResponse] = Field(default=None, description="One-time gatherings only; Regular gatherings have no RSVP data")
     comment_count: Optional[int] = Field(
         default=None, serialization_alias="commentCount", description="null when the caller reads the publication but not its thread (own-content path)"
     )
@@ -123,6 +221,14 @@ class UpdatePrayerOutcomeRequest(BaseModel):
 
     outcome: str = Field(..., description="ongoing | answered")
     answer_note: Optional[str] = Field(default=None, max_length=PRAYER_ANSWER_NOTE_MAX_LENGTH, description="answered only")
+
+
+class RsvpRequest(BaseModel):
+    """Your answer to a One-time gathering; it replaces your previous answer."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    answer: str = Field(..., description="attending | uncertain | unavailable")
 
 
 class AddCommentRequest(BaseModel):

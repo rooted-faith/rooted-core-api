@@ -14,6 +14,7 @@ from portal.domain.fellowship.publication_policies import (
     can_read_publication,
     can_withdraw_publication,
     may_publish,
+    may_publish_publicly,
 )
 
 NOW = datetime(2026, 11, 28, 12, 0, tzinfo=UTC)
@@ -85,6 +86,27 @@ def test_announcements_belong_to_managers_and_to_group_leaders_for_their_own_gro
     assert not may_publish(LEADER_A, ANNOUNCEMENT, GROUPS, [B])
     assert not may_publish(MEMBER_A, ANNOUNCEMENT, GROUPS, [A])
     assert not may_publish(MEMBER_A, ANNOUNCEMENT, WIDE, [])
+
+
+def test_gatherings_are_organized_like_announcements() -> None:
+    gathering = PublicationKind.GATHERING
+
+    assert may_publish(OWNER, gathering, WIDE, [])
+    assert may_publish(ADMIN, gathering, GROUPS, [A, B])
+    assert may_publish(LEADER_A, gathering, GROUPS, [A])
+    assert not may_publish(LEADER_A, gathering, WIDE, [])
+    assert not may_publish(LEADER_A, gathering, GROUPS, [B])
+    assert not may_publish(MEMBER_A, gathering, GROUPS, [A])
+    assert not may_publish(UNASSIGNED, gathering, WIDE, [])
+
+
+@pytest.mark.parametrize("kind", list(PublicationKind))
+def test_only_posts_announcements_and_gatherings_may_ever_be_public(kind) -> None:
+    eligible = kind in {POST, ANNOUNCEMENT, PublicationKind.GATHERING}
+
+    assert may_publish_publicly(OWNER, kind, WIDE) is eligible
+    assert not may_publish_publicly(OWNER, kind, GROUPS)
+    assert not may_publish_publicly(LEADER_A, kind, WIDE)
 
 
 def test_an_owner_or_admin_leading_a_group_keeps_manager_reach() -> None:

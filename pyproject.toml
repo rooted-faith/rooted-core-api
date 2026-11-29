@@ -47,6 +47,7 @@ dependencies = [
     "click",
     "firebase-admin>=7.5.0",
     "svix>=2.6.1",
+    "tzdata>=2026.3",
 ]
 
 [project.scripts]

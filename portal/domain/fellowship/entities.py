@@ -1,8 +1,9 @@
 """Fellowship domain entities."""
 
-from datetime import date, datetime
+from datetime import UTC, date, datetime, time
 from typing import Optional
 from uuid import UUID
+from zoneinfo import ZoneInfo
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -14,6 +15,8 @@ from portal.domain.fellowship.constants import (
     CommentStatus,
     FellowshipDiscoverability,
     FellowshipRole,
+    GatheringFormat,
+    GatheringSchedule,
     GroupStatus,
     InvitationAdmissionPolicy,
     InvitationStatus,
@@ -21,6 +24,7 @@ from portal.domain.fellowship.constants import (
     PrayerOutcome,
     PublicationKind,
     PublicationStatus,
+    Weekday,
     leads_group,
 )
 
@@ -151,12 +155,64 @@ class FellowshipReentryRestriction(BaseModel):
     created_at: datetime
 
 
+class GatheringCoordinates(BaseModel):
+    """A point the organizer supplied for map previews. The server never invents one: no coordinates means none are known."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    latitude: float = Field(ge=-90, le=90)
+    longitude: float = Field(ge=-180, le=180)
+
+
+class GatheringDestination(BaseModel):
+    """Where people meet in person: readable text first, so it stays useful when a map cannot resolve it."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    name: Optional[str] = Field(default=None, description="Venue name, such as a church or a home")
+    address: str = Field(description="Readable address; map Apps and the browser fallback search for it when there are no coordinates")
+    coordinates: Optional[GatheringCoordinates] = None
+
+
+class Gathering(BaseModel):
+    """A gathering's arrangement, kept in its own IANA time zone.
+
+    A Regular gathering has a weekday and local time; a One-time gathering has a local date and time.
+    Wall-clock values are stored, never a UTC hour, so daylight-saving changes keep the local time.
+    """
+
+    model_config = ConfigDict(from_attributes=True)
+
+    schedule: GatheringSchedule
+    time_zone: str
+    weekday: Optional[Weekday] = None
+    start_date: Optional[date] = None
+    start_time: time
+    format: GatheringFormat
+    destination: Optional[GatheringDestination] = None
+    online_url: Optional[str] = None
+
+    def starts_at(self) -> Optional[datetime]:
+        """The One-time gathering's start instant; a Regular gathering has no single one."""
+        if self.schedule != GatheringSchedule.ONE_TIME or self.start_date is None:
+            return None
+        return datetime.combine(self.start_date, self.start_time, tzinfo=ZoneInfo(self.time_zone)).astimezone(UTC)
+
+
+class RsvpCounts(BaseModel):
+    """Current members' answers to a One-time gathering; who answered is never listed."""
+
+    attending: int = 0
+    uncertain: int = 0
+    unavailable: int = 0
+
+
 class Publication(BaseModel):
-    """A Post, Share, Announcement, or Prayer request in one Fellowship, addressed to an explicit audience.
+    """A Post, Share, Announcement, Prayer request, or Gathering in one Fellowship, addressed to an explicit audience.
 
     The audience is fixed at publication: editing never changes it, and a wider audience needs a new
     publication. `audience_group_ids` is empty for a Fellowship-wide audience. The prayer fields are
-    set for Prayer requests only; the counts are read-time aggregates.
+    set for Prayer requests only, `gathering` for Gatherings only; the counts are read-time aggregates.
     """
 
     model_config = ConfigDict(from_attributes=True)
@@ -183,6 +239,13 @@ class Publication(BaseModel):
     answer_note: Optional[str] = None
     prayer_count: int = Field(default=0, description="Distinct End users who prayed; retries never add to it")
     comment_count: int = Field(default=0, description="Comments not withdrawn")
+    gathering: Optional[Gathering] = None
+    rsvp_counts: Optional[RsvpCounts] = Field(default=None, description="One-time gatherings only")
+
+    @property
+    def is_one_time_gathering(self) -> bool:
+        """Only One-time gatherings take RSVPs; Regular gatherings and every other kind never do."""
+        return self.kind == PublicationKind.GATHERING and self.gathering is not None and self.gathering.schedule == GatheringSchedule.ONE_TIME
 
 
 class PublicationComment(BaseModel):

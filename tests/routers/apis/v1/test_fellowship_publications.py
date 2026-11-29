@@ -12,8 +12,8 @@ from pydantic import ValidationError
 
 from portal.application.fellowship.fellowship_publication_service import FellowshipPublicationService
 from portal.domain.app.entities import EndUser
-from portal.domain.fellowship.constants import AudienceScope, CommentStatus, FellowshipErrorCode, FellowshipRole, PublicationStatus
-from portal.domain.fellowship.entities import Publication, PublicationComment, PublicationReader
+from portal.domain.fellowship.constants import AudienceScope, CommentStatus, FellowshipErrorCode, FellowshipRole, PublicationKind, PublicationStatus, RsvpAnswer
+from portal.domain.fellowship.entities import Gathering, Publication, PublicationComment, PublicationReader, RsvpCounts
 from portal.libs.contexts.user_context import UserContext
 from portal.routers.apis.v1 import fellowship_publications as publications_router_module
 from portal.routers.apis.v1.fellowship_publications import (
@@ -27,7 +27,7 @@ from portal.routers.apis.v1.fellowship_publications import (
     unpin_publication,
     withdraw_publication,
 )
-from portal.serializers.apis.v1.fellowship_publications import AudienceRequest, EditPublicationRequest, PublishRequest
+from portal.serializers.apis.v1.fellowship_publications import AudienceRequest, EditPublicationRequest, GatheringRequest, PublishRequest
 from tests.routers.apis.v1.test_fellowship_groups import START, expect_error
 from tests.routers.apis.v1.test_fellowship_lifecycle import World as LifecycleWorld
 
@@ -36,6 +36,7 @@ class StubPublications:
     """In-memory publications; `list_readable` mirrors the SQL filter rather than calling the domain rule.
 
     Prayer is a set of (publication, End user) pairs, like the database's unique pair, so a repeat cannot add a row.
+    RSVPs are keyed by the same pair, so a new answer replaces the old one; they count only under a still-active membership.
     """
 
     def __init__(self, groups):
@@ -43,9 +44,19 @@ class StubPublications:
         self.rows: dict[UUID, Publication] = {}
         self.prayers: set[tuple[UUID, UUID]] = set()
         self.comments: dict[UUID, PublicationComment] = {}
+        self.rsvps: dict[tuple[UUID, UUID], tuple[UUID, RsvpAnswer]] = {}
 
     async def insert_publication(self, publication: Publication) -> None:
         self.rows[publication.id] = publication
+
+    def _rsvp_counts(self, publication: Publication):
+        if not publication.is_one_time_gathering:
+            return None
+        active = {membership.id for membership in self.groups.fellowships.memberships.values()}
+        answers = [
+            answer for (publication_id, _), (membership_id, answer) in self.rsvps.items() if publication_id == publication.id and membership_id in active
+        ]
+        return RsvpCounts(**{answer.value: answers.count(answer) for answer in RsvpAnswer})
 
     def _with_author(self, publication: Publication) -> Publication:
         return publication.model_copy(
@@ -53,6 +64,7 @@ class StubPublications:
                 "author_display_name": self.groups.display_names.get(publication.author_user_id),
                 "prayer_count": sum(1 for publication_id, _ in self.prayers if publication_id == publication.id),
                 "comment_count": sum(1 for item in self.comments.values() if item.publication_id == publication.id and item.status == CommentStatus.ACTIVE),
+                "rsvp_counts": self._rsvp_counts(publication),
             }
         )
 
@@ -60,7 +72,7 @@ class StubPublications:
         publication = self.rows.get(publication_id)
         return None if publication is None or publication.fellowship_id != fellowship_id else self._with_author(publication)
 
-    async def list_readable(self, *, reader: PublicationReader, kind, pinned, page: int, page_size: int):
+    async def list_readable(self, *, reader: PublicationReader, kind, pinned, page: int, page_size: int, gathering_schedule=None):
         def visible(item: Publication) -> bool:
             if item.fellowship_id != reader.fellowship_id or item.status == PublicationStatus.WITHDRAWN:
                 return False
@@ -72,6 +84,7 @@ class StubPublications:
         items = [item for item in self.rows.values() if visible(item)]
         items = [item for item in items if kind is None or item.kind == kind]
         items = [item for item in items if pinned is None or (item.pinned_at is not None) == pinned]
+        items = [item for item in items if gathering_schedule is None or (item.gathering is not None and item.gathering.schedule == gathering_schedule)]
         items.sort(key=lambda item: (item.pinned_at is None, -(item.pinned_at or START).timestamp(), -item.created_at.timestamp()))
         return [self._with_author(item) for item in items[page * page_size : (page + 1) * page_size]], len(items)
 
@@ -90,6 +103,20 @@ class StubPublications:
         self.rows[publication_id] = self.rows[publication_id].model_copy(
             update={"prayer_outcome": outcome, "answered_at": answered_at, "answer_note": answer_note}
         )
+
+    async def update_gathering(self, *, publication_id: UUID, gathering: Gathering) -> None:
+        assert self.rows[publication_id].kind == PublicationKind.GATHERING
+        self.rows[publication_id] = self.rows[publication_id].model_copy(update={"gathering": gathering})
+
+    async def set_rsvp(self, *, publication_id: UUID, user_id: UUID, membership_id: UUID, answer: RsvpAnswer, answered_at) -> None:
+        self.rsvps[(publication_id, user_id)] = (membership_id, answer)
+
+    async def rsvp_answers(self, *, membership_id: UUID, publication_ids: list[UUID]) -> dict[UUID, RsvpAnswer]:
+        return {
+            publication_id: answer
+            for (publication_id, _), (answered_under, answer) in self.rsvps.items()
+            if answered_under == membership_id and publication_id in publication_ids
+        }
 
     async def add_prayer(self, *, publication_id: UUID, user_id: UUID) -> None:
         self.prayers.add((publication_id, user_id))
@@ -140,11 +167,28 @@ class World(LifecycleWorld):
         self.monkeypatch.setattr(publications_router_module, "get_user_context", lambda: UserContext(user_id=end_user.auth_user_id))
 
     async def publish(
-        self, actor: EndUser, *, kind="post", body="Hello", groups=(), scope=None, title=None, lesson_date=None, fellowship_id: UUID | None = None
+        self,
+        actor: EndUser,
+        *,
+        kind="post",
+        body="Hello",
+        groups=(),
+        scope=None,
+        title=None,
+        lesson_date=None,
+        gathering: dict | None = None,
+        fellowship_id: UUID | None = None,
     ) -> dict:
         self.act_as(actor)
         audience = AudienceRequest(scope=scope or ("groups" if groups else "fellowship"), group_ids=[UUID(str(group)) for group in groups])
-        request = PublishRequest(kind=kind, title=title, body=body, lesson_date=lesson_date, audience=audience)
+        request = PublishRequest(
+            kind=kind,
+            title=title,
+            body=body,
+            lesson_date=lesson_date,
+            audience=audience,
+            gathering=None if gathering is None else GatheringRequest.model_validate(gathering),
+        )
         response = await publish(fellowship_id=fellowship_id or self.fellowship_id, request=request, publication_service=self.publication_service)
         return response.model_dump(mode="json", by_alias=True)
 
@@ -153,22 +197,30 @@ class World(LifecycleWorld):
         response = await get_publication(fellowship_id=self.fellowship_id, publication_id=UUID(publication_id), publication_service=self.publication_service)
         return response.model_dump(mode="json", by_alias=True)
 
-    async def feed(self, actor: EndUser, *, kind=None, pinned=None, page=0, page_size=20) -> dict:
+    async def feed(self, actor: EndUser, *, kind=None, pinned=None, gathering_schedule=None, page=0, page_size=20) -> dict:
         self.act_as(actor)
         response = await list_publications(
-            fellowship_id=self.fellowship_id, kind=kind, pinned=pinned, page=page, page_size=page_size, publication_service=self.publication_service
+            fellowship_id=self.fellowship_id,
+            kind=kind,
+            pinned=pinned,
+            gathering_schedule=gathering_schedule,
+            page=page,
+            page_size=page_size,
+            publication_service=self.publication_service,
         )
         return response.model_dump(mode="json", by_alias=True)
 
     async def feed_ids(self, actor: EndUser, **filters) -> list[str]:
         return [item["id"] for item in (await self.feed(actor, **filters))["items"]]
 
-    async def edit(self, actor: EndUser, publication_id: str, *, body="Edited", title=None, lesson_date=None) -> dict:
+    async def edit(self, actor: EndUser, publication_id: str, *, body="Edited", title=None, lesson_date=None, gathering: dict | None = None) -> dict:
         self.act_as(actor)
         response = await edit_publication(
             fellowship_id=self.fellowship_id,
             publication_id=UUID(publication_id),
-            request=EditPublicationRequest(title=title, body=body, lesson_date=lesson_date),
+            request=EditPublicationRequest(
+                title=title, body=body, lesson_date=lesson_date, gathering=None if gathering is None else GatheringRequest.model_validate(gathering)
+            ),
             publication_service=self.publication_service,
         )
         return response.model_dump(mode="json", by_alias=True)
@@ -260,6 +312,7 @@ async def test_member_publishes_a_fellowship_wide_post_with_a_camel_case_contrac
         "canPray": False,
         "hasPrayed": False,
         "canUpdatePrayerOutcome": False,
+        "canRsvp": False,
     }
     assert (payload["prayer"], payload["commentCount"]) == (None, 0)
     assert payload["isPinned"] is False and payload["lessonDate"] is None and payload["editedAt"] is None
@@ -307,7 +360,7 @@ async def test_audience_targets_must_be_groups_of_the_same_fellowship(monkeypatc
     await expect_error(world.publish(world.owner, scope="groups"), 400, FellowshipErrorCode.INVALID_AUDIENCE)
     await expect_error(world.publish(world.owner, groups=[group_a, group_a]), 400, FellowshipErrorCode.INVALID_AUDIENCE)
     await expect_error(world.publish(world.owner, scope="everyone"), 400, FellowshipErrorCode.INVALID_AUDIENCE)
-    await expect_error(world.publish(world.owner, kind="gathering"), 400, FellowshipErrorCode.INVALID_PUBLICATION_KIND)
+    await expect_error(world.publish(world.owner, kind="event"), 400, FellowshipErrorCode.INVALID_PUBLICATION_KIND)
     await expect_error(world.publish(people["member_a"], fellowship_id=other_fellowship), 403, FellowshipErrorCode.NOT_MEMBER)
     assert world.publications.rows == {}
 
@@ -373,7 +426,7 @@ async def test_audience_options_offer_exactly_what_publishing_accepts(monkeypatc
     )
     assert (unassigned_share["canPublish"], unassigned_share["groups"]) == (True, [])
     assert (member_announcement["canPublish"], member_announcement["fellowshipWide"], member_announcement["groups"]) == (False, False, [])
-    await expect_error(world.options(people["member_a"], "gathering"), 400, FellowshipErrorCode.INVALID_PUBLICATION_KIND)
+    await expect_error(world.options(people["member_a"], "event"), 400, FellowshipErrorCode.INVALID_PUBLICATION_KIND)
 
 
 # --- Editing, withdrawal, hiding ----------------------------------------------------------
@@ -434,6 +487,7 @@ async def test_managers_hide_without_rewriting_and_the_author_keeps_view_and_wit
         "canPray": False,
         "hasPrayed": False,
         "canUpdatePrayerOutcome": False,
+        "canRsvp": False,
     }
     await expect_error(world.edit(people["member_a"], payload["id"]), 409, FellowshipErrorCode.PUBLICATION_HIDDEN)
     await world.withdraw(people["member_a"], payload["id"])
@@ -494,7 +548,7 @@ async def test_lists_paginate_with_the_shared_page_shape(monkeypatch) -> None:
 
     assert {key: page[key] for key in ("page", "pageSize", "total", "totalPages")} == {"page": 1, "pageSize": 2, "total": 5, "totalPages": 3}
     assert [item["id"] for item in page["items"]] == list(reversed(ids))[2:4]
-    await expect_error(world.feed(people["member_b"], kind="gathering"), 400, FellowshipErrorCode.INVALID_PUBLICATION_KIND)
+    await expect_error(world.feed(people["member_b"], kind="event"), 400, FellowshipErrorCode.INVALID_PUBLICATION_KIND)
 
 
 # --- Transfer, archive, departure ---------------------------------------------------------
@@ -520,6 +574,7 @@ async def test_transfer_keeps_content_in_its_group_and_leaves_the_author_view_an
         "canPray": False,
         "hasPrayed": False,
         "canUpdatePrayerOutcome": False,
+        "canRsvp": False,
     }
     await expect_error(world.edit(people["member_a"], mine["id"]), 403, FellowshipErrorCode.PERMISSION_DENIED)
     assert await world.readers(theirs["id"], people) == {"owner", "admin", "leader_a"}
@@ -592,6 +647,7 @@ async def test_rejoining_does_not_restore_rights_over_publications_written_befor
         "canPray": False,
         "hasPrayed": False,
         "canUpdatePrayerOutcome": False,
+        "canRsvp": False,
     }
     await expect_error(world.edit(people["member_a"], wide_post["id"]), 403, FellowshipErrorCode.PERMISSION_DENIED)
     await expect_error(world.withdraw(people["member_a"], wide_post["id"]), 403, FellowshipErrorCode.PERMISSION_DENIED)

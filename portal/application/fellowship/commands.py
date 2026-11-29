@@ -1,6 +1,6 @@
 """Fellowship application commands."""
 
-from datetime import date
+from datetime import date, time
 from typing import Optional
 from uuid import UUID
 
@@ -99,8 +99,32 @@ class MemberFilter(BaseModel):
     unassigned: Optional[bool] = None
 
 
+class GatheringCoordinatesCommand(BaseModel):
+    latitude: float
+    longitude: float
+
+
+class GatheringDestinationCommand(BaseModel):
+    name: Optional[str] = None
+    address: str
+    coordinates: Optional[GatheringCoordinatesCommand] = None
+
+
+class GatheringCommand(BaseModel):
+    """A gathering's arrangement as submitted; the domain checks it (`portal.domain.fellowship.gatherings`)."""
+
+    schedule: str
+    time_zone: str
+    weekday: Optional[str] = None
+    start_date: Optional[date] = None
+    start_time: time
+    format: str
+    destination: Optional[GatheringDestinationCommand] = None
+    online_url: Optional[str] = None
+
+
 class PublishCommand(BaseModel):
-    """Publish a Post, Share, or Announcement to an explicit audience; the author is the caller."""
+    """Publish a Post, Share, Announcement, Prayer request, or Gathering to an explicit audience; the author is the caller."""
 
     fellowship_id: UUID
     kind: str
@@ -109,16 +133,18 @@ class PublishCommand(BaseModel):
     lesson_date: Optional[date] = None
     audience_scope: str
     audience_group_ids: list[UUID] = Field(default_factory=list)
+    gathering: Optional[GatheringCommand] = Field(default=None, description="Gatherings only")
 
 
 class EditPublicationCommand(BaseModel):
-    """Replace the author's text. The audience is not editable: a wider audience needs a new publication."""
+    """Replace the author's text (and a Gathering's arrangement). The audience is not editable: a wider audience needs a new publication."""
 
     fellowship_id: UUID
     publication_id: UUID
     title: Optional[str] = None
     body: str
     lesson_date: Optional[date] = None
+    gathering: Optional[GatheringCommand] = Field(default=None, description="Gatherings only; required for them")
 
 
 class PublicationListQuery(BaseModel):
@@ -127,6 +153,7 @@ class PublicationListQuery(BaseModel):
     fellowship_id: UUID
     kind: Optional[str] = None
     pinned: Optional[bool] = None
+    gathering_schedule: Optional[str] = Field(default=None, description="regular | one_time: Gatherings of that schedule only")
     page: int = Field(default=0, ge=0)
     page_size: int = Field(default=20, ge=1, le=100)
 
@@ -138,6 +165,14 @@ class UpdatePrayerOutcomeCommand(BaseModel):
     publication_id: UUID
     outcome: str
     answer_note: Optional[str] = None
+
+
+class RsvpCommand(BaseModel):
+    """The caller's answer to a One-time gathering; it replaces their previous answer."""
+
+    fellowship_id: UUID
+    publication_id: UUID
+    answer: str
 
 
 class AddCommentCommand(BaseModel):

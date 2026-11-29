@@ -1,4 +1,4 @@
-"""Publications (Posts, Shares, Announcements) and their audience Groups under the fellowship schema (ROO-131)."""
+"""Publications (Posts, Shares, Announcements, Prayer requests, Gatherings), their audiences, and responses under the fellowship schema."""
 
 import sqlalchemy as sa
 from sqlalchemy import Column
@@ -11,10 +11,10 @@ from portal.models.mixins import AuditMixin, DeletedMixin
 
 
 class FellowshipPublication(ModelBase, AuditMixin, DeletedMixin):
-    """One internal publication with a fixed audience. Gatherings reuse this identity later."""
+    """One internal publication with a fixed audience. A Gathering adds its arrangement in publication_gathering."""
 
     __extra_table_args__ = (
-        sa.CheckConstraint("kind IN ('post', 'share', 'announcement', 'prayer')", name="kind"),
+        sa.CheckConstraint("kind IN ('post', 'share', 'announcement', 'prayer', 'gathering')", name="kind"),
         sa.CheckConstraint("audience_scope IN ('fellowship', 'groups')", name="audience_scope"),
         sa.CheckConstraint("status IN ('active', 'hidden', 'withdrawn')", name="status"),
         sa.CheckConstraint("kind = 'share' OR lesson_date IS NULL", name="lesson_date_share_only"),
@@ -25,11 +25,11 @@ class FellowshipPublication(ModelBase, AuditMixin, DeletedMixin):
         sa.CheckConstraint("answer_note IS NULL OR prayer_outcome = 'answered'", name="answer_note_answered_only"),
         sa.UniqueConstraint("id", "fellowship_id"),
         sa.Index("ix_publication_fellowship_id_kind_created_at", "fellowship_id", "kind", "created_at"),
-        {"comment": "Fellowship Post, Share, Announcement, or Prayer request; audience is fixed at publication (ADR 0017)"},
+        {"comment": "Fellowship Post, Share, Announcement, Prayer request, or Gathering; audience is fixed at publication (ADR 0017)"},
     )
 
     fellowship_id = Column(UUID, sa.ForeignKey(FellowshipFellowship.id, ondelete="CASCADE"), nullable=False, comment="FK to fellowship.fellowship")
-    kind = Column(sa.String(32), nullable=False, comment="post|share|announcement|prayer")
+    kind = Column(sa.String(32), nullable=False, comment="post|share|announcement|prayer|gathering")
     author_user_id = Column(
         UUID, sa.ForeignKey(AppUser.id, ondelete="SET NULL"), nullable=True, index=True, comment="Author End user (app.user.id); null after account deletion"
     )
@@ -121,3 +121,79 @@ class FellowshipPublicationPrayer(ModelBase, AuditMixin):
     user_id = Column(
         UUID, sa.ForeignKey(AppUser.id, ondelete="CASCADE"), nullable=False, index=True, comment="End user who prayed; account deletion deletes the row"
     )
+
+
+class FellowshipPublicationGathering(ModelBase, AuditMixin):
+    """A Gathering's arrangement: a weekly rule or one dated start, in its own IANA time zone, and where people meet.
+
+    Wall-clock values are stored, never a UTC hour, so daylight saving keeps the local time. Coordinates are
+    only those supplied by a client that resolved the address; none means unresolved, never a guessed point.
+    """
+
+    __extra_table_args__ = (
+        # Explicit name: the naming convention would produce 65 characters, over PostgreSQL's 63-character limit.
+        sa.ForeignKeyConstraint(
+            ["publication_id", "fellowship_id"],
+            [FellowshipPublication.id, FellowshipPublication.fellowship_id],
+            ondelete="CASCADE",
+            name="fk_publication_gathering_publication_id_fellowship_id",
+        ),
+        sa.UniqueConstraint("publication_id"),
+        sa.CheckConstraint("schedule IN ('regular', 'one_time')", name="schedule"),
+        sa.CheckConstraint("weekday IS NULL OR weekday IN ('monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday')", name="weekday"),
+        sa.CheckConstraint("(schedule = 'regular') = (weekday IS NOT NULL)", name="weekday_regular_only"),
+        sa.CheckConstraint("(schedule = 'one_time') = (start_date IS NOT NULL)", name="start_date_one_time_only"),
+        sa.CheckConstraint("format IN ('in_person', 'online', 'hybrid')", name="format"),
+        sa.CheckConstraint("(format IN ('in_person', 'hybrid')) = (destination_address IS NOT NULL)", name="destination_matches_format"),
+        sa.CheckConstraint("(format IN ('online', 'hybrid')) = (online_url IS NOT NULL)", name="online_url_matches_format"),
+        sa.CheckConstraint("destination_name IS NULL OR destination_address IS NOT NULL", name="destination_name_needs_address"),
+        sa.CheckConstraint("(latitude IS NULL) = (longitude IS NULL)", name="coordinates_paired"),
+        sa.CheckConstraint("latitude IS NULL OR destination_address IS NOT NULL", name="coordinates_need_address"),
+        # abs() keeps negative literals out: PostgreSQL stores them quoted ('-90'), which the env.py CHECK hook reads as a changed value.
+        sa.CheckConstraint("latitude IS NULL OR abs(latitude) <= 90", name="latitude_range"),
+        sa.CheckConstraint("longitude IS NULL OR abs(longitude) <= 180", name="longitude_range"),
+        {"comment": "Gathering arrangement (ROO-135), one per Gathering publication; occurrence exceptions and dated rule changes are ROO-137"},
+    )
+
+    publication_id = Column(UUID, nullable=False, comment="FK to fellowship.publication (same Fellowship, kind gathering)")
+    fellowship_id = Column(UUID, nullable=False, comment="Fellowship of the publication")
+    schedule = Column(sa.String(16), nullable=False, comment="regular (weekly, never RSVP) | one_time (dated, takes RSVPs)")
+    time_zone = Column(sa.String(64), nullable=False, comment="IANA time zone the weekday, date, and time are in")
+    weekday = Column(sa.String(9), nullable=True, comment="Regular only: monday..sunday in time_zone")
+    start_date = Column(sa.Date, nullable=True, comment="One-time only: local date in time_zone")
+    start_time = Column(sa.Time, nullable=False, comment="Local wall-clock start time in time_zone (whole minutes)")
+    format = Column(sa.String(16), nullable=False, comment="in_person|online|hybrid")
+    destination_name = Column(sa.String(120), nullable=True, comment="Venue name; in_person and hybrid only")
+    destination_address = Column(sa.String(300), nullable=True, comment="Readable address; set exactly for in_person and hybrid")
+    latitude = Column(sa.Float, nullable=True, comment="Supplied coordinates only; null means unresolved (never fabricated)")
+    longitude = Column(sa.Float, nullable=True, comment="Supplied coordinates only; null means unresolved (never fabricated)")
+    online_url = Column(sa.Text, nullable=True, comment="http(s) join link; set exactly for online and hybrid")
+
+
+class FellowshipGatheringRsvp(ModelBase, AuditMixin):
+    """One End user's current answer to a One-time gathering. The unique pair makes a new answer replace the old one.
+
+    Counts and the caller's own answer follow `membership_id`: after leaving and rejoining, an old answer no longer counts.
+    """
+
+    __extra_table_args__ = (
+        sa.UniqueConstraint("publication_id", "user_id"),
+        sa.CheckConstraint("answer IN ('attending', 'uncertain', 'unavailable')", name="answer"),
+        {"comment": "RSVPs to One-time gatherings (ROO-135), one current answer per End user; Regular gatherings never have rows"},
+    )
+
+    publication_id = Column(
+        UUID, sa.ForeignKey(FellowshipPublication.id, ondelete="CASCADE"), nullable=False, comment="FK to fellowship.publication (a One-time gathering)"
+    )
+    user_id = Column(
+        UUID, sa.ForeignKey(AppUser.id, ondelete="CASCADE"), nullable=False, index=True, comment="End user who answered; account deletion deletes the row"
+    )
+    membership_id = Column(
+        UUID,
+        sa.ForeignKey(FellowshipMembership.id, ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+        comment="Membership the answer was given under; it counts only while that membership is active",
+    )
+    answer = Column(sa.String(16), nullable=False, comment="attending|uncertain|unavailable")
+    answered_at = Column(sa.DateTime(timezone=True), nullable=False, comment="When the current answer was given")
