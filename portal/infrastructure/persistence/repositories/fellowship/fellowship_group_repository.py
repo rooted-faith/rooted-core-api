@@ -1,5 +1,6 @@
 """SQLAlchemy-backed persistence for Groups, Group affiliation, and Fellowship roles."""
 
+from datetime import datetime
 from typing import Optional
 from uuid import UUID
 
@@ -98,6 +99,28 @@ class FellowshipGroupRepository:
             self._session.update(FellowshipMembership)
             .values(role=role.value, group_id=group_id)
             .where(FellowshipMembership.id == membership_id)
+            .where(FellowshipMembership.is_deleted == False)
+            .execute()
+        )
+
+    async def archive_group(self, *, group_id: UUID, archived_at: datetime) -> None:
+        await (
+            self._session.update(FellowshipGroupModel)
+            .values(archived_at=archived_at)
+            .where(FellowshipGroupModel.id == group_id)
+            .where(FellowshipGroupModel.archived_at.is_(None))
+            .where(FellowshipGroupModel.is_deleted == False)
+            .execute()
+        )
+
+    async def release_group_members(self, group_id: UUID) -> None:
+        await (
+            self._session.update(FellowshipMembership)
+            .values(
+                group_id=None,
+                role=sa.case((FellowshipMembership.role == FellowshipRole.GROUP_LEADER.value, FellowshipRole.MEMBER.value), else_=FellowshipMembership.role),
+            )
+            .where(FellowshipMembership.group_id == group_id)
             .where(FellowshipMembership.is_deleted == False)
             .execute()
         )

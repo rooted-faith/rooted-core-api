@@ -1,6 +1,6 @@
 # Fellowship Groups and roles: HTTP contract
 
-Contract for Member and Group lists, Group creation and assignment, Fellowship roles, and ownership transfer ([ADR 0017](../adr/0017-fellowship-and-group-boundaries.md), ROO-127). The Flutter Member and Group pages (ROO-128) and the API specification in `rooted-docs` depend on this page. Persistence rollout steps are in [docs/migrations/roo-127-fellowship-groups-checklist.md](../migrations/roo-127-fellowship-groups-checklist.md).
+Contract for Member and Group lists, Group creation, assignment, transfer, and archive, Fellowship roles, and ownership transfer ([ADR 0017](../adr/0017-fellowship-and-group-boundaries.md), ROO-127, ROO-129). Leaving, removal, reentry restrictions, and dissolution are in [fellowship-departure.md](fellowship-departure.md). The Flutter Member and Group pages (ROO-128) and the API specification in `rooted-docs` depend on this page. Persistence rollout steps are in [docs/migrations/roo-127-fellowship-groups-checklist.md](../migrations/roo-127-fellowship-groups-checklist.md).
 
 Every route needs a signed-in End user (`Authorization: Bearer …`). Responses are camelCase JSON with no `data` wrapper. Requests may use snake_case. `userId` is always the End user id (`app.user.id`), the same id that admission applications return.
 
@@ -15,15 +15,15 @@ Every route needs a signed-in End user (`Authorization: Bearer …`). Responses 
   | Operation | Owner | Admin | Group Leader | Member |
   | --- | --- | --- | --- | --- |
   | Read Member list, Group list, Group detail | Yes | Yes | Yes | Yes |
-  | Create Group, assign Unassigned Member, appoint/remove Group Leader | Yes | Yes | No | No |
+  | Create Group, assign Unassigned Member, transfer member, archive Group, appoint/remove Group Leader | Yes | Yes | No | No |
   | Appoint/remove Admin | Yes | No | No | No |
   | Transfer ownership | Yes | No | No | No |
 
-- **Group capacity** is the system setting `fellowship.max_group_members` (default 15). It counts everyone in the Group, including Owners/Admins who joined it. It is checked when a person is placed in the Group.
-- **Every operating Group has a Group Leader.** A Group is created together with its first Group Leader. A change that would leave a Group with no leader is refused with `FELLOWSHIP_LAST_GROUP_LEADER`: appoint another leader first. (Account deletion is the one exception, handled later. It leaves the Group `awaitingGroupLeader: true`.)
+- **Group capacity** is the system setting `fellowship.max_group_members` (default 15). It counts everyone in the Group, including Owners/Admins who joined it. It is checked when a person is placed in or transferred into the Group.
+- **Every operating Group has a Group Leader.** A Group is created together with its first Group Leader. A role change, transfer, departure, or removal that would leave an operating Group with no leader is refused with `FELLOWSHIP_LAST_GROUP_LEADER`: appoint another leader first, or archive the Group. (Account deletion is the one exception, handled in ROO-148. It leaves the Group `awaitingGroupLeader: true`.)
 - **The sole Owner changes only by transfer.** The role route never changes the Owner. Transfer makes the new person `owner` and the old Owner `admin`. Group affiliations do not move.
-- **Concurrency.** Every change locks the Fellowship first, the same lock admission uses. Concurrent requests cannot overfill a Group, put one person in two Groups, remove the last leader twice, or create two Owners.
-- Moving a member between Groups, leaving a Group, and archiving a Group are ROO-129. Here, assignment only places an Unassigned Member.
+- **Concurrency.** Every change locks the Fellowship first, the same lock admission uses. Concurrent requests cannot overfill a Group, put one person in two Groups, remove the last leader twice, create two Owners, or place someone in a Group that is being archived.
+- **Archived Groups are read-only.** An archived Group keeps its id, name, and publications. It never comes back and is never reused for a new Group. It accepts no members, publications, comments, or prayer actions. Owners/Admins may still read its history (content rules: ROO-131).
 
 ## Shapes
 
@@ -142,6 +142,30 @@ POST /api/v1/fellowships/{fellowshipId}/groups/{groupId}/members
 
 Owner/Admin only. Places an Unassigned Member, possibly the caller, in an operating Group. Their role does not change. An Owner/Admin may also place another unassigned Owner/Admin, who then leads that Group (product decision, 2026-11-28). Response `200`: the updated **Member**. Assigning someone to the Group they are already in returns `200` and changes nothing.
 
+### Transfer a member
+
+```
+PUT /api/v1/fellowships/{fellowshipId}/members/{userId}/group
+{"group_id": "0193…"}
+```
+
+Owner/Admin only. Moves a member, possibly the caller, to another operating Group of this Fellowship. `{"group_id": null}` takes them out of their Group and makes them an Unassigned Member. Response `200`: the updated **Member**. Sending their current Group (or `null` for someone unassigned) returns `200` and changes nothing.
+
+- Publications stay with the Group they were addressed to. The person gains the new Group's history and loses the old Group's restricted content.
+- A `group_leader` arrives as `member`. Leading the new Group is a separate appointment through the role route (product decision, 2026-11-28).
+- An `owner`/`admin` keeps their role and leads the Group they move into.
+- Refused with `FELLOWSHIP_LAST_GROUP_LEADER` if they are the last leader of their operating Group.
+
+### Archive a group
+
+```
+POST /api/v1/fellowships/{fellowshipId}/groups/{groupId}/archive
+```
+
+Owner/Admin only. No body. Response `200`: **Group detail** with `"status": "archived"` and no members. Archiving an archived Group returns `200` and changes nothing.
+
+Reorganization is: create the new Groups, move people into them, then archive the old Group. Anyone still in the Group when it is archived becomes an Unassigned Member: a `group_leader` becomes `member`, an `owner`/`admin` keeps their role (product decision, 2026-11-28). Archiving is the authorized way an operating Group stops needing a leader, so the last-leader rule does not block it.
+
 ## Errors
 
 The usual error envelope: `{"detail": "…", "error_code": "…"}`. Every refusal below is a deliberate state answer, not a network failure. The App must show it instead of an empty or retry screen.
@@ -156,15 +180,16 @@ The usual error envelope: `{"detail": "…", "error_code": "…"}`. Every refusa
 | 404 | `FELLOWSHIP_NOT_FOUND` | The Fellowship no longer exists (mutations) |
 | 404 | `FELLOWSHIP_MEMBER_NOT_FOUND` | `userId` / `leader_user_id` / `new_owner_user_id` is not a member of this Fellowship |
 | 404 | `FELLOWSHIP_GROUP_NOT_FOUND` | `groupId` is not a Group of this Fellowship |
-| 409 | `FELLOWSHIP_GROUP_FULL` | Assigning would pass the Group capacity |
-| 409 | `FELLOWSHIP_GROUP_ARCHIVED` | Assigning to an archived Group |
-| 409 | `FELLOWSHIP_MEMBER_ALREADY_GROUPED` | The person already belongs to another Group (moving is ROO-129) |
+| 409 | `FELLOWSHIP_GROUP_FULL` | Assigning or transferring would pass the Group capacity |
+| 409 | `FELLOWSHIP_GROUP_ARCHIVED` | Assigning or transferring into an archived Group |
+| 409 | `FELLOWSHIP_MEMBER_ALREADY_GROUPED` | Assigning someone who already belongs to another Group: use **Transfer a member** |
 | 409 | `FELLOWSHIP_GROUP_REQUIRED` | `group_leader` for someone with no Group |
-| 409 | `FELLOWSHIP_LAST_GROUP_LEADER` | The change would leave their Group with no leader |
+| 409 | `FELLOWSHIP_LAST_GROUP_LEADER` | The change or transfer would leave their operating Group with no leader |
 | 409 | `FELLOWSHIP_SOLE_OWNER` | Role change aimed at the Owner; use ownership transfer |
 
 ## Not in this contract
 
-- Moving between Groups, leaving a Group, removal, and Group archival (ROO-129).
+- Leaving, removal, reentry restrictions, and dissolution: [fellowship-departure.md](fellowship-departure.md).
+- Content reads and writes in Groups (ROO-131). They use `portal/domain/fellowship/policies.py`, described in [fellowship-departure.md](fellowship-departure.md#for-content-authorization).
 - Account deletion and the Awaiting Group Leader state it creates (only the `awaitingGroupLeader` flag is exposed now).
 - Notifications for Group assignments and role changes (ROO-143).

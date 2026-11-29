@@ -20,3 +20,6 @@ class PrimaryFellowshipStore:
 
     async def set_primary_fellowship_id(self, user_id: UUID, fellowship_id: Optional[UUID]) -> None:
         await self._preferences_repository.update_preferences(user_id, {"primary_fellowship_id": fellowship_id})
+
+    async def clear_primary_fellowship(self, *, fellowship_id: UUID, user_id: Optional[UUID] = None) -> None:
+        await self._preferences_repository.clear_primary_fellowship(fellowship_id=fellowship_id, user_id=user_id)

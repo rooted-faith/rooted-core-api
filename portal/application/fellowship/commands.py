@@ -66,6 +66,14 @@ class AssignGroupMemberCommand(BaseModel):
     user_id: UUID
 
 
+class TransferGroupMemberCommand(BaseModel):
+    """Owner/Admin moves a member to another Group of the same Fellowship, or out of Groups (`group_id` None)."""
+
+    fellowship_id: UUID
+    user_id: UUID
+    group_id: Optional[UUID] = None
+
+
 class ChangeMemberRoleCommand(BaseModel):
     """Change another person's role; the Owner role only moves through ownership transfer."""
 

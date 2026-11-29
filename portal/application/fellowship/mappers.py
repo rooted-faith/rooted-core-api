@@ -11,6 +11,7 @@ from portal.application.fellowship.commands import (
     IssueInvitationCommand,
     JoinByInvitationCommand,
     SetPrimaryFellowshipCommand,
+    TransferGroupMemberCommand,
     TransferOwnershipCommand,
 )
 from portal.application.fellowship.results import (
@@ -27,6 +28,7 @@ from portal.application.fellowship.results import (
     MemberListResult,
     MemberResult,
     OwnershipTransferResult,
+    ReentryRestrictionListResult,
 )
 from portal.serializers.apis.v1.fellowship import CreateFellowshipRequest, FellowshipListResponse, FellowshipResponse, SetPrimaryFellowshipRequest
 from portal.serializers.apis.v1.fellowship_admission import (
@@ -39,6 +41,7 @@ from portal.serializers.apis.v1.fellowship_admission import (
     IssueInvitationRequest,
     JoinByInvitationRequest,
 )
+from portal.serializers.apis.v1.fellowship_departure import ReentryRestrictionListResponse
 from portal.serializers.apis.v1.fellowship_groups import (
     AssignGroupMemberRequest,
     ChangeMemberRoleRequest,
@@ -48,6 +51,7 @@ from portal.serializers.apis.v1.fellowship_groups import (
     MemberListResponse,
     MemberResponse,
     OwnershipTransferResponse,
+    TransferGroupMemberRequest,
     TransferOwnershipRequest,
 )
 
@@ -142,3 +146,11 @@ def group_detail_to_api(result: GroupDetailResult) -> GroupDetailResponse:
 
 def ownership_transfer_to_api(result: OwnershipTransferResult) -> OwnershipTransferResponse:
     return OwnershipTransferResponse(previous_owner=member_result_to_api(result.previous_owner), owner=member_result_to_api(result.owner))
+
+
+def transfer_group_member_to_command(fellowship_id: UUID, user_id: UUID, request: TransferGroupMemberRequest) -> TransferGroupMemberCommand:
+    return TransferGroupMemberCommand(fellowship_id=fellowship_id, user_id=user_id, group_id=request.group_id)
+
+
+def reentry_restriction_list_to_api(result: ReentryRestrictionListResult) -> ReentryRestrictionListResponse:
+    return ReentryRestrictionListResponse.model_validate(result.model_dump())

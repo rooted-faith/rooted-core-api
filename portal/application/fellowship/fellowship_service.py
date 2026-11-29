@@ -140,8 +140,10 @@ class FellowshipService:
     async def set_primary_fellowship(self, *, auth_user_id: UUID, command: SetPrimaryFellowshipCommand) -> FellowshipListResult:
         end_user = await self._require_end_user(auth_user_id)
         if command.fellowship_id is not None:
+            # Same lock as departure and removal, which clear the preference: a choice racing them cannot outlive the membership.
+            locked = await self._fellowship_repository.lock_fellowship(command.fellowship_id)
             membership = await self._fellowship_repository.get_membership(fellowship_id=command.fellowship_id, user_id=end_user.id)
-            if membership is None:
+            if not locked or membership is None:
                 raise ForbiddenException(detail="Primary Fellowship requires an accessible membership", error_code=FellowshipErrorCode.NOT_MEMBER.value)
         await self._primary_fellowship_store.set_primary_fellowship_id(end_user.id, command.fellowship_id)
         return await self.list_fellowships(auth_user_id=auth_user_id)

@@ -60,6 +60,7 @@ class RootContainer(containers.DeclarativeContainer):
     fellowship_service = app.fellowship_service
     fellowship_admission_service = app.fellowship_admission_service
     fellowship_group_service = app.fellowship_group_service
+    fellowship_departure_service = app.fellowship_departure_service
     app_auth_service = app.app_auth_service
     app_apple_auth_service = app.app_apple_auth_service
     app_google_auth_service = app.app_google_auth_service

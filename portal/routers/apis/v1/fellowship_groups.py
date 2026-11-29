@@ -1,7 +1,7 @@
-"""Member and Group administration, Fellowship roles, and ownership transfer (ADR 0017 / ROO-127).
+"""Member and Group administration, Fellowship roles, and ownership transfer (ADR 0017 / ROO-127, ROO-129).
 
 Mounted under `/fellowships`. Any member reads the Member and Group lists; Owners and Admins
-manage Groups and Group Leaders; only the Owner appoints/removes Admins and transfers ownership.
+manage Groups, Group transfer/archive, and Group Leaders; only the Owner appoints/removes Admins and transfers ownership.
 """
 
 from typing import Optional
@@ -21,6 +21,7 @@ from portal.application.fellowship.mappers import (
     member_list_to_api,
     member_result_to_api,
     ownership_transfer_to_api,
+    transfer_group_member_to_command,
     transfer_ownership_to_command,
 )
 from portal.container import Container
@@ -37,6 +38,7 @@ from portal.serializers.apis.v1.fellowship_groups import (
     MemberListResponse,
     MemberResponse,
     OwnershipTransferResponse,
+    TransferGroupMemberRequest,
     TransferOwnershipRequest,
 )
 
@@ -171,3 +173,38 @@ async def assign_group_member(
 ) -> MemberResponse:
     result = await group_service.assign_member(auth_user_id=_auth_user_id(), command=assign_group_member_to_command(fellowship_id, group_id, request))
     return member_result_to_api(result)
+
+
+@router.put(
+    "/{fellowship_id}/members/{user_id}/group",
+    response_model=MemberResponse,
+    response_model_by_alias=True,
+    dependencies=[*WRITE_RATE_LIMITERS],
+    operation_id="transfer_fellowship_group_member",
+    summary="Move a member to another Group or out of Groups (Owner/Admin)",
+)
+@inject
+async def transfer_group_member(
+    fellowship_id: UUID,
+    user_id: UUID,
+    request: TransferGroupMemberRequest,
+    group_service: FellowshipGroupService = Depends(Provide[Container.fellowship_group_service]),
+) -> MemberResponse:
+    result = await group_service.transfer_member(auth_user_id=_auth_user_id(), command=transfer_group_member_to_command(fellowship_id, user_id, request))
+    return member_result_to_api(result)
+
+
+@router.post(
+    "/{fellowship_id}/groups/{group_id}/archive",
+    response_model=GroupDetailResponse,
+    response_model_by_alias=True,
+    dependencies=[*WRITE_RATE_LIMITERS],
+    operation_id="archive_fellowship_group",
+    summary="Archive a Group; remaining members become Unassigned (Owner/Admin)",
+)
+@inject
+async def archive_group(
+    fellowship_id: UUID, group_id: UUID, group_service: FellowshipGroupService = Depends(Provide[Container.fellowship_group_service])
+) -> GroupDetailResponse:
+    result = await group_service.archive_group(auth_user_id=_auth_user_id(), fellowship_id=fellowship_id, group_id=group_id)
+    return group_detail_to_api(result)
