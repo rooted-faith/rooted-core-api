@@ -1,10 +1,17 @@
-"""Administer Groups, Group affiliation, Fellowship roles, and ownership handover (ROO-127)."""
+"""Administer Groups, Group affiliation, Fellowship roles, and ownership handover (ROO-127, ROO-129)."""
 
 from datetime import UTC, datetime
 from typing import Callable, Optional
 from uuid import UUID, uuid4
 
-from portal.application.fellowship.commands import AssignGroupMemberCommand, ChangeMemberRoleCommand, CreateGroupCommand, MemberFilter, TransferOwnershipCommand
+from portal.application.fellowship.commands import (
+    AssignGroupMemberCommand,
+    ChangeMemberRoleCommand,
+    CreateGroupCommand,
+    MemberFilter,
+    TransferGroupMemberCommand,
+    TransferOwnershipCommand,
+)
 from portal.application.fellowship.results import (
     GroupDetailResult,
     GroupLeaderResult,
@@ -14,15 +21,9 @@ from portal.application.fellowship.results import (
     MemberResult,
     OwnershipTransferResult,
 )
+from portal.application.fellowship.succession import refuse_losing_last_group_leader
 from portal.domain.app.ports import EndUserRepositoryPort
-from portal.domain.fellowship.constants import (
-    DEFAULT_FELLOWSHIP_MAX_GROUP_MEMBERS,
-    FELLOWSHIP_MANAGER_ROLES,
-    FellowshipErrorCode,
-    FellowshipRole,
-    GroupStatus,
-    leads_group,
-)
+from portal.domain.fellowship.constants import DEFAULT_FELLOWSHIP_MAX_GROUP_MEMBERS, FELLOWSHIP_MANAGER_ROLES, FellowshipErrorCode, FellowshipRole, GroupStatus
 from portal.domain.fellowship.entities import FellowshipGroup, FellowshipMember
 from portal.domain.fellowship.ports import FellowshipCapacitySettingsPort, FellowshipGroupRepositoryPort, FellowshipRepositoryPort
 from portal.exceptions.responses import BadRequestException, ConflictErrorException, ForbiddenException, NotFoundException, UnauthorizedException
@@ -226,20 +227,62 @@ class FellowshipGroupService:
 
     @distributed_trace()
     async def assign_member(self, *, auth_user_id: UUID, command: AssignGroupMemberCommand) -> MemberResult:
-        """Place an Unassigned Member in a Group. Moving between Groups is a transfer (ROO-129)."""
+        """Place an Unassigned Member in a Group. Moving someone already in a Group is `transfer_member`."""
         await self._lock_and_require_manager(auth_user_id=auth_user_id, fellowship_id=command.fellowship_id)
         group = await self._require_group(fellowship_id=command.fellowship_id, group_id=command.group_id)
         target = await self._require_target(fellowship_id=command.fellowship_id, user_id=command.user_id)
         if target.group_id == group.id:
             return await self._read_member(fellowship_id=command.fellowship_id, user_id=target.user_id)
-        if group.status == GroupStatus.ARCHIVED:
-            raise ConflictErrorException(detail="Archived Groups accept no new members", error_code=FellowshipErrorCode.GROUP_ARCHIVED.value)
+        self._refuse_archived(group)
         if target.group_id is not None:
             raise ConflictErrorException(detail="This person already belongs to a Group", error_code=FellowshipErrorCode.MEMBER_ALREADY_GROUPED.value)
-        if await self._group_repository.count_group_members(group.id) >= await self._max_group_members():
-            raise ConflictErrorException(detail="Group is at capacity", error_code=FellowshipErrorCode.GROUP_FULL.value)
+        await self._refuse_when_group_full(group)
         await self._group_repository.update_member(membership_id=target.membership_id, role=target.role, group_id=group.id)
         return await self._read_member(fellowship_id=command.fellowship_id, user_id=target.user_id)
+
+    @staticmethod
+    def _refuse_archived(group: FellowshipGroup) -> None:
+        if group.status == GroupStatus.ARCHIVED:
+            raise ConflictErrorException(detail="Archived Groups accept no new members", error_code=FellowshipErrorCode.GROUP_ARCHIVED.value)
+
+    async def _refuse_when_group_full(self, group: FellowshipGroup) -> None:
+        if await self._group_repository.count_group_members(group.id) >= await self._max_group_members():
+            raise ConflictErrorException(detail="Group is at capacity", error_code=FellowshipErrorCode.GROUP_FULL.value)
+
+    @distributed_trace()
+    async def transfer_member(self, *, auth_user_id: UUID, command: TransferGroupMemberCommand) -> MemberResult:
+        """Move a member to another Group, or out of their Group when `group_id` is None.
+
+        Publications stay with the Group they were addressed to. A `group_leader` arrives as a `member`:
+        leading the new Group is a separate appointment. Owners/Admins keep their role and lead the Group they join.
+        """
+        await self._lock_and_require_manager(auth_user_id=auth_user_id, fellowship_id=command.fellowship_id)
+        target = await self._require_target(fellowship_id=command.fellowship_id, user_id=command.user_id)
+        group = None if command.group_id is None else await self._require_group(fellowship_id=command.fellowship_id, group_id=command.group_id)
+        if target.group_id == command.group_id:
+            return await self._read_member(fellowship_id=command.fellowship_id, user_id=target.user_id)
+        if group is not None:
+            self._refuse_archived(group)
+            await self._refuse_when_group_full(group)
+        new_role = FellowshipRole.MEMBER if target.role == FellowshipRole.GROUP_LEADER else target.role
+        await refuse_losing_last_group_leader(self._group_repository, target, role=new_role, group_id=command.group_id)
+        await self._group_repository.update_member(membership_id=target.membership_id, role=new_role, group_id=command.group_id)
+        return await self._read_member(fellowship_id=command.fellowship_id, user_id=target.user_id)
+
+    @distributed_trace()
+    async def archive_group(self, *, auth_user_id: UUID, fellowship_id: UUID, group_id: UUID) -> GroupDetailResult:
+        """Retire a Group after reorganization. Its identity and publications stay; everyone still in it becomes Unassigned.
+
+        Archiving is the authorized way an operating Group stops needing a Group Leader. Archiving again changes nothing.
+        """
+        await self._lock_and_require_manager(auth_user_id=auth_user_id, fellowship_id=fellowship_id)
+        group = await self._require_group(fellowship_id=fellowship_id, group_id=group_id)
+        if group.status == GroupStatus.ACTIVE:
+            archived_at = self._clock()
+            await self._group_repository.archive_group(group_id=group.id, archived_at=archived_at)
+            await self._group_repository.release_group_members(group.id)
+            group = group.model_copy(update={"archived_at": archived_at})
+        return await self._group_detail(group)
 
     # --- Roles -----------------------------------------------------------------------------
 
@@ -254,15 +297,6 @@ class FellowshipGroupService:
                 detail="role must be admin, group_leader, or member; ownership moves only through transfer", error_code=FellowshipErrorCode.INVALID_ROLE.value
             )
         return role
-
-    async def _refuse_losing_last_leader(self, member: FellowshipMember, new_role: FellowshipRole) -> None:
-        """Only an operating Group must keep a Group Leader; an archived one has nobody to lead."""
-        if member.is_group_leader and not leads_group(new_role, member.group_id):
-            group = await self._require_group(fellowship_id=member.fellowship_id, group_id=member.group_id)
-            if group.status == GroupStatus.ACTIVE and await self._group_repository.count_group_leaders(member.group_id) <= 1:
-                raise ConflictErrorException(
-                    detail="Appoint another Group Leader before removing the last one", error_code=FellowshipErrorCode.LAST_GROUP_LEADER.value
-                )
 
     @distributed_trace()
     async def change_role(self, *, auth_user_id: UUID, command: ChangeMemberRoleCommand) -> MemberResult:
@@ -279,7 +313,7 @@ class FellowshipGroupService:
         if new_role != target.role:
             if new_role == FellowshipRole.GROUP_LEADER and target.group_id is None:
                 raise ConflictErrorException(detail="A Group Leader must belong to a Group", error_code=FellowshipErrorCode.GROUP_REQUIRED.value)
-            await self._refuse_losing_last_leader(target, new_role)
+            await refuse_losing_last_group_leader(self._group_repository, target, role=new_role, group_id=target.group_id)
             await self._group_repository.update_member(membership_id=target.membership_id, role=new_role, group_id=target.group_id)
         return await self._read_member(fellowship_id=command.fellowship_id, user_id=target.user_id)
 

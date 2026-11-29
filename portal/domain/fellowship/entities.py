@@ -129,3 +129,16 @@ class FellowshipMember(BaseModel):
     @property
     def is_group_leader(self) -> bool:
         return leads_group(self.role, self.group_id)
+
+
+class FellowshipReentryRestriction(BaseModel):
+    """An active block on invitation-based reentry, created by administrative removal."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    fellowship_id: UUID
+    user_id: UUID
+    display_name: Optional[str] = None
+    restricted_by_user_id: Optional[UUID] = None
+    created_at: datetime

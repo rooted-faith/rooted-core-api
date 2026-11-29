@@ -6,6 +6,7 @@ from uuid import UUID
 
 import sqlalchemy as sa
 
+from portal.domain.fellowship.constants import FELLOWSHIP_DISSOLVED_REASON, MembershipEndReason
 from portal.domain.fellowship.entities import Fellowship, FellowshipMembership, FellowshipMembershipSummary
 from portal.libs.database import Session
 from portal.models.fellowship import FellowshipFellowship
@@ -113,3 +114,28 @@ class FellowshipRepository:
             )
             return await self.get_membership(fellowship_id=fellowship_id, user_id=user_id)
         return membership
+
+    async def end_membership(self, *, membership_id: UUID, reason: MembershipEndReason) -> None:
+        await (
+            self._session.update(FellowshipMembershipModel)
+            .values(is_deleted=True, delete_reason=reason.value)
+            .where(FellowshipMembershipModel.id == membership_id)
+            .where(FellowshipMembershipModel.is_deleted == False)
+            .execute()
+        )
+
+    async def dissolve_fellowship(self, fellowship_id: UUID) -> None:
+        await (
+            self._session.update(FellowshipMembershipModel)
+            .values(is_deleted=True, delete_reason=MembershipEndReason.DISSOLVED.value)
+            .where(FellowshipMembershipModel.fellowship_id == fellowship_id)
+            .where(FellowshipMembershipModel.is_deleted == False)
+            .execute()
+        )
+        await (
+            self._session.update(FellowshipFellowship)
+            .values(is_deleted=True, delete_reason=FELLOWSHIP_DISSOLVED_REASON)
+            .where(FellowshipFellowship.id == fellowship_id)
+            .where(FellowshipFellowship.is_deleted == False)
+            .execute()
+        )

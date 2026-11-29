@@ -20,6 +20,12 @@ class AssignGroupMemberRequest(BaseModel):
     user_id: UUID = Field(..., description="End user id of an Unassigned Member of this Fellowship")
 
 
+class TransferGroupMemberRequest(BaseModel):
+    """Move a member to another Group of this Fellowship, or out of Groups with `group_id: null`."""
+
+    group_id: Optional[UUID] = Field(..., description="Target Group id, or null to make the member Unassigned")
+
+
 class ChangeMemberRoleRequest(BaseModel):
     """New role for another member. `owner` is not accepted; use ownership transfer."""
 

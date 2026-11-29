@@ -4,7 +4,7 @@ from datetime import datetime
 from typing import Optional, Protocol
 from uuid import UUID
 
-from portal.domain.fellowship.constants import ApplicationStatus, FellowshipRole
+from portal.domain.fellowship.constants import ApplicationStatus, FellowshipRole, MembershipEndReason
 from portal.domain.fellowship.entities import (
     Fellowship,
     FellowshipApplication,
@@ -13,6 +13,7 @@ from portal.domain.fellowship.entities import (
     FellowshipMember,
     FellowshipMembership,
     FellowshipMembershipSummary,
+    FellowshipReentryRestriction,
 )
 
 
@@ -47,6 +48,14 @@ class FellowshipRepositoryPort(Protocol):
         """
         ...
 
+    async def end_membership(self, *, membership_id: UUID, reason: MembershipEndReason) -> None:
+        """Soft-delete one active membership; a later rejoin inserts a new row."""
+        ...
+
+    async def dissolve_fellowship(self, fellowship_id: UUID) -> None:
+        """Soft-delete the Fellowship and end every active membership as dissolved."""
+        ...
+
 
 class FellowshipAdmissionRepositoryPort(Protocol):
     """Persistence for invitations, applications, and reentry restrictions."""
@@ -75,6 +84,18 @@ class FellowshipAdmissionRepositoryPort(Protocol):
 
     async def has_active_reentry_restriction(self, *, fellowship_id: UUID, user_id: UUID) -> bool: ...
 
+    async def insert_reentry_restriction(self, payload: dict) -> None: ...
+
+    async def list_reentry_restrictions(self, fellowship_id: UUID) -> list[FellowshipReentryRestriction]:
+        """Active (not lifted) restrictions only."""
+        ...
+
+    async def lift_reentry_restriction(self, *, fellowship_id: UUID, user_id: UUID, lifted_at: datetime, lifted_by_user_id: UUID) -> bool:
+        """Lift the active restriction. Returns False when there is none."""
+        ...
+
+    async def cancel_pending_applications(self, *, fellowship_id: UUID, decided_at: datetime) -> None: ...
+
 
 class FellowshipGroupRepositoryPort(Protocol):
     """Persistence for Groups, Group affiliation, and Fellowship roles.
@@ -99,6 +120,12 @@ class FellowshipGroupRepositoryPort(Protocol):
 
     async def update_member(self, *, membership_id: UUID, role: FellowshipRole, group_id: Optional[UUID]) -> None: ...
 
+    async def archive_group(self, *, group_id: UUID, archived_at: datetime) -> None: ...
+
+    async def release_group_members(self, group_id: UUID) -> None:
+        """Make everyone in the Group Unassigned; a `group_leader` becomes `member`, Owners/Admins keep their role."""
+        ...
+
 
 class FellowshipCapacitySettingsPort(Protocol):
     """Read Fellowship capacity from system settings."""
@@ -114,3 +141,7 @@ class PrimaryFellowshipStorePort(Protocol):
     async def get_primary_fellowship_id(self, user_id: UUID) -> Optional[UUID]: ...
 
     async def set_primary_fellowship_id(self, user_id: UUID, fellowship_id: Optional[UUID]) -> None: ...
+
+    async def clear_primary_fellowship(self, *, fellowship_id: UUID, user_id: Optional[UUID] = None) -> None:
+        """Clear the preference wherever it names this Fellowship: for one End user, or for everyone when `user_id` is None."""
+        ...

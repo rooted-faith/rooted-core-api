@@ -16,6 +16,7 @@ from portal.application.bible.bible_service import BibleService
 from portal.application.bible.chapter_fill_gate import ChapterFillGate
 from portal.application.devotion.devotion_service import DevotionService
 from portal.application.fellowship.fellowship_admission_service import FellowshipAdmissionService
+from portal.application.fellowship.fellowship_departure_service import FellowshipDepartureService
 from portal.application.fellowship.fellowship_group_service import FellowshipGroupService
 from portal.application.fellowship.fellowship_service import FellowshipService
 from portal.application.push.push_service import PushService
@@ -119,6 +120,14 @@ class AppContainer(containers.DeclarativeContainer):
         fellowship_repository=fellowship_repository,
         group_repository=fellowship_group_repository,
         capacity_settings=fellowship_capacity_settings,
+    )
+    fellowship_departure_service = providers.Factory(
+        FellowshipDepartureService,
+        end_user_repository=end_user_repository,
+        fellowship_repository=fellowship_repository,
+        group_repository=fellowship_group_repository,
+        admission_repository=fellowship_admission_repository,
+        primary_fellowship_store=primary_fellowship_store,
     )
 
     member_web_app_registry = providers.Singleton(lambda: MemberWebAppRegistry(parse_member_web_apps(app_settings.MEMBER_WEB_APPS)))

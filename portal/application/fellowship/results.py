@@ -149,3 +149,18 @@ class OwnershipTransferResult(BaseModel):
 
     previous_owner: MemberResult
     owner: MemberResult
+
+
+class ReentryRestrictionResult(BaseModel):
+    """An active reentry restriction after administrative removal."""
+
+    user_id: UUID
+    display_name: Optional[str] = None
+    restricted_at: datetime
+    restricted_by_user_id: Optional[UUID] = None
+
+
+class ReentryRestrictionListResult(BaseModel):
+    """Active reentry restrictions of one Fellowship."""
+
+    items: list[ReentryRestrictionResult] = Field(default_factory=list)

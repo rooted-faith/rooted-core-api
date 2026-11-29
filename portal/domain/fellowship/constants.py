@@ -52,6 +52,8 @@ class FellowshipErrorCode(str, Enum):
     MEMBER_ALREADY_GROUPED = "FELLOWSHIP_MEMBER_ALREADY_GROUPED"
     LAST_GROUP_LEADER = "FELLOWSHIP_LAST_GROUP_LEADER"
     INVALID_GROUP_STATUS = "FELLOWSHIP_INVALID_GROUP_STATUS"
+    SELF_REMOVAL = "FELLOWSHIP_SELF_REMOVAL"
+    REENTRY_RESTRICTION_NOT_FOUND = "FELLOWSHIP_REENTRY_RESTRICTION_NOT_FOUND"
 
 
 FELLOWSHIP_MANAGER_ROLES = frozenset({FellowshipRole.OWNER, FellowshipRole.ADMIN})
@@ -66,10 +68,22 @@ def leads_group(role: FellowshipRole, group_id: Optional[UUID]) -> bool:
 
 
 class GroupStatus(str, Enum):
-    """Operating or archived; archival itself is ROO-129."""
+    """Operating or archived. An archived Group keeps its identity and history but has no members."""
 
     ACTIVE = "active"
     ARCHIVED = "archived"
+
+
+class MembershipEndReason(str, Enum):
+    """Why a membership ended; stored as the soft-deleted row's delete_reason."""
+
+    LEFT = "left"
+    REMOVED = "removed"
+    DISSOLVED = "dissolved"
+
+
+# delete_reason of a dissolved Fellowship row (its memberships use MembershipEndReason.DISSOLVED).
+FELLOWSHIP_DISSOLVED_REASON = "dissolved"
 
 
 class InvitationAdmissionPolicy(str, Enum):

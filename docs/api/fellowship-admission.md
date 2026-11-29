@@ -17,7 +17,7 @@ Every route needs a signed-in End user (`Authorization: Bearer …`). Responses 
 - One pending application per person per Fellowship. A rejected or cancelled person may apply again through a valid invitation.
 - A pending application stays reviewable after its invitation expires or is revoked. Revocation stops new entry, not decisions already queued.
 - If a person with a pending application joins through a `direct` invitation, that application becomes `cancelled`.
-- A person removed by an Owner/Admin has a reentry restriction. They cannot join or apply through any invitation until an Owner/Admin lifts it (lifting is ROO-129).
+- A person removed by an Owner/Admin has a reentry restriction. They cannot join or apply through any invitation until an Owner/Admin lifts it ([fellowship-departure.md](fellowship-departure.md)). Someone who left voluntarily has no restriction and can rejoin through any valid invitation.
 - A join that was waiting while the invitation was revoked or expired is refused: the invitation is checked again once the request holds the Fellowship lock.
 - Concurrent requests cannot overfill the Fellowship, create two memberships for one person, queue two pending applications for one person, or approve one application twice.
 
@@ -153,7 +153,7 @@ The usual error envelope: `{"detail": "…", "error_code": "…"}`. Every refusa
 
 ## Not in this contract
 
-- Removing members and lifting reentry restrictions (ROO-129).
+- Leaving, removing members, and lifting reentry restrictions: [fellowship-departure.md](fellowship-departure.md).
 - Group assignment after admission: see [fellowship-groups.md](fellowship-groups.md) (ROO-127).
 - Notifications for applications and outcomes.
 - Anonymous invitation preview before sign-in.

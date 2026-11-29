@@ -9,6 +9,7 @@ import sqlalchemy as sa
 
 from portal.domain.fellowship.constants import ApplicationStatus
 from portal.domain.fellowship.entities import FellowshipApplication, FellowshipInvitation
+from portal.domain.fellowship.entities import FellowshipReentryRestriction as FellowshipReentryRestrictionEntity
 from portal.libs.database import Session
 from portal.models.app import AppUserPreferences
 from portal.models.fellowship import FellowshipApplication as FellowshipApplicationModel
@@ -143,3 +144,49 @@ class FellowshipAdmissionRepository:
             .fetchval()
         )
         return bool(value)
+
+    async def insert_reentry_restriction(self, payload: dict) -> None:
+        await self._session.insert(FellowshipReentryRestriction).values(_column_values(payload)).execute()
+
+    async def list_reentry_restrictions(self, fellowship_id: UUID) -> list[FellowshipReentryRestrictionEntity]:
+        rows = await (
+            self._session.select(
+                FellowshipReentryRestriction.id,
+                FellowshipReentryRestriction.fellowship_id,
+                FellowshipReentryRestriction.user_id,
+                AppUserPreferences.display_name,
+                FellowshipReentryRestriction.restricted_by_user_id,
+                FellowshipReentryRestriction.created_at,
+            )
+            .select_from(FellowshipReentryRestriction)
+            .outerjoin(AppUserPreferences, AppUserPreferences.user_id == FellowshipReentryRestriction.user_id)
+            .where(FellowshipReentryRestriction.fellowship_id == fellowship_id)
+            .where(FellowshipReentryRestriction.lifted_at.is_(None))
+            .where(FellowshipReentryRestriction.is_deleted == False)
+            .order_by(FellowshipReentryRestriction.created_at, FellowshipReentryRestriction.id)
+            .fetch(as_model=FellowshipReentryRestrictionEntity)
+        )
+        return rows or []
+
+    async def lift_reentry_restriction(self, *, fellowship_id: UUID, user_id: UUID, lifted_at: datetime, lifted_by_user_id: UUID) -> bool:
+        status = await (
+            self._session.update(FellowshipReentryRestriction)
+            .values(lifted_at=lifted_at, lifted_by_user_id=lifted_by_user_id)
+            .where(FellowshipReentryRestriction.fellowship_id == fellowship_id)
+            .where(FellowshipReentryRestriction.user_id == user_id)
+            .where(FellowshipReentryRestriction.lifted_at.is_(None))
+            .where(FellowshipReentryRestriction.is_deleted == False)
+            .execute()
+        )
+        # The partial unique index allows at most one active restriction per person, so a lift touches 0 or 1 rows.
+        return status == "UPDATE 1"
+
+    async def cancel_pending_applications(self, *, fellowship_id: UUID, decided_at: datetime) -> None:
+        await (
+            self._session.update(FellowshipApplicationModel)
+            .values(status=ApplicationStatus.CANCELLED.value, decided_at=decided_at)
+            .where(FellowshipApplicationModel.fellowship_id == fellowship_id)
+            .where(FellowshipApplicationModel.status == ApplicationStatus.PENDING.value)
+            .where(FellowshipApplicationModel.is_deleted == False)
+            .execute()
+        )

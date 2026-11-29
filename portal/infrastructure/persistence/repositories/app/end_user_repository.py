@@ -85,3 +85,12 @@ class PreferencesRepository:
         if values:
             await self._session.update(AppUserPreferences).values(**values).where(AppUserPreferences.user_id == user_id).execute()
         return await self.get_by_user_id(user_id)
+
+    async def clear_primary_fellowship(self, *, fellowship_id: UUID, user_id: Optional[UUID] = None) -> None:
+        await (
+            self._session.update(AppUserPreferences)
+            .values(primary_fellowship_id=None)
+            .where(AppUserPreferences.primary_fellowship_id == fellowship_id)
+            .where(user_id is not None, lambda: AppUserPreferences.user_id == user_id)
+            .execute()
+        )
