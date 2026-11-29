@@ -103,6 +103,9 @@ class StubFellowshipRepository:
         )
         return True
 
+    async def lock_fellowship(self, fellowship_id: UUID) -> bool:
+        return fellowship_id in self.fellowships
+
     async def accept_covenant(self, *, fellowship_id: UUID, user_id: UUID, accepted_at: datetime):
         membership = self.memberships.get((fellowship_id, user_id))
         if membership is None:

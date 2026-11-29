@@ -28,6 +28,75 @@ class FellowshipErrorCode(str, Enum):
     NOT_MEMBER = "FELLOWSHIP_NOT_MEMBER"
     ALREADY_MEMBER = "FELLOWSHIP_ALREADY_MEMBER"
     INVALID_DISCOVERABILITY = "FELLOWSHIP_INVALID_DISCOVERABILITY"
+    PERMISSION_DENIED = "FELLOWSHIP_PERMISSION_DENIED"
+    REENTRY_RESTRICTED = "FELLOWSHIP_REENTRY_RESTRICTED"
+    INVITATION_NOT_FOUND = "FELLOWSHIP_INVITATION_NOT_FOUND"
+    INVITATION_EXPIRED = "FELLOWSHIP_INVITATION_EXPIRED"
+    INVITATION_REVOKED = "FELLOWSHIP_INVITATION_REVOKED"
+    INVALID_ADMISSION_POLICY = "FELLOWSHIP_INVALID_ADMISSION_POLICY"
+    INVALID_INVITATION_VALIDITY = "FELLOWSHIP_INVALID_INVITATION_VALIDITY"
+    APPLICATION_NOT_FOUND = "FELLOWSHIP_APPLICATION_NOT_FOUND"
+    APPLICATION_PENDING = "FELLOWSHIP_APPLICATION_PENDING"
+    APPLICATION_NOT_PENDING = "FELLOWSHIP_APPLICATION_NOT_PENDING"
+    INVALID_APPLICATION_STATUS = "FELLOWSHIP_INVALID_APPLICATION_STATUS"
+
+
+FELLOWSHIP_MANAGER_ROLES = frozenset({FellowshipRole.OWNER, FellowshipRole.ADMIN})
+
+
+class InvitationAdmissionPolicy(str, Enum):
+    """Whether accepting an invitation admits directly or creates an application."""
+
+    DIRECT = "direct"
+    APPROVAL = "approval"
+
+
+class InvitationValidity(str, Enum):
+    """Invitation lifetime chosen by the inviter; 7 days is the default."""
+
+    SEVEN_DAYS = "7d"
+    THIRTY_DAYS = "30d"
+    PERMANENT = "permanent"
+
+
+INVITATION_VALIDITY_DAYS: dict[InvitationValidity, int | None] = {
+    InvitationValidity.SEVEN_DAYS: 7,
+    InvitationValidity.THIRTY_DAYS: 30,
+    InvitationValidity.PERMANENT: None,
+}
+
+
+class InvitationStatus(str, Enum):
+    """Server-computed invitation state; link and QR share it."""
+
+    ACTIVE = "active"
+    EXPIRED = "expired"
+    REVOKED = "revoked"
+
+
+class ApplicationStatus(str, Enum):
+    """Admission application lifecycle."""
+
+    PENDING = "pending"
+    APPROVED = "approved"
+    REJECTED = "rejected"
+    CANCELLED = "cancelled"
+
+
+class AdmissionOutcome(str, Enum):
+    """Result of accepting an invitation."""
+
+    ADMITTED = "admitted"
+    PENDING_APPROVAL = "pending_approval"
+
+
+class InvitationViewerState(str, Enum):
+    """The caller's relationship to an invitation's Fellowship."""
+
+    CAN_JOIN = "can_join"
+    MEMBER = "member"
+    PENDING_APPLICATION = "pending_application"
+    REENTRY_RESTRICTED = "reentry_restricted"
 
 
 FELLOWSHIP_SETTING_NAMESPACE = "fellowship"

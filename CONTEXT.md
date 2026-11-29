@@ -170,6 +170,22 @@ _Avoid_: interpreting a public Fellowship as making all its content public, inte
 An invitation to join a Fellowship, shareable as a link or QR code, with direct admission or approval required. It does not assign a Group; administrators arrange Group membership after admission.
 _Avoid_: group-specific invitation, treating a QR code as a different admission policy from its corresponding link
 
+**Admission policy**:
+A per-invitation choice: **direct** admission joins the invitee at once; **approval** queues a **Membership application** for an Owner or Admin. Validity (7 days by default, 30 days, or permanent) is chosen separately.
+_Avoid_: a Fellowship-wide admission setting, treating validity as part of the policy
+
+**Membership application (入團申請)**:
+An invitee's request to join through an approval invitation, with the Covenant already accepted. Pending until an Owner or Admin approves or rejects it; capacity is checked at approval, not at submission. One pending application per person per Fellowship.
+_Avoid_: "application" for the software layer or the App, checking capacity when applying
+
+**Unassigned Member (未分組成員)**:
+A Fellowship Member with no Group. Every admission and every rejoining starts here; administrators assign Groups afterwards.
+_Avoid_: treating unassigned as an error state, restoring a former Group on rejoining
+
+**Reentry restriction**:
+A block placed by administrative removal that stops the person joining or applying through any invitation until an Owner or Admin lifts it. Voluntary departure creates none.
+_Avoid_: blocking voluntary leavers, letting a direct invitation bypass it
+
 **Prayer request**:
 A prayer need explicitly published on a fellowship prayer wall. Others may mark **prayed** (代禱) and leave a response.
 _Avoid_: DM, chat message

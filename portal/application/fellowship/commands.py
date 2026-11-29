@@ -33,3 +33,18 @@ class AdmitMemberCommand(BaseModel):
     user_id: UUID
     role: str = "member"
     covenant_accepted: bool = False
+
+
+class IssueInvitationCommand(BaseModel):
+    """Owner/Admin issues a reusable invitation to the Fellowship (never to a Group)."""
+
+    fellowship_id: UUID
+    admission_policy: str
+    validity: str = "7d"
+
+
+class JoinByInvitationCommand(BaseModel):
+    """Invitee accepts an invitation; Covenant acceptance must be explicit."""
+
+    token: str
+    covenant_accepted: bool

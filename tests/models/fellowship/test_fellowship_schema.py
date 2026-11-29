@@ -17,3 +17,13 @@ def test_preferences_primary_fellowship_column_exists() -> None:
     from portal.models.app import AppUserPreferences
 
     assert "primary_fellowship_id" in AppUserPreferences.__table__.columns.keys()
+
+
+def test_admission_tables_live_in_the_fellowship_schema() -> None:
+    from portal.models.fellowship import FellowshipApplication, FellowshipInvitation, FellowshipReentryRestriction
+
+    assert {(model.__table__.schema, model.__tablename__) for model in (FellowshipInvitation, FellowshipApplication, FellowshipReentryRestriction)} == {
+        ("fellowship", "invitation"),
+        ("fellowship", "application"),
+        ("fellowship", "reentry_restriction"),
+    }
