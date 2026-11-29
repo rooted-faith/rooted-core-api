@@ -152,7 +152,10 @@ class FellowshipPublicationGathering(ModelBase, AuditMixin):
         # abs() keeps negative literals out: PostgreSQL stores them quoted ('-90'), which the env.py CHECK hook reads as a changed value.
         sa.CheckConstraint("latitude IS NULL OR abs(latitude) <= 90", name="latitude_range"),
         sa.CheckConstraint("longitude IS NULL OR abs(longitude) <= 180", name="longitude_range"),
-        {"comment": "Gathering arrangement (ROO-135), one per Gathering publication; occurrence exceptions and dated rule changes are ROO-137"},
+        {
+            "comment": "Gathering arrangement (ROO-135), one per Gathering publication; "
+            "for Regular gatherings this is the series-starting arrangement (dated versions and exceptions: ROO-137)"
+        },
     )
 
     publication_id = Column(UUID, nullable=False, comment="FK to fellowship.publication (same Fellowship, kind gathering)")
@@ -168,6 +171,87 @@ class FellowshipPublicationGathering(ModelBase, AuditMixin):
     latitude = Column(sa.Float, nullable=True, comment="Supplied coordinates only; null means unresolved (never fabricated)")
     longitude = Column(sa.Float, nullable=True, comment="Supplied coordinates only; null means unresolved (never fabricated)")
     online_url = Column(sa.Text, nullable=True, comment="http(s) join link; set exactly for online and hybrid")
+
+
+class FellowshipGatheringRuleVersion(ModelBase, AuditMixin):
+    """A Regular gathering's arrangement from an inclusive local effective date (ROO-137).
+
+    `publication_gathering` remains the series-starting arrangement. Versions never rewrite weekday/time in place.
+    """
+
+    __extra_table_args__ = (
+        sa.ForeignKeyConstraint(
+            ["publication_id", "fellowship_id"],
+            [FellowshipPublication.id, FellowshipPublication.fellowship_id],
+            ondelete="CASCADE",
+            name="fk_gathering_rule_version_publication_id_fellowship_id",
+        ),
+        sa.UniqueConstraint("publication_id", "effective_from"),
+        sa.CheckConstraint("weekday IN ('monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday')", name="weekday"),
+        sa.CheckConstraint("format IN ('in_person', 'online', 'hybrid')", name="format"),
+        sa.CheckConstraint("(format IN ('in_person', 'hybrid')) = (destination_address IS NOT NULL)", name="destination_matches_format"),
+        sa.CheckConstraint("(format IN ('online', 'hybrid')) = (online_url IS NOT NULL)", name="online_url_matches_format"),
+        sa.CheckConstraint("destination_name IS NULL OR destination_address IS NOT NULL", name="destination_name_needs_address"),
+        sa.CheckConstraint("(latitude IS NULL) = (longitude IS NULL)", name="coordinates_paired"),
+        sa.CheckConstraint("latitude IS NULL OR destination_address IS NOT NULL", name="coordinates_need_address"),
+        sa.CheckConstraint("latitude IS NULL OR abs(latitude) <= 90", name="latitude_range"),
+        sa.CheckConstraint("longitude IS NULL OR abs(longitude) <= 180", name="longitude_range"),
+        sa.Index("ix_gathering_rule_version_publication_id_effective_from", "publication_id", "effective_from"),
+        {"comment": "Dated Regular gathering rule versions (ROO-137); earlier dates keep earlier arrangements"},
+    )
+
+    publication_id = Column(UUID, nullable=False, comment="FK to fellowship.publication (Regular gathering)")
+    fellowship_id = Column(UUID, nullable=False, comment="Fellowship of the publication")
+    effective_from = Column(sa.Date, nullable=False, comment="Inclusive local calendar date in the gathering's time zone")
+    time_zone = Column(sa.String(64), nullable=False, comment="IANA time zone for this version's wall-clock fields")
+    weekday = Column(sa.String(9), nullable=False, comment="monday..sunday in time_zone")
+    start_time = Column(sa.Time, nullable=False, comment="Local wall-clock start time in time_zone (whole minutes)")
+    format = Column(sa.String(16), nullable=False, comment="in_person|online|hybrid")
+    destination_name = Column(sa.String(120), nullable=True, comment="Venue name; in_person and hybrid only")
+    destination_address = Column(sa.String(300), nullable=True, comment="Readable address; set exactly for in_person and hybrid")
+    latitude = Column(sa.Float, nullable=True, comment="Supplied coordinates only; null means unresolved")
+    longitude = Column(sa.Float, nullable=True, comment="Supplied coordinates only; null means unresolved")
+    online_url = Column(sa.Text, nullable=True, comment="http(s) join link; set exactly for online and hybrid")
+
+
+class FellowshipGatheringOccurrenceException(ModelBase, AuditMixin):
+    """One Regular gathering occurrence exception keyed by the original local date (stable identity, ROO-137)."""
+
+    __extra_table_args__ = (
+        sa.ForeignKeyConstraint(
+            ["publication_id", "fellowship_id"],
+            [FellowshipPublication.id, FellowshipPublication.fellowship_id],
+            ondelete="CASCADE",
+            name="fk_gathering_occurrence_exception_publication_id_fellowship_id",
+        ),
+        sa.UniqueConstraint("publication_id", "original_date"),
+        sa.CheckConstraint("kind IN ('cancelled', 'override')", name="kind"),
+        sa.CheckConstraint("format IS NULL OR format IN ('in_person', 'online', 'hybrid')", name="format"),
+        sa.CheckConstraint(
+            "(kind = 'cancelled') = (start_date IS NULL AND start_time IS NULL AND format IS NULL AND destination_address IS NULL AND online_url IS NULL)",
+            name="cancelled_has_no_override_fields",
+        ),
+        sa.CheckConstraint("destination_name IS NULL OR destination_address IS NOT NULL", name="destination_name_needs_address"),
+        sa.CheckConstraint("(latitude IS NULL) = (longitude IS NULL)", name="coordinates_paired"),
+        sa.CheckConstraint("latitude IS NULL OR destination_address IS NOT NULL", name="coordinates_need_address"),
+        sa.CheckConstraint("latitude IS NULL OR abs(latitude) <= 90", name="latitude_range"),
+        sa.CheckConstraint("longitude IS NULL OR abs(longitude) <= 180", name="longitude_range"),
+        sa.Index("ix_gathering_occurrence_exception_publication_id_original_date", "publication_id", "original_date"),
+        {"comment": "Explicit Regular gathering occurrence exceptions (ROO-137); restore deletes the row"},
+    )
+
+    publication_id = Column(UUID, nullable=False, comment="FK to fellowship.publication (Regular gathering)")
+    fellowship_id = Column(UUID, nullable=False, comment="Fellowship of the publication")
+    original_date = Column(sa.Date, nullable=False, comment="Stable identity: original local occurrence date")
+    kind = Column(sa.String(16), nullable=False, comment="cancelled | override")
+    start_date = Column(sa.Date, nullable=True, comment="override: moved local date; null means original_date")
+    start_time = Column(sa.Time, nullable=True, comment="override: local wall-clock time; null means keep the rule's time")
+    format = Column(sa.String(16), nullable=True, comment="override: in_person|online|hybrid when format changes")
+    destination_name = Column(sa.String(120), nullable=True, comment="override venue name")
+    destination_address = Column(sa.String(300), nullable=True, comment="override readable address")
+    latitude = Column(sa.Float, nullable=True, comment="override coordinates only when supplied")
+    longitude = Column(sa.Float, nullable=True, comment="override coordinates only when supplied")
+    online_url = Column(sa.Text, nullable=True, comment="override http(s) join link")
 
 
 class FellowshipGatheringRsvp(ModelBase, AuditMixin):

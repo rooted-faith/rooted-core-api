@@ -158,6 +158,44 @@ class PublicationListQuery(BaseModel):
     page_size: int = Field(default=20, ge=1, le=100)
 
 
+class OccurrenceListQuery(BaseModel):
+    """Expand a Regular gathering's occurrences in an inclusive local-date range."""
+
+    fellowship_id: UUID
+    publication_id: UUID
+    range_from: date
+    range_to: date
+
+
+class OccurrenceChangeCommand(BaseModel):
+    """A single Regular-gathering occurrence change, keyed by the occurrence's original local date."""
+
+    fellowship_id: UUID
+    publication_id: UUID
+    original_date: date
+    action: str = Field(..., description="reschedule | update | cancel | restore")
+    start_date: Optional[date] = Field(default=None, description="reschedule only: the moved local date")
+    start_time: Optional[time] = None
+    format: Optional[str] = None
+    destination: Optional[GatheringDestinationCommand] = None
+    online_url: Optional[str] = None
+
+
+class RuleChangeCommand(BaseModel):
+    """A dated weekly arrangement for a Regular gathering from an inclusive local effective date onward."""
+
+    fellowship_id: UUID
+    publication_id: UUID
+    effective_from: date
+    time_zone: str
+    weekday: str
+    start_time: time
+    format: str
+    destination: Optional[GatheringDestinationCommand] = None
+    online_url: Optional[str] = None
+    preview_weeks: Optional[int] = None
+
+
 class UpdatePrayerOutcomeCommand(BaseModel):
     """The author marks their Prayer request answered (optionally with a note) or ongoing again."""
 

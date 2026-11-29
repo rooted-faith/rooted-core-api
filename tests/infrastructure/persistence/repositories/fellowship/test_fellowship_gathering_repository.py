@@ -207,17 +207,21 @@ async def test_regular_gatherings_refuse_rsvp_and_editing_keeps_the_schedule(com
         command = EditPublicationCommand(fellowship_id=committed.fellowship_id, publication_id=regular, title="Saturday", body="Moved", gathering=gathering)
         return (await services.publications.edit(auth_user_id=leader.auth_user_id, command=command)).gathering
 
-    refused = await as_request(committed, lambda services: edit(services, one_time()))
-    moved = await as_request(
+    refused_schedule = await as_request(committed, lambda services: edit(services, one_time()))
+    # A Regular gathering's weekly rule is owned by rule-changes and occurrence-changes, never a plain edit.
+    refused_rule = await as_request(
         committed, lambda services: edit(services, weekly(weekday="saturday", format="online", destination=None, online_url="https://x.test/a"))
     )
+    # The same arrangement with new text is still a plain edit.
+    kept = await as_request(committed, lambda services: edit(services, weekly()))
 
-    assert refused == FellowshipErrorCode.GATHERING_SCHEDULE_FIXED.value
-    assert (moved.weekday.value, moved.format, moved.destination, moved.online.url) == ("saturday", GatheringFormat.ONLINE, None, "https://x.test/a")
+    assert refused_schedule == FellowshipErrorCode.GATHERING_SCHEDULE_FIXED.value
+    assert refused_rule == FellowshipErrorCode.USE_GATHERING_CHANGE.value
+    assert (kept.weekday.value, kept.format) == ("friday", GatheringFormat.IN_PERSON)
     stored = await committed.session.fetchrow(
         "SELECT weekday, format, destination_address, online_url FROM fellowship.publication_gathering WHERE publication_id = $1", regular
     )
-    assert [stored[column] for column in ("weekday", "format", "destination_address", "online_url")] == ["saturday", "online", None, "https://x.test/a"]
+    assert [stored[column] for column in ("weekday", "format", "destination_address", "online_url")] == ["friday", "in_person", "1 Main St, Taipei", None]
 
 
 async def _insert_gathering(committed: Committed, publication_id: UUID, fellowship_id: UUID, **columns) -> None:
@@ -284,3 +288,42 @@ async def test_the_schema_keeps_an_arrangement_in_its_publications_fellowship_an
             gathering,
             owner.id,
         )
+
+
+@pytest.mark.asyncio
+async def test_dated_rule_versions_and_occurrence_exceptions_round_trip(committed) -> None:
+    """ROO-137 persistence seam; skips until the human migration checklist is applied."""
+    missing = await committed.session.fetchval(
+        "SELECT to_regclass('fellowship.gathering_rule_version') IS NULL OR to_regclass('fellowship.gathering_occurrence_exception') IS NULL"
+    )
+    if missing:
+        pytest.skip("ROO-137 schema is not migrated yet (docs/migrations/roo-137-gathering-occurrence-changes-checklist.md)")
+
+    from portal.domain.fellowship.constants import OccurrenceExceptionKind, Weekday
+    from portal.domain.fellowship.entities import GatheringDestination, GatheringOccurrenceException, GatheringRuleVersion
+    from portal.infrastructure.persistence.repositories.fellowship.fellowship_publication_repository import FellowshipPublicationRepository
+
+    owner = await committed.fellowship_with_owner()
+    gathering_id = await as_request(committed, organize(committed, owner, weekly()))
+    repo = FellowshipPublicationRepository(committed.session)
+    version = GatheringRuleVersion(
+        effective_from=date(2027, 1, 1),
+        time_zone="Asia/Taipei",
+        weekday=Weekday.SATURDAY,
+        start_time=time(10, 0),
+        format=GatheringFormat.IN_PERSON,
+        destination=GatheringDestination(name="Hall", address="2 Side St"),
+        online_url=None,
+    )
+    exception = GatheringOccurrenceException(original_date=date(2026, 12, 11), kind=OccurrenceExceptionKind.CANCELLED)
+
+    await repo.insert_rule_version(publication_id=gathering_id, fellowship_id=committed.fellowship_id, version=version)
+    await repo.upsert_occurrence_exception(publication_id=gathering_id, fellowship_id=committed.fellowship_id, exception=exception)
+    await committed.session.commit()
+
+    assert await repo.list_rule_versions(gathering_id) == [version]
+    assert await repo.list_occurrence_exceptions(gathering_id) == [exception]
+
+    await repo.delete_occurrence_exception(publication_id=gathering_id, original_date=date(2026, 12, 11))
+    await committed.session.commit()
+    assert await repo.list_occurrence_exceptions(gathering_id) == []

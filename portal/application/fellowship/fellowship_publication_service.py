@@ -6,7 +6,7 @@ Mutations lock the Fellowship row first, the lock Group transfer and archive tak
 never land in a Group that is being archived or be edited by an author who is being moved out.
 """
 
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from typing import Callable, Optional
 from uuid import UUID, uuid4
 
@@ -15,9 +15,13 @@ from portal.application.fellowship.commands import (
     CommentListQuery,
     EditPublicationCommand,
     GatheringCommand,
+    GatheringDestinationCommand,
+    OccurrenceChangeCommand,
+    OccurrenceListQuery,
     PublicationListQuery,
     PublishCommand,
     RsvpCommand,
+    RuleChangeCommand,
     UpdatePrayerOutcomeCommand,
 )
 from portal.application.fellowship.results import (
@@ -28,10 +32,13 @@ from portal.application.fellowship.results import (
     CommentPageResult,
     CommentResult,
     CommentViewerResult,
+    EffectiveOccurrenceResult,
+    GatheringChangePreviewResult,
     GatheringCoordinatesResult,
     GatheringDestinationResult,
     GatheringOnlineResult,
     GatheringResult,
+    OccurrenceListResult,
     PrayerResult,
     PublicationAuthorResult,
     PublicationPageResult,
@@ -42,25 +49,40 @@ from portal.application.fellowship.results import (
 )
 from portal.domain.app.ports import EndUserRepositoryPort
 from portal.domain.fellowship.constants import (
+    GATHERING_OCCURRENCE_PREVIEW_WEEKS_DEFAULT,
+    GATHERING_OCCURRENCE_PREVIEW_WEEKS_MAX,
     AudienceScope,
     CommentStatus,
     FellowshipErrorCode,
     GatheringSchedule,
     GroupStatus,
+    OccurrenceChangeAction,
     PrayerOutcome,
     PublicationKind,
     PublicationStatus,
     RsvpAnswer,
 )
 from portal.domain.fellowship.entities import (
+    EffectiveOccurrence,
     FellowshipGroup,
     FellowshipMember,
     Gathering,
     GatheringCoordinates,
     GatheringDestination,
+    GatheringOccurrenceException,
+    GatheringRuleVersion,
     Publication,
     PublicationComment,
     RsvpCounts,
+)
+from portal.domain.fellowship.gathering_occurrences import (
+    build_cancelled_exception,
+    build_override_exception,
+    build_rule_version,
+    conflicting_future_rule,
+    expand_occurrences,
+    occurrence_matches_rule,
+    rule_for_date,
 )
 from portal.domain.fellowship.gatherings import GatheringRuleError, build_gathering
 from portal.domain.fellowship.policies import can_interact_in_group
@@ -283,6 +305,30 @@ class FellowshipPublicationService:
     def _invalid_gathering(detail: str) -> BadRequestException:
         return BadRequestException(detail=detail, error_code=FellowshipErrorCode.INVALID_GATHERING.value)
 
+    @staticmethod
+    def _destination_from_command(command: Optional[GatheringDestinationCommand]) -> Optional[GatheringDestination]:
+        if command is None:
+            return None
+        coordinates = command.coordinates
+        return GatheringDestination(
+            name=command.name,
+            address=command.address,
+            coordinates=None if coordinates is None else GatheringCoordinates(latitude=coordinates.latitude, longitude=coordinates.longitude),
+        )
+
+    @staticmethod
+    def _gathering_differs(new: Gathering, current: Gathering) -> bool:
+        """Whether a submitted arrangement changes the stored one, field by field (title and body are not arrangement)."""
+        return (
+            new.schedule != current.schedule
+            or new.time_zone != current.time_zone
+            or new.weekday != current.weekday
+            or new.start_time != current.start_time
+            or new.format != current.format
+            or new.destination != current.destination
+            or new.online_url != current.online_url
+        )
+
     @classmethod
     def _parse_gathering(cls, kind: PublicationKind, command: Optional[GatheringCommand], title: Optional[str]) -> Optional[Gathering]:
         """A Gathering needs a title and an arrangement; every other kind refuses one."""
@@ -296,14 +342,6 @@ class FellowshipPublicationService:
             raise cls._invalid_gathering("A Gathering needs its schedule and location")
         if title is None:
             raise cls._invalid_gathering("A Gathering needs a title")
-        destination = None
-        if command.destination is not None:
-            coordinates = command.destination.coordinates
-            destination = GatheringDestination(
-                name=command.destination.name,
-                address=command.destination.address,
-                coordinates=None if coordinates is None else GatheringCoordinates(latitude=coordinates.latitude, longitude=coordinates.longitude),
-            )
         try:
             return build_gathering(
                 schedule=command.schedule,
@@ -312,7 +350,7 @@ class FellowshipPublicationService:
                 start_date=command.start_date,
                 start_time=command.start_time,
                 format=command.format,
-                destination=destination,
+                destination=cls._destination_from_command(command.destination),
                 online_url=command.online_url,
             )
         except GatheringRuleError as exc:
@@ -468,6 +506,16 @@ class FellowshipPublicationService:
                 detail="A Regular gathering cannot become a One-time one, or the reverse; publish a new Gathering",
                 error_code=FellowshipErrorCode.GATHERING_SCHEDULE_FIXED.value,
             )
+        # A Regular gathering's weekly rule is never rewritten in place: dated rule-changes and occurrence-changes own it (ROO-137).
+        if (
+            gathering is not None
+            and publication.gathering is not None
+            and publication.gathering.schedule == GatheringSchedule.REGULAR
+            and self._gathering_differs(gathering, publication.gathering)
+        ):
+            raise BadRequestException(
+                detail="Use occurrence-changes or rule-changes for Regular gatherings", error_code=FellowshipErrorCode.USE_GATHERING_CHANGE.value
+            )
         if not can_edit_publication(caller, publication, groups):
             raise ForbiddenException(
                 detail="You can no longer publish to this audience; withdraw it or publish anew", error_code=FellowshipErrorCode.PERMISSION_DENIED.value
@@ -475,7 +523,8 @@ class FellowshipPublicationService:
         await self._publication_repository.update_content(
             publication_id=publication.id, title=title, body=body, lesson_date=command.lesson_date, edited_at=self._clock()
         )
-        if gathering is not None:
+        # Only a One-time gathering's arrangement is replaced here; an unchanged Regular arrangement needs no write.
+        if gathering is not None and publication.gathering is not None and publication.gathering.schedule == GatheringSchedule.ONE_TIME:
             await self._publication_repository.update_gathering(publication_id=publication.id, gathering=gathering)
         return await self._reread(caller, publication.id)
 
@@ -613,6 +662,219 @@ class FellowshipPublicationService:
             publication_id=publication.id, user_id=caller.user_id, membership_id=caller.membership_id, answer=answer, answered_at=self._clock()
         )
         return await self._reread(caller, publication.id)
+
+    # --- Regular gathering occurrences and dated rules (ROO-137) ---------------------------
+
+    @staticmethod
+    def _occurrence_result(occurrence: EffectiveOccurrence) -> EffectiveOccurrenceResult:
+        destination = None
+        if occurrence.destination is not None:
+            coordinates = occurrence.destination.coordinates
+            destination = GatheringDestinationResult(
+                name=occurrence.destination.name,
+                address=occurrence.destination.address,
+                coordinates=None if coordinates is None else GatheringCoordinatesResult(latitude=coordinates.latitude, longitude=coordinates.longitude),
+            )
+        return EffectiveOccurrenceResult(
+            original_date=occurrence.original_date,
+            start_date=occurrence.start_date,
+            start_time=occurrence.start_time,
+            starts_at=occurrence.starts_at(),
+            time_zone=occurrence.time_zone,
+            format=occurrence.format,
+            destination=destination,
+            online=None if occurrence.online_url is None else GatheringOnlineResult(url=occurrence.online_url),
+            is_cancelled=occurrence.is_cancelled,
+            has_exception=occurrence.has_exception,
+        )
+
+    @staticmethod
+    def _parse_occurrence_action(value: str) -> OccurrenceChangeAction:
+        try:
+            return OccurrenceChangeAction(value)
+        except ValueError as exc:
+            raise BadRequestException(
+                detail="action must be reschedule, update, cancel, or restore", error_code=FellowshipErrorCode.INVALID_OCCURRENCE_CHANGE.value
+            ) from exc
+
+    @staticmethod
+    def _invalid_occurrence_change(detail: str) -> BadRequestException:
+        return BadRequestException(detail=detail, error_code=FellowshipErrorCode.INVALID_OCCURRENCE_CHANGE.value)
+
+    def _require_regular_gathering(self, publication: Publication) -> Gathering:
+        gathering = publication.gathering
+        if publication.kind != PublicationKind.GATHERING or gathering is None or gathering.schedule != GatheringSchedule.REGULAR:
+            raise BadRequestException(
+                detail="Only a Regular gathering has occurrences and dated rules", error_code=FellowshipErrorCode.NOT_A_REGULAR_GATHERING.value
+            )
+        return gathering
+
+    async def _load_regular_change(self, caller: FellowshipMember, publication_id: UUID) -> tuple[Publication, Gathering]:
+        """A Regular gathering the caller may change: the author, still able to publish to the same audience, not hidden or archived."""
+        publication, groups = await self._require_readable(caller, publication_id)
+        gathering = self._require_regular_gathering(publication)
+        if not is_author(caller, publication):
+            raise ForbiddenException(detail="Only the organizer changes a gathering", error_code=FellowshipErrorCode.PERMISSION_DENIED.value)
+        self._refuse_hidden(publication, "Hidden gatherings cannot be changed")
+        self._refuse_archived(groups)
+        if not can_edit_publication(caller, publication, groups):
+            raise ForbiddenException(
+                detail="You can no longer publish to this audience; withdraw it or publish anew", error_code=FellowshipErrorCode.PERMISSION_DENIED.value
+            )
+        return publication, gathering
+
+    def _build_occurrence_exception(
+        self, command: OccurrenceChangeCommand, action: OccurrenceChangeAction, arrangement: Gathering
+    ) -> GatheringOccurrenceException:
+        try:
+            if action == OccurrenceChangeAction.CANCEL:
+                return build_cancelled_exception(command.original_date)
+            if action == OccurrenceChangeAction.RESCHEDULE and command.start_date is None:
+                raise self._invalid_occurrence_change("A reschedule needs a new start date")
+            moved_date = command.start_date if action == OccurrenceChangeAction.RESCHEDULE else None
+            return build_override_exception(
+                original_date=command.original_date,
+                start_date=moved_date,
+                start_time=command.start_time,
+                format=command.format,
+                destination=self._destination_from_command(command.destination),
+                online_url=command.online_url,
+                arrangement=arrangement,
+            )
+        except GatheringRuleError as exc:
+            raise self._invalid_gathering(str(exc)) from exc
+
+    def _plan_occurrence_change(
+        self, gathering: Gathering, versions: list[GatheringRuleVersion], exceptions: list[GatheringOccurrenceException], command: OccurrenceChangeCommand
+    ) -> tuple[GatheringChangePreviewResult, OccurrenceChangeAction, Optional[GatheringOccurrenceException]]:
+        action = self._parse_occurrence_action(command.action)
+        original_date = command.original_date
+        has_exception = any(item.original_date == original_date for item in exceptions)
+        if not has_exception and not occurrence_matches_rule(gathering, versions, original_date):
+            raise NotFoundException(detail="No such occurrence under the current rules", error_code=FellowshipErrorCode.OCCURRENCE_NOT_FOUND.value)
+        new_exception: Optional[GatheringOccurrenceException] = None
+        if action == OccurrenceChangeAction.RESTORE:
+            if not has_exception:
+                raise self._invalid_occurrence_change("This occurrence has no exception to restore")
+        else:
+            arrangement = rule_for_date(gathering, versions, original_date)
+            new_exception = self._build_occurrence_exception(command, action, arrangement)
+        after_exceptions = [item for item in exceptions if item.original_date != original_date]
+        if new_exception is not None:
+            after_exceptions = [*after_exceptions, new_exception]
+        moved_date = new_exception.start_date if (new_exception is not None and new_exception.start_date is not None) else original_date
+        window_from = min(original_date, moved_date)
+        window_to = max(original_date, moved_date) + timedelta(weeks=GATHERING_OCCURRENCE_PREVIEW_WEEKS_DEFAULT)
+        try:
+            before = expand_occurrences(gathering, versions, exceptions, range_from=window_from, range_to=window_to)
+            after = expand_occurrences(gathering, versions, after_exceptions, range_from=window_from, range_to=window_to)
+        except GatheringRuleError as exc:
+            raise self._invalid_gathering(str(exc)) from exc
+        preview = GatheringChangePreviewResult(
+            before=[self._occurrence_result(item) for item in before], after=[self._occurrence_result(item) for item in after], preserved_exceptions=[]
+        )
+        return preview, action, new_exception
+
+    def _plan_rule_change(
+        self, gathering: Gathering, versions: list[GatheringRuleVersion], exceptions: list[GatheringOccurrenceException], command: RuleChangeCommand
+    ) -> tuple[GatheringChangePreviewResult, GatheringRuleVersion]:
+        preview_weeks = command.preview_weeks if command.preview_weeks is not None else GATHERING_OCCURRENCE_PREVIEW_WEEKS_DEFAULT
+        if preview_weeks < 1 or preview_weeks > GATHERING_OCCURRENCE_PREVIEW_WEEKS_MAX:
+            raise self._invalid_occurrence_change(f"preview_weeks must be between 1 and {GATHERING_OCCURRENCE_PREVIEW_WEEKS_MAX}")
+        if conflicting_future_rule(versions, command.effective_from) is not None:
+            raise ConflictErrorException(
+                detail="A later rule change already takes effect on or after this date", error_code=FellowshipErrorCode.CONFLICTING_GATHERING_RULE.value
+            )
+        try:
+            new_version = build_rule_version(
+                effective_from=command.effective_from,
+                time_zone=command.time_zone,
+                weekday=command.weekday,
+                start_time=command.start_time,
+                format=command.format,
+                destination=self._destination_from_command(command.destination),
+                online_url=command.online_url,
+            )
+        except GatheringRuleError as exc:
+            raise self._invalid_gathering(str(exc)) from exc
+        window_from = command.effective_from
+        window_to = command.effective_from + timedelta(weeks=preview_weeks) - timedelta(days=1)
+        after_versions = [*versions, new_version]
+        preserved_dates = {item.original_date for item in exceptions if item.original_date >= command.effective_from}
+        preserved_range_to = max([window_to, *preserved_dates]) if preserved_dates else window_to
+        try:
+            before = expand_occurrences(gathering, versions, exceptions, range_from=window_from, range_to=window_to)
+            after = expand_occurrences(gathering, after_versions, exceptions, range_from=window_from, range_to=window_to)
+            preserved = [
+                item
+                for item in expand_occurrences(gathering, after_versions, exceptions, range_from=command.effective_from, range_to=preserved_range_to)
+                if item.has_exception and item.original_date in preserved_dates
+            ]
+        except GatheringRuleError as exc:
+            raise self._invalid_gathering(str(exc)) from exc
+        preview = GatheringChangePreviewResult(
+            before=[self._occurrence_result(item) for item in before],
+            after=[self._occurrence_result(item) for item in after],
+            preserved_exceptions=[self._occurrence_result(item) for item in preserved],
+        )
+        return preview, new_version
+
+    @distributed_trace()
+    async def list_occurrences(self, *, auth_user_id: UUID, query: OccurrenceListQuery) -> OccurrenceListResult:
+        """Expand a Regular gathering's occurrences for the caller (any reader of the publication); never RSVP."""
+        caller = await self._require_member(auth_user_id=auth_user_id, fellowship_id=query.fellowship_id)
+        publication, _ = await self._require_readable(caller, query.publication_id)
+        gathering = self._require_regular_gathering(publication)
+        versions = await self._publication_repository.list_rule_versions(query.publication_id)
+        exceptions = await self._publication_repository.list_occurrence_exceptions(query.publication_id)
+        try:
+            occurrences = expand_occurrences(gathering, versions, exceptions, range_from=query.range_from, range_to=query.range_to)
+        except GatheringRuleError as exc:
+            raise self._invalid_gathering(str(exc)) from exc
+        return OccurrenceListResult(items=[self._occurrence_result(item) for item in occurrences])
+
+    @distributed_trace()
+    async def preview_occurrence_change(self, *, auth_user_id: UUID, command: OccurrenceChangeCommand) -> GatheringChangePreviewResult:
+        caller = await self._require_member(auth_user_id=auth_user_id, fellowship_id=command.fellowship_id)
+        _, gathering = await self._load_regular_change(caller, command.publication_id)
+        versions = await self._publication_repository.list_rule_versions(command.publication_id)
+        exceptions = await self._publication_repository.list_occurrence_exceptions(command.publication_id)
+        preview, _, _ = self._plan_occurrence_change(gathering, versions, exceptions, command)
+        return preview
+
+    @distributed_trace()
+    async def apply_occurrence_change(self, *, auth_user_id: UUID, command: OccurrenceChangeCommand) -> GatheringChangePreviewResult:
+        caller = await self._lock_and_require_member(auth_user_id=auth_user_id, fellowship_id=command.fellowship_id)
+        publication, gathering = await self._load_regular_change(caller, command.publication_id)
+        versions = await self._publication_repository.list_rule_versions(command.publication_id)
+        exceptions = await self._publication_repository.list_occurrence_exceptions(command.publication_id)
+        preview, action, new_exception = self._plan_occurrence_change(gathering, versions, exceptions, command)
+        if action == OccurrenceChangeAction.RESTORE:
+            await self._publication_repository.delete_occurrence_exception(publication_id=publication.id, original_date=command.original_date)
+        else:
+            await self._publication_repository.upsert_occurrence_exception(
+                publication_id=publication.id, fellowship_id=publication.fellowship_id, exception=new_exception
+            )
+        return preview
+
+    @distributed_trace()
+    async def preview_rule_change(self, *, auth_user_id: UUID, command: RuleChangeCommand) -> GatheringChangePreviewResult:
+        caller = await self._require_member(auth_user_id=auth_user_id, fellowship_id=command.fellowship_id)
+        _, gathering = await self._load_regular_change(caller, command.publication_id)
+        versions = await self._publication_repository.list_rule_versions(command.publication_id)
+        exceptions = await self._publication_repository.list_occurrence_exceptions(command.publication_id)
+        preview, _ = self._plan_rule_change(gathering, versions, exceptions, command)
+        return preview
+
+    @distributed_trace()
+    async def apply_rule_change(self, *, auth_user_id: UUID, command: RuleChangeCommand) -> GatheringChangePreviewResult:
+        caller = await self._lock_and_require_member(auth_user_id=auth_user_id, fellowship_id=command.fellowship_id)
+        publication, gathering = await self._load_regular_change(caller, command.publication_id)
+        versions = await self._publication_repository.list_rule_versions(command.publication_id)
+        exceptions = await self._publication_repository.list_occurrence_exceptions(command.publication_id)
+        preview, new_version = self._plan_rule_change(gathering, versions, exceptions, command)
+        await self._publication_repository.insert_rule_version(publication_id=publication.id, fellowship_id=publication.fellowship_id, version=new_version)
+        return preview
 
     # --- Comments and Encouragements -------------------------------------------------------
 

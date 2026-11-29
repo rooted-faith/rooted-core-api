@@ -1,6 +1,6 @@
 # Fellowship publications: HTTP contract
 
-Contract for Posts, Shares, Announcements, Prayer requests, and Gatherings with explicit audiences, and for prayer, RSVPs, and comments on them ([ADR 0017](../adr/0017-fellowship-and-group-boundaries.md), ROO-131, ROO-133, ROO-135). The Flutter lists, composers, and homepage summaries (ROO-132), the Prayer wall and comment journeys (ROO-134), the gathering journeys (ROO-136), and the API specification in `rooted-docs` depend on this page. Persistence rollout steps are in [docs/migrations/roo-131-fellowship-publications-checklist.md](../migrations/roo-131-fellowship-publications-checklist.md), [docs/migrations/roo-133-fellowship-prayer-comments-checklist.md](../migrations/roo-133-fellowship-prayer-comments-checklist.md), and [docs/migrations/roo-135-fellowship-gatherings-checklist.md](../migrations/roo-135-fellowship-gatherings-checklist.md). Group membership, transfer, and archive are in [fellowship-groups.md](fellowship-groups.md); leaving and removal are in [fellowship-departure.md](fellowship-departure.md).
+Contract for Posts, Shares, Announcements, Prayer requests, and Gatherings with explicit audiences, and for prayer, RSVPs, and comments on them ([ADR 0017](../adr/0017-fellowship-and-group-boundaries.md), ROO-131, ROO-133, ROO-135, ROO-137). The Flutter lists, composers, and homepage summaries (ROO-132), the Prayer wall and comment journeys (ROO-134), the gathering journeys (ROO-136), and the API specification in `rooted-docs` depend on this page. Persistence rollout steps are in [docs/migrations/roo-131-fellowship-publications-checklist.md](../migrations/roo-131-fellowship-publications-checklist.md), [docs/migrations/roo-133-fellowship-prayer-comments-checklist.md](../migrations/roo-133-fellowship-prayer-comments-checklist.md), [docs/migrations/roo-135-fellowship-gatherings-checklist.md](../migrations/roo-135-fellowship-gatherings-checklist.md), and [docs/migrations/roo-137-gathering-occurrence-changes-checklist.md](../migrations/roo-137-gathering-occurrence-changes-checklist.md). Group membership, transfer, and archive are in [fellowship-groups.md](fellowship-groups.md); leaving and removal are in [fellowship-departure.md](fellowship-departure.md).
 
 Every route needs a signed-in End user (`Authorization: Bearer …`). Responses are camelCase JSON with no `data` wrapper. Requests may use snake_case. The author is always the caller; no request carries an author, role, or actor.
 
@@ -60,10 +60,24 @@ Every route needs a signed-in End user (`Authorization: Bearer …`). Responses 
 - **Coordinates are never invented.** The server stores only coordinates a client sends (for example, after a successful platform geocode) and never guesses one. `coordinates: null` means nothing resolved the address: show the readable address, skip or degrade the map preview, and let navigation search for the address. A failed resolution is not an error and never blocks saving.
 - **Title.** A Gathering needs a `title` (its name). `body` is its description.
 - **Who organizes.** Same as Announcements: Owners and Admins for any audience, Group Leaders for their own operating Group, Members never. `GET …/audience-options?kind=gathering` returns these choices.
-- **Editing** follows the publication rule (author only, active, could still publish to the same audience). The edit body must include the whole `gathering` arrangement, which replaces the old one in place.
-  - For a Regular gathering this rewrites the weekly rule with no history: there is no effective date yet. ROO-137 adds dated rule changes and single-occurrence exceptions and will restrict this route; until then, clients should treat editing a Regular gathering's schedule as "from now on".
-  - For a One-time gathering, existing RSVPs stay even when the date or place changes. Nobody is notified yet (ROO-143, ROO-150), so a client changing the date should tell the organizer that earlier answers were for the old arrangement.
-- **Regular gatherings have no RSVP.** `rsvp` is `null`, `viewer.canRsvp` is `false`, and `PUT …/rsvp` answers `400 FELLOWSHIP_NOT_A_ONE_TIME_GATHERING`. Clients must not show attendance buttons or counts for them.
+- **Editing** follows the publication rule (author only, active, could still publish to the same audience). The edit body must include the whole `gathering` arrangement.
+  - For a **One-time** gathering the arrangement replaces the old one in place. Existing RSVPs stay even when the date or place changes. Nobody is notified yet (ROO-143, ROO-150), so a client changing the date should tell the organizer that earlier answers were for the old arrangement.
+  - For a **Regular** gathering the weekly rule is owned by the dated change routes below, never rewritten in place. An edit whose `gathering` arrangement differs from the stored weekly rule (schedule aside) is `400 FELLOWSHIP_USE_GATHERING_CHANGE`; use occurrence-changes or rule-changes instead. An edit that keeps the same arrangement but changes `title`, `body`, or `lessonDate` still works, and so does changing the schedule kind (still refused with `FELLOWSHIP_GATHERING_SCHEDULE_FIXED`).
+- **Regular gatherings have no RSVP.** `rsvp` is `null`, `viewer.canRsvp` is `false`, and `PUT …/rsvp` answers `400 FELLOWSHIP_NOT_A_ONE_TIME_GATHERING`. Clients must not show attendance buttons or counts for them. This holds for every occurrence, including ones with an exception.
+
+#### Occurrences, exceptions, and dated rules (Regular gatherings, ROO-137)
+
+- **An occurrence** is one weekly meeting of a Regular gathering. Its stable identity is `originalDate`: the local calendar date under the rule that produced it, in the gathering's time zone. `startDate` is where it actually falls (it differs from `originalDate` only after a reschedule). `startsAt` is the UTC instant, computed from the zone so daylight saving keeps the local time; it is `null` for a cancelled occurrence. `isCancelled` and `hasException` say whether an explicit exception shaped it.
+- **Listing occurrences.** `GET …/gathering/occurrences?from=&to=` expands the Regular gathering across an inclusive local-date range (dated rules and exceptions applied). It is readable by anyone who may read the gathering. Cancelled occurrences are still listed, marked `isCancelled`. Occurrences never carry RSVP data.
+- **A single-occurrence change** (organizer only, same rule as editing) targets one `originalDate`:
+  - `reschedule`: move it to a new local `startDate` (and optionally a new `startTime`, `format`, `destination`, `online`).
+  - `update`: change the `startTime`, `format`, `destination`, or `online` without moving the date.
+  - `cancel`: drop that one meeting; later occurrences are untouched.
+  - `restore`: remove the exception, bringing the original occurrence back. Restoring an occurrence that has no exception is `400 FELLOWSHIP_INVALID_OCCURRENCE_CHANGE`.
+  - The `originalDate` must be an original occurrence under the current rules, or already carry an exception; otherwise `404 FELLOWSHIP_OCCURRENCE_NOT_FOUND`. An override follows the same format/location rules as any arrangement (`400 FELLOWSHIP_INVALID_GATHERING` otherwise).
+- **A dated rule change** (organizer only) sets a new weekly arrangement from an inclusive local `effectiveFrom` onward: earlier dates keep the earlier rule, later dates use the new one. Exceptions are never dropped: an exception whose `originalDate` is on or after `effectiveFrom` is reported in `preservedExceptions` and survives the change. A rule change whose `effectiveFrom` is on or before an existing later rule's date is `409 FELLOWSHIP_CONFLICTING_GATHERING_RULE`.
+- **Preview then apply.** Each change has a `…/preview` route and an apply route that return the **same** `GatheringChangePreview` shape (`before`, `after`, `preservedExceptions`), so a client can confirm what it previewed is what persisted. Preview saves nothing; apply persists the exception or rule version. The preview window is `previewWeeks` weeks from the change (default 8, maximum 26) for a rule change, and the affected weeks for an occurrence change.
+- **Only Regular gatherings** have occurrences and dated rules. These routes on a One-time gathering (or any other kind) answer `400 FELLOWSHIP_NOT_A_REGULAR_GATHERING`.
 - **RSVP (One-time only).** `PUT …/rsvp` with `attending`, `uncertain`, or `unavailable`. Each End user has **one current answer**: a new answer replaces the previous one (unique per person and gathering in the database), and repeating the same answer changes nothing. There is no "clear my answer" yet.
   - Who may answer: anyone who may comment (below). Hidden: `409 FELLOWSHIP_PUBLICATION_HIDDEN`. Any archived audience Group: `409 FELLOWSHIP_GROUP_ARCHIVED`. The own-content path: `403 FELLOWSHIP_PERMISSION_DENIED`.
   - An answer belongs to the membership it was given under, like authorship. `rsvp.counts` counts answers whose membership is still active: someone who leaves stops counting, and rejoining does **not** bring their old answer back (`viewerAnswer` is `null` until they answer again). Someone transferred to another Group keeps their answer in the count, though they can no longer read the gathering. `counts` is `null` on the own-content path. `rsvp.viewerAnswer` is the caller's own answer. **No route lists who answered.**
@@ -180,6 +194,39 @@ A Regular gathering (in person, address not resolved to coordinates):
 ```
 
 (Other fields as above.)
+
+**Effective occurrence** (one weekly meeting after dated rules and exceptions):
+
+```json
+{
+  "originalDate": "2026-03-13",
+  "startDate": "2026-03-14",
+  "startTime": "19:30",
+  "startsAt": "2026-03-14T11:30:00Z",
+  "timeZone": "Asia/Taipei",
+  "format": "in_person",
+  "destination": {"name": "Grace Church", "address": "1 Main St, Taipei", "coordinates": null},
+  "online": null,
+  "isCancelled": false,
+  "hasException": true
+}
+```
+
+- `startsAt` is `null` when `isCancelled` is `true`. `destination` and `online` follow the same format rules as an arrangement.
+
+**Occurrence list**: `{"items": [/* Effective occurrence */]}`, by `originalDate`.
+
+**Gathering change preview** (returned by both the preview and the apply routes):
+
+```json
+{
+  "before": [/* Effective occurrence */],
+  "after": [/* Effective occurrence */],
+  "preservedExceptions": [/* Effective occurrence */]
+}
+```
+
+- `before` and `after` are the occurrences across the change's preview window without and with the change. `preservedExceptions` lists exceptions a rule change keeps (empty for an occurrence change). Apply returns the same shape as its preview.
 
 **Comment**:
 
@@ -328,6 +375,49 @@ The body replaces all three fields. Unknown fields are refused (`422`), includin
 
 `answer` is `attending`, `uncertain`, or `unavailable`. It replaces the caller's previous answer. Unknown fields are refused (`422`).
 
+### List occurrences (Regular gatherings)
+
+`GET /publications/{publication_id}/gathering/occurrences?from=2026-03-01&to=2026-03-31` → Occurrence list.
+
+`from` and `to` are inclusive local dates in the gathering's time zone. Readable by anyone who may read the gathering.
+
+### Preview and apply an occurrence change (Regular gatherings)
+
+`POST /publications/{publication_id}/gathering/occurrence-changes/preview` → Gathering change preview. `POST /publications/{publication_id}/gathering/occurrence-changes` → Gathering change preview (applied).
+
+```json
+{
+  "original_date": "2026-03-13",
+  "action": "reschedule",
+  "start_date": "2026-03-14",
+  "start_time": "20:00",
+  "format": "hybrid",
+  "destination": {"name": "Grace Church", "address": "1 Main St, Taipei", "coordinates": null},
+  "online": {"url": "https://meet.example.com/abc"}
+}
+```
+
+- `action`: `reschedule` (needs `start_date`), `update` (no new date), `cancel` (no other fields needed), or `restore` (no other fields). Unknown fields are refused (`422`).
+- `format`, `destination`, and `online` follow the arrangement table. The apply route returns the same shape as its preview.
+
+### Preview and apply a dated rule change (Regular gatherings)
+
+`POST /publications/{publication_id}/gathering/rule-changes/preview` → Gathering change preview. `POST /publications/{publication_id}/gathering/rule-changes` → Gathering change preview (applied).
+
+```json
+{
+  "effective_from": "2026-04-01",
+  "time_zone": "Asia/Taipei",
+  "weekday": "saturday",
+  "start_time": "10:00",
+  "format": "in_person",
+  "destination": {"name": "Grace Church", "address": "1 Main St, Taipei", "coordinates": null},
+  "preview_weeks": 8
+}
+```
+
+- `effective_from` is the inclusive local date the new weekly rule takes effect. `weekday`, `start_time`, `time_zone`, `format`, `destination`, and `online` are the new arrangement (same validation as publishing). `preview_weeks` is optional, 1–26 (default 8). Unknown fields are refused (`422`).
+
 ### List comments
 
 `GET /publications/{publication_id}/comments?page=0&page_size=50` → Comment page. `page_size`: 1–100.
@@ -356,6 +446,9 @@ The usual error envelope: `{"detail": "…", "error_code": "…"}`. Every refusa
 | 400 | `FELLOWSHIP_INVALID_GATHERING` | A Gathering without a title or `gathering`; an invalid arrangement (unknown schedule, weekday, or format; missing or extra date fields; non-IANA time zone; seconds in `start_time`; a local time daylight saving skips; a destination or join link missing or not allowed for the format; blank address; non-http(s) link); unknown `gathering_schedule` list filter. `detail` names the part |
 | 400 | `FELLOWSHIP_GATHERING_DETAILS_NOT_ALLOWED` | `gathering` on any other kind (publish or edit) |
 | 400 | `FELLOWSHIP_GATHERING_SCHEDULE_FIXED` | Editing a Regular gathering into a One-time one, or the reverse |
+| 400 | `FELLOWSHIP_USE_GATHERING_CHANGE` | Editing a Regular gathering's weekly rule in place; use occurrence-changes or rule-changes |
+| 400 | `FELLOWSHIP_NOT_A_REGULAR_GATHERING` | Occurrence or rule routes on a One-time gathering or any other kind |
+| 400 | `FELLOWSHIP_INVALID_OCCURRENCE_CHANGE` | Unknown `action`; a reschedule without `start_date`; restoring an occurrence that has no exception; `preview_weeks` out of range |
 | 400 | `FELLOWSHIP_NOT_A_ONE_TIME_GATHERING` | RSVP to a Regular gathering or to any other kind |
 | 400 | `FELLOWSHIP_INVALID_RSVP_ANSWER` | `answer` is not `attending`, `uncertain`, or `unavailable` |
 | 400 | `FELLOWSHIP_INVALID_AUDIENCE` | Unknown scope; `fellowship` with Groups; `groups` with none or with duplicates |
@@ -369,15 +462,17 @@ The usual error envelope: `{"detail": "…", "error_code": "…"}`. Every refusa
 | 404 | `FELLOWSHIP_NOT_FOUND` | The Fellowship no longer exists (mutations) |
 | 404 | `FELLOWSHIP_GROUP_NOT_FOUND` | An audience Group does not exist in this Fellowship |
 | 404 | `FELLOWSHIP_PUBLICATION_NOT_FOUND` | No such publication, withdrawn, or not readable by the caller |
+| 404 | `FELLOWSHIP_OCCURRENCE_NOT_FOUND` | The `original_date` is not an original occurrence under the current rules and carries no exception |
 | 404 | `FELLOWSHIP_COMMENT_NOT_FOUND` | No such comment on this publication, withdrawn, or in a thread the caller may not read |
-| 409 | `FELLOWSHIP_GROUP_ARCHIVED` | Publishing to, or editing, pinning, commenting on, praying for, answering, or setting the outcome of a publication addressed to, an archived Group |
-| 409 | `FELLOWSHIP_PUBLICATION_HIDDEN` | Editing, pinning, commenting on, praying for, answering, or setting the outcome of a hidden publication |
+| 409 | `FELLOWSHIP_GROUP_ARCHIVED` | Publishing to, or editing, pinning, commenting on, praying for, answering, changing an occurrence or rule of, or setting the outcome of a publication addressed to, an archived Group |
+| 409 | `FELLOWSHIP_PUBLICATION_HIDDEN` | Editing, pinning, commenting on, praying for, answering, changing an occurrence or rule of, or setting the outcome of a hidden publication |
+| 409 | `FELLOWSHIP_CONFLICTING_GATHERING_RULE` | A rule change whose `effective_from` is on or before an existing later rule's effective date |
 | 409 | `FELLOWSHIP_PRAYER_ANSWERED` | Praying for an answered Prayer request (for the first time) |
 | 422 | — | Request validation (lengths, unknown edit, gathering, or RSVP fields, coordinates out of range or unpaired) |
 
 ## Not in this contract
 
-- Single-occurrence exceptions (reschedule, change location, cancel, restore) and recurring-rule changes from an effective date, with before/after previews (ROO-137). Recurrence other than weekly.
+- Recurrence other than weekly, and an occurrence end time or series end date.
 - Listing who answered an RSVP, clearing an answer, closing RSVPs after the start, capacity, and an end time.
 - Server-side address resolution (geocoding) and map credentials. Coordinates come only from clients today.
 - Public publication and anonymous reduced reads (ROO-139). Every publication here is internal. Public reads must omit comments and prayer-participant identities.

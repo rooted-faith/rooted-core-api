@@ -16,8 +16,11 @@ from portal.application.fellowship.commands import (
     GatheringDestinationCommand,
     IssueInvitationCommand,
     JoinByInvitationCommand,
+    OccurrenceChangeCommand,
+    OccurrenceListQuery,
     PublishCommand,
     RsvpCommand,
+    RuleChangeCommand,
     SetPrimaryFellowshipCommand,
     TransferGroupMemberCommand,
     TransferOwnershipCommand,
@@ -36,6 +39,7 @@ from portal.application.fellowship.results import (
     CommentResult,
     FellowshipListResult,
     FellowshipResult,
+    GatheringChangePreviewResult,
     GroupDetailResult,
     GroupListResult,
     InvitationListResult,
@@ -44,6 +48,7 @@ from portal.application.fellowship.results import (
     MemberListResult,
     MemberResult,
     MyCareRequestResult,
+    OccurrenceListResult,
     OwnershipTransferResult,
     PublicationPageResult,
     PublicationResult,
@@ -86,11 +91,15 @@ from portal.serializers.apis.v1.fellowship_publications import (
     CommentPageResponse,
     CommentResponse,
     EditPublicationRequest,
+    GatheringChangePreviewResponse,
     GatheringRequest,
+    OccurrenceChangeRequest,
+    OccurrenceListResponse,
     PublicationPageResponse,
     PublicationResponse,
     PublishRequest,
     RsvpRequest,
+    RuleChangeRequest,
     UpdatePrayerOutcomeRequest,
 )
 
@@ -195,17 +204,21 @@ def reentry_restriction_list_to_api(result: ReentryRestrictionListResult) -> Ree
     return ReentryRestrictionListResponse.model_validate(result.model_dump())
 
 
+def _destination_to_command(request) -> Optional[GatheringDestinationCommand]:
+    if request is None:
+        return None
+    coordinates = request.coordinates
+    return GatheringDestinationCommand(
+        name=request.name,
+        address=request.address,
+        coordinates=None if coordinates is None else GatheringCoordinatesCommand(latitude=coordinates.latitude, longitude=coordinates.longitude),
+    )
+
+
 def _gathering_to_command(request: Optional[GatheringRequest]) -> Optional[GatheringCommand]:
     if request is None:
         return None
-    destination = None
-    if request.destination is not None:
-        coordinates = request.destination.coordinates
-        destination = GatheringDestinationCommand(
-            name=request.destination.name,
-            address=request.destination.address,
-            coordinates=None if coordinates is None else GatheringCoordinatesCommand(latitude=coordinates.latitude, longitude=coordinates.longitude),
-        )
+    destination = _destination_to_command(request.destination)
     return GatheringCommand(
         schedule=request.schedule,
         time_zone=request.time_zone,
@@ -244,6 +257,47 @@ def edit_publication_to_command(fellowship_id: UUID, publication_id: UUID, reque
 
 def rsvp_to_command(fellowship_id: UUID, publication_id: UUID, request: RsvpRequest) -> RsvpCommand:
     return RsvpCommand(fellowship_id=fellowship_id, publication_id=publication_id, answer=request.answer)
+
+
+def occurrence_list_to_query(fellowship_id: UUID, publication_id: UUID, range_from, range_to) -> OccurrenceListQuery:
+    return OccurrenceListQuery(fellowship_id=fellowship_id, publication_id=publication_id, range_from=range_from, range_to=range_to)
+
+
+def occurrence_change_to_command(fellowship_id: UUID, publication_id: UUID, request: OccurrenceChangeRequest) -> OccurrenceChangeCommand:
+    return OccurrenceChangeCommand(
+        fellowship_id=fellowship_id,
+        publication_id=publication_id,
+        original_date=request.original_date,
+        action=request.action,
+        start_date=request.start_date,
+        start_time=request.start_time,
+        format=request.format,
+        destination=_destination_to_command(request.destination),
+        online_url=None if request.online is None else request.online.url,
+    )
+
+
+def rule_change_to_command(fellowship_id: UUID, publication_id: UUID, request: RuleChangeRequest) -> RuleChangeCommand:
+    return RuleChangeCommand(
+        fellowship_id=fellowship_id,
+        publication_id=publication_id,
+        effective_from=request.effective_from,
+        time_zone=request.time_zone,
+        weekday=request.weekday,
+        start_time=request.start_time,
+        format=request.format,
+        destination=_destination_to_command(request.destination),
+        online_url=None if request.online is None else request.online.url,
+        preview_weeks=request.preview_weeks,
+    )
+
+
+def occurrence_list_to_api(result: OccurrenceListResult) -> OccurrenceListResponse:
+    return OccurrenceListResponse.model_validate(result.model_dump())
+
+
+def gathering_change_preview_to_api(result: GatheringChangePreviewResult) -> GatheringChangePreviewResponse:
+    return GatheringChangePreviewResponse.model_validate(result.model_dump())
 
 
 def publication_to_api(result: PublicationResult) -> PublicationResponse:

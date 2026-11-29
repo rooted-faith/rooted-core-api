@@ -4,6 +4,7 @@ Mounted under `/fellowships`. Every read and mutation is authorized on the serve
 current membership; a publication the caller may not read answers `404 FELLOWSHIP_PUBLICATION_NOT_FOUND`.
 """
 
+from datetime import date
 from typing import Optional
 from uuid import UUID
 
@@ -18,11 +19,16 @@ from portal.application.fellowship.mappers import (
     comment_page_to_api,
     comment_to_api,
     edit_publication_to_command,
+    gathering_change_preview_to_api,
+    occurrence_change_to_command,
+    occurrence_list_to_api,
+    occurrence_list_to_query,
     prayer_outcome_to_command,
     publication_page_to_api,
     publication_to_api,
     publish_to_command,
     rsvp_to_command,
+    rule_change_to_command,
 )
 from portal.container import Container
 from portal.exceptions.responses import UnauthorizedException
@@ -35,10 +41,14 @@ from portal.serializers.apis.v1.fellowship_publications import (
     CommentPageResponse,
     CommentResponse,
     EditPublicationRequest,
+    GatheringChangePreviewResponse,
+    OccurrenceChangeRequest,
+    OccurrenceListResponse,
     PublicationPageResponse,
     PublicationResponse,
     PublishRequest,
     RsvpRequest,
+    RuleChangeRequest,
     UpdatePrayerOutcomeRequest,
 )
 
@@ -252,6 +262,101 @@ async def rsvp(
 ) -> PublicationResponse:
     command = rsvp_to_command(fellowship_id, publication_id, request)
     return publication_to_api(await publication_service.rsvp(auth_user_id=_auth_user_id(), command=command))
+
+
+@router.get(
+    "/{fellowship_id}/publications/{publication_id}/gathering/occurrences",
+    response_model=OccurrenceListResponse,
+    response_model_by_alias=True,
+    operation_id="list_fellowship_gathering_occurrences",
+    summary="Expand a Regular gathering's occurrences in a local-date range (dated rules and exceptions applied; never RSVP)",
+)
+@inject
+async def list_gathering_occurrences(
+    fellowship_id: UUID,
+    publication_id: UUID,
+    range_from: date = Query(..., alias="from", description="Inclusive local start date"),
+    range_to: date = Query(..., alias="to", description="Inclusive local end date"),
+    publication_service: FellowshipPublicationService = Depends(Provide[Container.fellowship_publication_service]),
+) -> OccurrenceListResponse:
+    query = occurrence_list_to_query(fellowship_id, publication_id, range_from, range_to)
+    return occurrence_list_to_api(await publication_service.list_occurrences(auth_user_id=_auth_user_id(), query=query))
+
+
+@router.post(
+    "/{fellowship_id}/publications/{publication_id}/gathering/occurrence-changes/preview",
+    response_model=GatheringChangePreviewResponse,
+    response_model_by_alias=True,
+    dependencies=[*WRITE_RATE_LIMITERS],
+    operation_id="preview_fellowship_gathering_occurrence_change",
+    summary="Preview a single-occurrence change (reschedule, update, cancel, restore) without saving it",
+)
+@inject
+async def preview_occurrence_change(
+    fellowship_id: UUID,
+    publication_id: UUID,
+    request: OccurrenceChangeRequest,
+    publication_service: FellowshipPublicationService = Depends(Provide[Container.fellowship_publication_service]),
+) -> GatheringChangePreviewResponse:
+    command = occurrence_change_to_command(fellowship_id, publication_id, request)
+    return gathering_change_preview_to_api(await publication_service.preview_occurrence_change(auth_user_id=_auth_user_id(), command=command))
+
+
+@router.post(
+    "/{fellowship_id}/publications/{publication_id}/gathering/occurrence-changes",
+    response_model=GatheringChangePreviewResponse,
+    response_model_by_alias=True,
+    dependencies=[*WRITE_RATE_LIMITERS],
+    operation_id="apply_fellowship_gathering_occurrence_change",
+    summary="Apply a single-occurrence change; the response matches its preview",
+)
+@inject
+async def apply_occurrence_change(
+    fellowship_id: UUID,
+    publication_id: UUID,
+    request: OccurrenceChangeRequest,
+    publication_service: FellowshipPublicationService = Depends(Provide[Container.fellowship_publication_service]),
+) -> GatheringChangePreviewResponse:
+    command = occurrence_change_to_command(fellowship_id, publication_id, request)
+    return gathering_change_preview_to_api(await publication_service.apply_occurrence_change(auth_user_id=_auth_user_id(), command=command))
+
+
+@router.post(
+    "/{fellowship_id}/publications/{publication_id}/gathering/rule-changes/preview",
+    response_model=GatheringChangePreviewResponse,
+    response_model_by_alias=True,
+    dependencies=[*WRITE_RATE_LIMITERS],
+    operation_id="preview_fellowship_gathering_rule_change",
+    summary="Preview a dated weekly rule change from an effective date without saving it",
+)
+@inject
+async def preview_rule_change(
+    fellowship_id: UUID,
+    publication_id: UUID,
+    request: RuleChangeRequest,
+    publication_service: FellowshipPublicationService = Depends(Provide[Container.fellowship_publication_service]),
+) -> GatheringChangePreviewResponse:
+    command = rule_change_to_command(fellowship_id, publication_id, request)
+    return gathering_change_preview_to_api(await publication_service.preview_rule_change(auth_user_id=_auth_user_id(), command=command))
+
+
+@router.post(
+    "/{fellowship_id}/publications/{publication_id}/gathering/rule-changes",
+    response_model=GatheringChangePreviewResponse,
+    response_model_by_alias=True,
+    dependencies=[*WRITE_RATE_LIMITERS],
+    operation_id="apply_fellowship_gathering_rule_change",
+    summary="Apply a dated weekly rule change; preserved exceptions are kept and the response matches its preview",
+)
+@inject
+async def apply_rule_change(
+    fellowship_id: UUID,
+    publication_id: UUID,
+    request: RuleChangeRequest,
+    publication_service: FellowshipPublicationService = Depends(Provide[Container.fellowship_publication_service]),
+) -> GatheringChangePreviewResponse:
+    command = rule_change_to_command(fellowship_id, publication_id, request)
+    return gathering_change_preview_to_api(await publication_service.apply_rule_change(auth_user_id=_auth_user_id(), command=command))
 
 
 @router.get(

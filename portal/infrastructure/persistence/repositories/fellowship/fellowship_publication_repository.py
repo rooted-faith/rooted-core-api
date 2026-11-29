@@ -16,6 +16,8 @@ from portal.domain.fellowship.entities import (
     Gathering,
     GatheringCoordinates,
     GatheringDestination,
+    GatheringOccurrenceException,
+    GatheringRuleVersion,
     Publication,
     PublicationComment,
     PublicationReader,
@@ -24,7 +26,9 @@ from portal.domain.fellowship.entities import (
 from portal.libs.database import Session
 from portal.models.app import AppUserPreferences
 from portal.models.fellowship import (
+    FellowshipGatheringOccurrenceException,
     FellowshipGatheringRsvp,
+    FellowshipGatheringRuleVersion,
     FellowshipMembership,
     FellowshipPublication,
     FellowshipPublicationAudienceGroup,
@@ -34,9 +38,26 @@ from portal.models.fellowship import (
 )
 
 
-def _gathering_values(gathering: Gathering) -> dict:
-    destination = gathering.destination
+def _destination_values(destination: Optional[GatheringDestination]) -> dict:
     coordinates = None if destination is None else destination.coordinates
+    return {
+        "destination_name": None if destination is None else destination.name,
+        "destination_address": None if destination is None else destination.address,
+        "latitude": None if coordinates is None else coordinates.latitude,
+        "longitude": None if coordinates is None else coordinates.longitude,
+    }
+
+
+def _destination_from_row(row) -> Optional[GatheringDestination]:
+    if row["destination_address"] is None:
+        return None
+    coordinates = None
+    if row["latitude"] is not None:
+        coordinates = GatheringCoordinates(latitude=row["latitude"], longitude=row["longitude"])
+    return GatheringDestination(name=row["destination_name"], address=row["destination_address"], coordinates=coordinates)
+
+
+def _gathering_values(gathering: Gathering) -> dict:
     return {
         "schedule": gathering.schedule.value,
         "time_zone": gathering.time_zone,
@@ -44,21 +65,12 @@ def _gathering_values(gathering: Gathering) -> dict:
         "start_date": gathering.start_date,
         "start_time": gathering.start_time,
         "format": gathering.format.value,
-        "destination_name": None if destination is None else destination.name,
-        "destination_address": None if destination is None else destination.address,
-        "latitude": None if coordinates is None else coordinates.latitude,
-        "longitude": None if coordinates is None else coordinates.longitude,
+        **_destination_values(gathering.destination),
         "online_url": gathering.online_url,
     }
 
 
 def _gathering_from_row(row) -> Gathering:
-    destination = None
-    if row["destination_address"] is not None:
-        coordinates = None
-        if row["latitude"] is not None:
-            coordinates = GatheringCoordinates(latitude=row["latitude"], longitude=row["longitude"])
-        destination = GatheringDestination(name=row["destination_name"], address=row["destination_address"], coordinates=coordinates)
     return Gathering(
         schedule=row["schedule"],
         time_zone=row["time_zone"],
@@ -66,7 +78,55 @@ def _gathering_from_row(row) -> Gathering:
         start_date=row["start_date"],
         start_time=row["start_time"],
         format=row["format"],
-        destination=destination,
+        destination=_destination_from_row(row),
+        online_url=row["online_url"],
+    )
+
+
+def _rule_version_values(version: GatheringRuleVersion) -> dict:
+    return {
+        "effective_from": version.effective_from,
+        "time_zone": version.time_zone,
+        "weekday": version.weekday.value,
+        "start_time": version.start_time,
+        "format": version.format.value,
+        **_destination_values(version.destination),
+        "online_url": version.online_url,
+    }
+
+
+def _rule_version_from_row(row) -> GatheringRuleVersion:
+    return GatheringRuleVersion(
+        effective_from=row["effective_from"],
+        time_zone=row["time_zone"],
+        weekday=row["weekday"],
+        start_time=row["start_time"],
+        format=row["format"],
+        destination=_destination_from_row(row),
+        online_url=row["online_url"],
+    )
+
+
+def _occurrence_exception_values(exception: GatheringOccurrenceException) -> dict:
+    return {
+        "original_date": exception.original_date,
+        "kind": exception.kind.value,
+        "start_date": exception.start_date,
+        "start_time": exception.start_time,
+        "format": None if exception.format is None else exception.format.value,
+        **_destination_values(exception.destination),
+        "online_url": exception.online_url,
+    }
+
+
+def _occurrence_exception_from_row(row) -> GatheringOccurrenceException:
+    return GatheringOccurrenceException(
+        original_date=row["original_date"],
+        kind=row["kind"],
+        start_date=row["start_date"],
+        start_time=row["start_time"],
+        format=row["format"],
+        destination=_destination_from_row(row),
         online_url=row["online_url"],
     )
 
@@ -314,6 +374,71 @@ class FellowshipPublicationRepository:
             .values(**_gathering_values(gathering))
             .where(FellowshipPublicationGathering.publication_id == publication_id)
             .where(FellowshipPublicationGathering.schedule == gathering.schedule.value)
+            .execute()
+        )
+
+    async def list_rule_versions(self, publication_id: UUID) -> list[GatheringRuleVersion]:
+        rows = await (
+            self._session.select(
+                FellowshipGatheringRuleVersion.effective_from,
+                FellowshipGatheringRuleVersion.time_zone,
+                FellowshipGatheringRuleVersion.weekday,
+                FellowshipGatheringRuleVersion.start_time,
+                FellowshipGatheringRuleVersion.format,
+                FellowshipGatheringRuleVersion.destination_name,
+                FellowshipGatheringRuleVersion.destination_address,
+                FellowshipGatheringRuleVersion.latitude,
+                FellowshipGatheringRuleVersion.longitude,
+                FellowshipGatheringRuleVersion.online_url,
+            )
+            .where(FellowshipGatheringRuleVersion.publication_id == publication_id)
+            .order_by([FellowshipGatheringRuleVersion.effective_from])
+            .fetch()
+        )
+        return [_rule_version_from_row(row) for row in rows or []]
+
+    async def list_occurrence_exceptions(self, publication_id: UUID) -> list[GatheringOccurrenceException]:
+        rows = await (
+            self._session.select(
+                FellowshipGatheringOccurrenceException.original_date,
+                FellowshipGatheringOccurrenceException.kind,
+                FellowshipGatheringOccurrenceException.start_date,
+                FellowshipGatheringOccurrenceException.start_time,
+                FellowshipGatheringOccurrenceException.format,
+                FellowshipGatheringOccurrenceException.destination_name,
+                FellowshipGatheringOccurrenceException.destination_address,
+                FellowshipGatheringOccurrenceException.latitude,
+                FellowshipGatheringOccurrenceException.longitude,
+                FellowshipGatheringOccurrenceException.online_url,
+            )
+            .where(FellowshipGatheringOccurrenceException.publication_id == publication_id)
+            .order_by([FellowshipGatheringOccurrenceException.original_date])
+            .fetch()
+        )
+        return [_occurrence_exception_from_row(row) for row in rows or []]
+
+    async def insert_rule_version(self, *, publication_id: UUID, fellowship_id: UUID, version: GatheringRuleVersion) -> None:
+        await (
+            self._session.insert(FellowshipGatheringRuleVersion)
+            .values(publication_id=publication_id, fellowship_id=fellowship_id, **_rule_version_values(version))
+            .execute()
+        )
+
+    async def upsert_occurrence_exception(self, *, publication_id: UUID, fellowship_id: UUID, exception: GatheringOccurrenceException) -> None:
+        values = _occurrence_exception_values(exception)
+        overwritten = ("kind", "start_date", "start_time", "format", "destination_name", "destination_address", "latitude", "longitude", "online_url")
+        await (
+            self._session.insert(FellowshipGatheringOccurrenceException)
+            .values(publication_id=publication_id, fellowship_id=fellowship_id, **values)
+            .on_conflict_do_update(index_elements=["publication_id", "original_date"], set_={key: values[key] for key in overwritten})
+            .execute()
+        )
+
+    async def delete_occurrence_exception(self, *, publication_id: UUID, original_date: date) -> None:
+        await (
+            self._session.delete(FellowshipGatheringOccurrenceException)
+            .where(FellowshipGatheringOccurrenceException.publication_id == publication_id)
+            .where(FellowshipGatheringOccurrenceException.original_date == original_date)
             .execute()
         )
 
