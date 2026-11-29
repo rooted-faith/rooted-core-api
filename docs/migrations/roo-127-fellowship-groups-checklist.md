@@ -4,7 +4,7 @@ Agents must **not** add, modify, or delete files under `alembic/versions/`. The 
 
 ## Status
 
-**Pending human migration.** Application code lands with ROO-127. The Group and role routes fail until this schema exists. The real-PostgreSQL tests in `tests/infrastructure/persistence/repositories/fellowship/test_fellowship_group_concurrency.py` skip until then.
+**Revision generated:** `alembic/versions/2026_11_28_2244-d6e9461be9e8.py` (revises `6c9b8ff1abf6`). On a fresh validation database it upgraded, downgraded, and upgraded again cleanly. Alembic `compare_metadata` showed no non-comment difference from the ORM, and the full suite passed there, with no real-PostgreSQL test skipped. The Group and role routes fail on any database without this revision, and the tests in `tests/infrastructure/persistence/repositories/fellowship/test_fellowship_group_concurrency.py` skip there.
 
 The agent checked the delta on a throwaway database (`alembic upgrade head` on `6c9b8ff1abf6`, then the SQL below). Alembic `compare_metadata` against the ORM then showed only column/table comment differences in the `fellowship` schema, and all real-PostgreSQL tests passed there.
 
@@ -61,7 +61,7 @@ CREATE INDEX ix_membership_group_id ON fellowship.membership (group_id);
 ## Suggested steps
 
 1. `uv run alembic revision --autogenerate -m "add_fellowship_group_and_membership_group"`
-2. Review the revision. It should create `fellowship.group` (with `uq_group_id_fellowship_id` and `ix_group_fellowship_id`), add `membership.group_id` with `ix_membership_group_id`, the composite FK, and the CHECK. Autogenerate does **not** detect new CHECK constraints on an existing table: add `op.create_check_constraint(op.f("ck_membership_group_leader_has_group"), "membership", "role <> 'group_leader' OR group_id IS NOT NULL", schema="fellowship")` by hand (full name with `op.f`, like the existing `ck_membership_role`). Create the table before the composite FK. The downgrade drops the FK, CHECK, index, and column before the table.
+2. Review the revision. It should create `fellowship.group` (with `uq_group_id_fellowship_id` and `ix_group_fellowship_id`), add `membership.group_id` with `ix_membership_group_id`, the composite FK, the CHECK `ck_membership_group_leader_has_group`, and the new `membership` table comment. Alembic 1.19 here detects the new CHECK on an existing table (`checkconstraint_byname` plugin), so nothing needs adding by hand. The downgrade drops the CHECK, FK, index, and column before the table.
 3. Apply to an isolated validation database: `uv run alembic upgrade head`.
 4. Run the real-database tests. They **skip** until the schema exists, so CI does not prove the race behaviour before this migration lands:
    `uv run pytest tests/infrastructure/persistence/repositories/fellowship -q`
