@@ -286,7 +286,7 @@ tests/
 5. **Delivery** — serializers under versioned folders, routers under `portal/routers/apis/v1/` or admin
 6. **DI** — register in container
 7. **Tests** — application service tests with stub repos
-8. **Docs** — update `rooted-docs` API spec when contract changes
+8. **Docs** — update the local contract in `docs/api/*.md` when the contract changes. The `rooted-docs` API spec is synced by a dedicated docs ticket (Fellowship: ROO-152); do not update it or ask about it per ticket
 
 Pick **`application/bible/`** as the reference vertical slice for new domains.
 
