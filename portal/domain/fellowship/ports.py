@@ -1,10 +1,10 @@
 """Fellowship domain ports."""
 
-from datetime import datetime
+from datetime import date, datetime
 from typing import Optional, Protocol
 from uuid import UUID
 
-from portal.domain.fellowship.constants import ApplicationStatus, FellowshipRole, MembershipEndReason
+from portal.domain.fellowship.constants import ApplicationStatus, FellowshipRole, MembershipEndReason, PublicationKind, PublicationStatus
 from portal.domain.fellowship.entities import (
     Fellowship,
     FellowshipApplication,
@@ -14,6 +14,8 @@ from portal.domain.fellowship.entities import (
     FellowshipMembership,
     FellowshipMembershipSummary,
     FellowshipReentryRestriction,
+    Publication,
+    PublicationReader,
 )
 
 
@@ -125,6 +127,36 @@ class FellowshipGroupRepositoryPort(Protocol):
     async def release_group_members(self, group_id: UUID) -> None:
         """Make everyone in the Group Unassigned; a `group_leader` becomes `member`, Owners/Admins keep their role."""
         ...
+
+
+class PublicationRepositoryPort(Protocol):
+    """Persistence for Posts, Shares, and Announcements and their audience Groups.
+
+    Nothing here reads journals, personal prayers, or Lesson notes: a Share is written explicitly by
+    its author, never mirrored from private data.
+    """
+
+    async def insert_publication(self, publication: Publication) -> None:
+        """Insert the publication and one audience row per Group."""
+        ...
+
+    async def get_publication(self, *, fellowship_id: UUID, publication_id: UUID) -> Optional[Publication]:
+        """Any status, withdrawn included; the caller applies the read rule."""
+        ...
+
+    async def list_readable(
+        self, *, reader: PublicationReader, kind: Optional[PublicationKind], pinned: Optional[bool], page: int, page_size: int
+    ) -> tuple[list[Publication], int]:
+        """One page of what `reader` may read, matching `can_read_publication`: pinned first, then newest first."""
+        ...
+
+    async def update_content(self, *, publication_id: UUID, title: Optional[str], body: str, lesson_date: Optional[date], edited_at: datetime) -> None: ...
+
+    async def set_status(self, *, publication_id: UUID, status: PublicationStatus, changed_at: datetime, changed_by_user_id: UUID) -> None:
+        """Withdraw or hide; a withdrawn or hidden publication is also unpinned."""
+        ...
+
+    async def set_pinned(self, *, publication_id: UUID, pinned_at: Optional[datetime], pinned_by_user_id: Optional[UUID]) -> None: ...
 
 
 class FellowshipCapacitySettingsPort(Protocol):

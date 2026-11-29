@@ -1,6 +1,6 @@
 """Fellowship domain entities."""
 
-from datetime import datetime
+from datetime import date, datetime
 from typing import Optional
 from uuid import UUID
 
@@ -8,12 +8,15 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from portal.domain.fellowship.constants import (
     ApplicationStatus,
+    AudienceScope,
     FellowshipDiscoverability,
     FellowshipRole,
     GroupStatus,
     InvitationAdmissionPolicy,
     InvitationStatus,
     InvitationValidity,
+    PublicationKind,
+    PublicationStatus,
     leads_group,
 )
 
@@ -142,3 +145,41 @@ class FellowshipReentryRestriction(BaseModel):
     display_name: Optional[str] = None
     restricted_by_user_id: Optional[UUID] = None
     created_at: datetime
+
+
+class Publication(BaseModel):
+    """A Post, Share, or Announcement in one Fellowship, addressed to an explicit audience.
+
+    The audience is fixed at publication: editing never changes it, and a wider audience needs a new
+    publication. `audience_group_ids` is empty for a Fellowship-wide audience.
+    """
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    fellowship_id: UUID
+    kind: PublicationKind
+    author_user_id: Optional[UUID] = None
+    author_membership_id: Optional[UUID] = Field(
+        default=None, description="The author's membership when publishing; own-content rights end with it, and a rejoin does not restore them"
+    )
+    author_display_name: Optional[str] = None
+    title: Optional[str] = None
+    body: str
+    lesson_date: Optional[date] = None
+    audience_scope: AudienceScope
+    audience_group_ids: list[UUID] = Field(default_factory=list)
+    status: PublicationStatus = PublicationStatus.ACTIVE
+    pinned_at: Optional[datetime] = None
+    created_at: datetime
+    edited_at: Optional[datetime] = None
+
+
+class PublicationReader(BaseModel):
+    """What one current member may read in a Fellowship's publication lists, derived from `can_read_publication`."""
+
+    fellowship_id: UUID
+    user_id: UUID
+    membership_id: UUID = Field(description="Own publications are those written under this membership")
+    reads_everything: bool = Field(description="Owners/Admins read every publication that is not withdrawn")
+    group_ids: list[UUID] = Field(default_factory=list, description="Operating Groups whose active content this member reads")

@@ -1,6 +1,6 @@
 """Fellowship application results."""
 
-from datetime import datetime
+from datetime import date, datetime
 from typing import Optional
 from uuid import UUID
 
@@ -9,6 +9,7 @@ from pydantic import BaseModel, Field
 from portal.domain.fellowship.constants import (
     AdmissionOutcome,
     ApplicationStatus,
+    AudienceScope,
     FellowshipDiscoverability,
     FellowshipRole,
     GroupStatus,
@@ -16,6 +17,8 @@ from portal.domain.fellowship.constants import (
     InvitationStatus,
     InvitationValidity,
     InvitationViewerState,
+    PublicationKind,
+    PublicationStatus,
 )
 
 
@@ -164,3 +167,74 @@ class ReentryRestrictionListResult(BaseModel):
     """Active reentry restrictions of one Fellowship."""
 
     items: list[ReentryRestrictionResult] = Field(default_factory=list)
+
+
+class AudienceGroupResult(BaseModel):
+    """One Group a publication is addressed to; archived Groups keep their history."""
+
+    id: UUID
+    name: str
+    status: GroupStatus
+
+
+class AudienceResult(BaseModel):
+    """The fixed audience. Owners and Admins can read every internal publication, whatever its audience."""
+
+    scope: AudienceScope
+    groups: list[AudienceGroupResult] = Field(default_factory=list)
+    visible_to_managers: bool = True
+
+
+class PublicationAuthorResult(BaseModel):
+    user_id: UUID
+    display_name: Optional[str] = None
+
+
+class PublicationViewerResult(BaseModel):
+    """What the caller may do with this publication, from the same rules the server enforces."""
+
+    can_edit: bool
+    can_withdraw: bool
+    can_hide: bool
+    can_pin: bool
+
+
+class PublicationResult(BaseModel):
+    id: UUID
+    fellowship_id: UUID
+    kind: PublicationKind
+    title: Optional[str] = None
+    body: str
+    lesson_date: Optional[date] = None
+    audience: AudienceResult
+    author: Optional[PublicationAuthorResult] = None
+    status: PublicationStatus
+    is_pinned: bool
+    pinned_at: Optional[datetime] = None
+    created_at: datetime
+    edited_at: Optional[datetime] = None
+    viewer: PublicationViewerResult
+
+
+class PublicationPageResult(BaseModel):
+    items: list[PublicationResult] = Field(default_factory=list)
+    page: int
+    page_size: int
+    total: int
+    total_pages: int
+
+
+class AudienceGroupOptionResult(BaseModel):
+    id: UUID
+    name: str
+
+
+class AudienceOptionsResult(BaseModel):
+    """Audiences the caller may choose for a new publication of `kind`."""
+
+    kind: PublicationKind
+    can_publish: bool
+    fellowship_wide: bool
+    groups: list[AudienceGroupOptionResult] = Field(default_factory=list)
+    multiple_groups: bool
+    visible_to_managers: bool = True

@@ -23,7 +23,7 @@ Every route needs a signed-in End user (`Authorization: Bearer …`). Responses 
 - **Every operating Group has a Group Leader.** A Group is created together with its first Group Leader. A role change, transfer, departure, or removal that would leave an operating Group with no leader is refused with `FELLOWSHIP_LAST_GROUP_LEADER`: appoint another leader first, or archive the Group. (Account deletion is the one exception, handled in ROO-148. It leaves the Group `awaitingGroupLeader: true`.)
 - **The sole Owner changes only by transfer.** The role route never changes the Owner. Transfer makes the new person `owner` and the old Owner `admin`. Group affiliations do not move.
 - **Concurrency.** Every change locks the Fellowship first, the same lock admission uses. Concurrent requests cannot overfill a Group, put one person in two Groups, remove the last leader twice, create two Owners, or place someone in a Group that is being archived.
-- **Archived Groups are read-only.** An archived Group keeps its id, name, and publications. It never comes back and is never reused for a new Group. It accepts no members, publications, comments, or prayer actions. Owners/Admins may still read its history (content rules: ROO-131).
+- **Archived Groups are read-only.** An archived Group keeps its id, name, and publications. It never comes back and is never reused for a new Group. It accepts no members, publications, comments, or prayer actions. Owners/Admins may still read its history ([fellowship-publications.md](fellowship-publications.md)).
 
 ## Shapes
 
