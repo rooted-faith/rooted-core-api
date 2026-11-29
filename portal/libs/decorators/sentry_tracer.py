@@ -1,6 +1,7 @@
 """
 telemetry tracer
 """
+
 import inspect
 from collections.abc import Callable
 from functools import wraps
@@ -10,12 +11,7 @@ from sentry_sdk.consts import SPANDATA
 from sentry_sdk.tracing import Span, TransactionSource
 
 
-def start_transaction(
-    *,
-    op: str | None = None,
-    name: str | None = None,
-    source: TransactionSource | None = None
-) -> Callable:
+def start_transaction(*, op: str | None = None, name: str | None = None, source: TransactionSource | None = None) -> Callable:
     """
     A decorator to instrument a class or function with an open telemetry tracing transaction.
     Usage Example::
@@ -47,6 +43,7 @@ def start_transaction(
 
         # Asynchronous case
         if inspect.iscoroutinefunction(func):
+
             @wraps(func)
             async def wrapper(*args, **kwargs):
                 """
@@ -55,12 +52,7 @@ def start_transaction(
                 :param kwargs:
                 :return:
                 """
-                with sentry_sdk.start_transaction(
-                    name=transaction_name,
-                    op=operation,
-                    source=source,
-                    description=description
-                ) as transaction:
+                with sentry_sdk.start_transaction(name=transaction_name, op=operation, source=source, description=description) as transaction:
                     try:
                         result = await func(*args, **kwargs)
                         transaction.set_status("ok")
@@ -71,6 +63,7 @@ def start_transaction(
                 return result
         # Synchronous case
         else:
+
             @wraps(func)
             def wrapper(*args, **kwargs):
                 """
@@ -79,12 +72,7 @@ def start_transaction(
                 :param kwargs:
                 :return:
                 """
-                with sentry_sdk.start_transaction(
-                    name=transaction_name,
-                    op=operation,
-                    source=source,
-                    description=description
-                ) as transaction:
+                with sentry_sdk.start_transaction(name=transaction_name, op=operation, source=source, description=description) as transaction:
                     try:
                         result = func(*args, **kwargs)
                         transaction.set_status("ok")
@@ -99,12 +87,7 @@ def start_transaction(
     return decorator
 
 
-def distributed_trace(
-    *,
-    op: str | None = None,
-    description: str | None = None,
-    inject_span: bool = False
-) -> Callable:
+def distributed_trace(*, op: str | None = None, description: str | None = None, inject_span: bool = False) -> Callable:
     """
     A decorator to instrument a class or function with an open telemetry tracing span.
     Usage Example::
@@ -160,6 +143,7 @@ def distributed_trace(
 
         # Asynchronous case
         if inspect.iscoroutinefunction(func):
+
             @wraps(func)
             async def wrapper(*args, **kwargs):
                 """
@@ -168,10 +152,7 @@ def distributed_trace(
                 :param kwargs:
                 :return:
                 """
-                with sentry_sdk.start_span(
-                    op=operation,
-                    description=name
-                ) as span:  # type: Span
+                with sentry_sdk.start_span(op=operation, description=name) as span:  # type: Span
                     _set_semantic_attributes(span=span, raw_func=func)
                     try:
                         result = await func(*args, **kwargs, _span=span) if inject_span and _check_func_args_has_span(func) else await func(*args, **kwargs)
@@ -181,6 +162,7 @@ def distributed_trace(
                 return result
         # Synchronous case
         else:
+
             @wraps(func)
             def wrapper(*args, **kwargs):
                 """
@@ -189,10 +171,7 @@ def distributed_trace(
                 :param kwargs:
                 :return:
                 """
-                with sentry_sdk.start_span(
-                    op=operation,
-                    description=name
-                ) as span:  # type: Span
+                with sentry_sdk.start_span(op=operation, description=name) as span:  # type: Span
                     _set_semantic_attributes(span=span, raw_func=func)
                     try:
                         result = func(*args, **kwargs, _span=span) if inject_span and _check_func_args_has_span(func) else func(*args, **kwargs)

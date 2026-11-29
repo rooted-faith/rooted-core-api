@@ -1,4 +1,3 @@
 """
 Admin serializers package
 """
-

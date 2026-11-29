@@ -1,6 +1,7 @@
 """
 decorator for timing functions
 """
+
 import inspect
 import time
 from collections.abc import Callable

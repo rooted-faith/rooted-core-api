@@ -29,13 +29,7 @@ NEWLIFE_PACKAGE_PREFIXES = (
     "portal.serializers.apis.v1.org",
 )
 
-NEWLIFE_MODEL_EXPORTS = (
-    "FacilityRoom",
-    "FacilityBooking",
-    "MemberPerson",
-    "OrgMinistry",
-    "OrgPosition",
-)
+NEWLIFE_MODEL_EXPORTS = ("FacilityRoom", "FacilityBooking", "MemberPerson", "OrgMinistry", "OrgPosition")
 
 NEWLIFE_PATHS = (
     "portal/models/facility",

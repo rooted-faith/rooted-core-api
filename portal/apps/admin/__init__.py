@@ -19,12 +19,7 @@ def create_admin_app(container: Container) -> FastAPI:
     :param container: Dependency injection container
     :return: FastAPI application instance
     """
-    admin_app = FastAPI(
-        title="Rooted Portal Admin API",
-        description="Admin API for Rooted Portal",
-        version="1.0.0",
-        lifespan=lifespan,
-    )
+    admin_app = FastAPI(title="Rooted Portal Admin API", description="Admin API for Rooted Portal", version="1.0.0", lifespan=lifespan)
 
     admin_app.container = container
     register_routers(admin_app)
