@@ -4,7 +4,7 @@ Agents must **not** add, modify, or delete files under `alembic/versions/`. The 
 
 ## Status
 
-**Revision not generated yet.** The agent validated the delta on an isolated copy instead: a scratch database at `306380eca910`, and a copy of `alembic/` outside the repository. There, autogenerate produced exactly the operations below. The revision upgraded, downgraded, and upgraded again cleanly. `alembic check` then reported no new upgrade operations. All 96 real-PostgreSQL Fellowship tests passed with none skipped, including the new `tests/infrastructure/persistence/repositories/fellowship/test_fellowship_gathering_repository.py`. On a database without this revision, that file skips. Any route that publishes, reads, or answers a Gathering also fails there.
+**Revision generated:** `alembic/versions/2026_11_29_1812-a0a00cb52025.py` (revises `306380eca910`). Autogenerate reported both new tables, the two RSVP indexes, the `kind` comment, and the changed `ck_publication_kind` (through the `env.py` hook). Its `upgrade()` matches the revision the agent had validated on an isolated copy. On the local database it upgraded, downgraded, and upgraded again cleanly. `alembic check` reported no new upgrade operations, and `ck_publication_kind` lists `'gathering'`. All 96 real-PostgreSQL Fellowship tests passed with none skipped, including `tests/infrastructure/persistence/repositories/fellowship/test_fellowship_gathering_repository.py`. The manual smoke run (step 7) was deferred to the ROO-136 App acceptance. On a database without this revision, the gathering tests skip, and any route that publishes, reads, or answers a Gathering fails.
 
 ## Goal
 
