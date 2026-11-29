@@ -7,7 +7,7 @@ import pytest
 
 from portal.domain.fellowship.constants import FellowshipRole
 from portal.domain.fellowship.entities import FellowshipGroup, FellowshipMember
-from portal.domain.fellowship.policies import can_interact_in_group, can_read_group_content
+from portal.domain.fellowship.policies import can_interact_in_group, can_manage_care, can_read_group_content
 
 NOW = datetime(2026, 11, 28, 12, 0, tzinfo=UTC)
 FELLOWSHIP_ID = uuid4()
@@ -62,3 +62,35 @@ def test_a_membership_never_reaches_another_fellowships_group() -> None:
 
     assert not can_read_group_content(member(FellowshipRole.OWNER), foreign)
     assert not can_interact_in_group(member(FellowshipRole.MEMBER, group_id=foreign.id), foreign)
+
+
+# --- Member care (ROO-141) ----------------------------------------------------------------
+
+
+@pytest.mark.parametrize("role", [FellowshipRole.OWNER, FellowshipRole.ADMIN])
+def test_owners_and_admins_manage_care_of_every_other_member_grouped_or_not(role) -> None:
+    manager = member(role)
+
+    assert can_manage_care(manager, member(FellowshipRole.MEMBER))
+    assert can_manage_care(manager, member(FellowshipRole.GROUP_LEADER, group_id=uuid4()))
+
+
+def test_group_leaders_manage_care_only_inside_their_own_group() -> None:
+    group_id = uuid4()
+    leader = member(FellowshipRole.GROUP_LEADER, group_id=group_id)
+
+    assert can_manage_care(leader, member(FellowshipRole.MEMBER, group_id=group_id))
+    assert not can_manage_care(leader, member(FellowshipRole.MEMBER, group_id=uuid4()))
+    assert not can_manage_care(leader, member(FellowshipRole.MEMBER))
+
+
+def test_members_never_manage_care_and_nobody_manages_their_own() -> None:
+    group_id = uuid4()
+    for manager in (member(FellowshipRole.OWNER), member(FellowshipRole.GROUP_LEADER, group_id=group_id)):
+        assert not can_manage_care(manager, manager)
+    assert not can_manage_care(member(FellowshipRole.MEMBER, group_id=group_id), member(FellowshipRole.MEMBER, group_id=group_id))
+    assert not can_manage_care(None, member(FellowshipRole.MEMBER))
+
+
+def test_care_authority_never_crosses_fellowships() -> None:
+    assert not can_manage_care(member(FellowshipRole.OWNER), member(FellowshipRole.MEMBER, fellowship_id=uuid4()))

@@ -9,6 +9,8 @@ from pydantic import BaseModel, ConfigDict, Field
 from portal.domain.fellowship.constants import (
     ApplicationStatus,
     AudienceScope,
+    CareRequestStatus,
+    CareTrackingStatus,
     FellowshipDiscoverability,
     FellowshipRole,
     GroupStatus,
@@ -183,3 +185,31 @@ class PublicationReader(BaseModel):
     membership_id: UUID = Field(description="Own publications are those written under this membership")
     reads_everything: bool = Field(description="Owners/Admins read every publication that is not withdrawn")
     group_ids: list[UUID] = Field(default_factory=list, description="Operating Groups whose active content this member reads")
+
+
+class FellowshipCareRequest(BaseModel):
+    """A Member's own request for care, tied to one membership; acknowledgement never cancels it."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    membership_id: UUID
+    status: CareRequestStatus
+    created_at: datetime
+    cancelled_at: Optional[datetime] = None
+    acknowledged_at: Optional[datetime] = None
+    acknowledged_by_user_id: Optional[UUID] = None
+
+
+class FellowshipCareTracking(BaseModel):
+    """Manager-originated follow-up for one membership; no free-text notes."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    membership_id: UUID
+    status: CareTrackingStatus
+    created_at: datetime
+    identified_by_user_id: Optional[UUID] = None
+    status_updated_at: datetime
+    status_updated_by_user_id: Optional[UUID] = None

@@ -15,12 +15,16 @@ from portal.application.fellowship.commands import (
     SetPrimaryFellowshipCommand,
     TransferGroupMemberCommand,
     TransferOwnershipCommand,
+    UpdateCareTrackingCommand,
 )
 from portal.application.fellowship.results import (
     AdmissionResult,
     ApplicationListResult,
     ApplicationResult,
     AudienceOptionsResult,
+    CareRecordListResult,
+    CareRecordResult,
+    CareRequestResult,
     FellowshipListResult,
     FellowshipResult,
     GroupDetailResult,
@@ -30,6 +34,7 @@ from portal.application.fellowship.results import (
     InvitationResult,
     MemberListResult,
     MemberResult,
+    MyCareRequestResult,
     OwnershipTransferResult,
     PublicationPageResult,
     PublicationResult,
@@ -45,6 +50,13 @@ from portal.serializers.apis.v1.fellowship_admission import (
     InvitationResponse,
     IssueInvitationRequest,
     JoinByInvitationRequest,
+)
+from portal.serializers.apis.v1.fellowship_care import (
+    CareRecordListResponse,
+    CareRecordResponse,
+    CareRequestResponse,
+    MyCareRequestResponse,
+    UpdateCareTrackingRequest,
 )
 from portal.serializers.apis.v1.fellowship_departure import ReentryRestrictionListResponse
 from portal.serializers.apis.v1.fellowship_groups import (
@@ -196,3 +208,23 @@ def publication_page_to_api(result: PublicationPageResult) -> PublicationPageRes
 
 def audience_options_to_api(result: AudienceOptionsResult) -> AudienceOptionsResponse:
     return AudienceOptionsResponse.model_validate(result.model_dump())
+
+
+def update_care_tracking_to_command(fellowship_id: UUID, user_id: UUID, request: UpdateCareTrackingRequest) -> UpdateCareTrackingCommand:
+    return UpdateCareTrackingCommand(fellowship_id=fellowship_id, user_id=user_id, status=request.status)
+
+
+def care_request_to_api(result: CareRequestResult) -> CareRequestResponse:
+    return CareRequestResponse.model_validate(result.model_dump())
+
+
+def my_care_request_to_api(result: MyCareRequestResult) -> MyCareRequestResponse:
+    return MyCareRequestResponse.model_validate(result.model_dump())
+
+
+def care_record_to_api(result: CareRecordResult) -> CareRecordResponse:
+    return CareRecordResponse.model_validate(result.model_dump())
+
+
+def care_record_list_to_api(result: CareRecordListResult) -> CareRecordListResponse:
+    return CareRecordListResponse.model_validate(result.model_dump())

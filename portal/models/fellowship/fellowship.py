@@ -107,3 +107,44 @@ class FellowshipReentryRestriction(ModelBase, AuditMixin, DeletedMixin):
     restricted_by_user_id = Column(UUID, sa.ForeignKey(AppUser.id, ondelete="SET NULL"), nullable=True, comment="Owner/Admin who removed the person")
     lifted_at = Column(sa.DateTime(timezone=True), nullable=True, comment="When an Owner/Admin lifted the restriction; null while active")
     lifted_by_user_id = Column(UUID, sa.ForeignKey(AppUser.id, ondelete="SET NULL"), nullable=True, comment="Owner/Admin who lifted the restriction")
+
+
+class FellowshipCareRequest(ModelBase, AuditMixin, DeletedMixin):
+    """A member's own request for care. Only the member cancels it; acknowledgement and tracking never close it."""
+
+    __extra_table_args__ = (
+        sa.CheckConstraint("status IN ('open', 'cancelled')", name="status"),
+        sa.CheckConstraint("(status = 'cancelled') = (cancelled_at IS NOT NULL)", name="cancelled_at_matches_status"),
+        sa.Index("uq_care_request_open_membership", "membership_id", unique=True, postgresql_where=sa.text("status = 'open' AND is_deleted = false")),
+        {"comment": "Member care request (ROO-141), separate from manager tracking. No free-text content"},
+    )
+
+    membership_id = Column(
+        UUID, sa.ForeignKey(FellowshipMembership.id, ondelete="CASCADE"), nullable=False, index=True, comment="FK to fellowship.membership (the requester)"
+    )
+    status = Column(sa.String(16), nullable=False, server_default="open", comment="open|cancelled")
+    cancelled_at = Column(sa.DateTime(timezone=True), nullable=True, comment="When the member cancelled; null while open")
+    acknowledged_at = Column(sa.DateTime(timezone=True), nullable=True, comment="First manager acknowledgement; does not close the request")
+    acknowledged_by_user_id = Column(UUID, sa.ForeignKey(AppUser.id, ondelete="SET NULL"), nullable=True, comment="Acknowledging care manager (app.user.id)")
+
+
+class FellowshipCareTracking(ModelBase, AuditMixin, DeletedMixin):
+    """Manager-originated follow-up for one membership, independent of the member's request."""
+
+    __extra_table_args__ = (
+        sa.CheckConstraint("status IN ('pending', 'following_up', 'completed')", name="status"),
+        sa.Index("uq_care_tracking_membership", "membership_id", unique=True, postgresql_where=sa.text("is_deleted = false")),
+        {"comment": "Member care tracking by Owners/Admins/Group Leaders (ROO-141). No free-text pastoral notes"},
+    )
+
+    membership_id = Column(
+        UUID,
+        sa.ForeignKey(FellowshipMembership.id, ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+        comment="FK to fellowship.membership (the member cared for)",
+    )
+    status = Column(sa.String(16), nullable=False, comment="pending|following_up|completed")
+    identified_by_user_id = Column(UUID, sa.ForeignKey(AppUser.id, ondelete="SET NULL"), nullable=True, comment="Care manager who identified the need")
+    status_updated_at = Column(sa.DateTime(timezone=True), nullable=False, comment="When the status last changed")
+    status_updated_by_user_id = Column(UUID, sa.ForeignKey(AppUser.id, ondelete="SET NULL"), nullable=True, comment="Care manager who last changed the status")

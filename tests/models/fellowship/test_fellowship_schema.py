@@ -57,3 +57,19 @@ def test_publication_tables_keep_one_fellowship_and_a_fixed_audience() -> None:
     } <= {constraint.name for constraint in FellowshipPublication.__table__.constraints}
     audience_fks = {tuple(element.parent.name for element in fk.elements) for fk in FellowshipPublicationAudienceGroup.__table__.foreign_key_constraints}
     assert audience_fks == {("publication_id", "fellowship_id"), ("group_id", "fellowship_id")}
+
+
+def test_care_tables_key_on_membership_and_keep_request_and_tracking_apart() -> None:
+    from portal.models.fellowship import FellowshipCareRequest, FellowshipCareTracking
+
+    assert {(model.__table__.schema, model.__tablename__) for model in (FellowshipCareRequest, FellowshipCareTracking)} == {
+        ("fellowship", "care_request"),
+        ("fellowship", "care_tracking"),
+    }
+    for model in (FellowshipCareRequest, FellowshipCareTracking):
+        [foreign_key] = model.__table__.columns["membership_id"].foreign_keys
+        assert (foreign_key.target_fullname, foreign_key.ondelete) == ("fellowship.membership.id", "CASCADE")
+    assert "uq_care_request_open_membership" in {index.name for index in FellowshipCareRequest.__table__.indexes}
+    assert "uq_care_tracking_membership" in {index.name for index in FellowshipCareTracking.__table__.indexes}
+    columns = set(FellowshipCareRequest.__table__.columns.keys()) | set(FellowshipCareTracking.__table__.columns.keys())
+    assert not {"note", "notes", "content", "body"} & columns

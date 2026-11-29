@@ -27,6 +27,8 @@ from .content import ContentFile, ContentFileAssociation, ContentLegalDocument, 
 from .devotion import Devotion, DevotionDailyLessonSchedule, DevotionTranslation, EncounterDay, EncounterStreak, LessonNote
 from .fellowship import (
     FellowshipApplication,
+    FellowshipCareRequest,
+    FellowshipCareTracking,
     FellowshipFellowship,
     FellowshipGroup,
     FellowshipInvitation,
@@ -52,6 +54,8 @@ __all__ = [
     "AppUserPreferences",
     # fellowship
     "FellowshipApplication",
+    "FellowshipCareRequest",
+    "FellowshipCareTracking",
     "FellowshipFellowship",
     "FellowshipGroup",
     "FellowshipInvitation",
