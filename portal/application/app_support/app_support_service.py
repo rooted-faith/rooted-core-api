@@ -15,14 +15,14 @@ _BUILD_PATTERN = re.compile(rf"[0-9]{{1,{len(str(MAX_APP_BUILD))}}}", flags=re.A
 
 
 class AppSupportService:
-    def __init__(self, policy_source: AppSupportPolicySource, enforcement: AppSupportEnforcement):
+    def __init__(self, policy_source: AppSupportPolicySource):
         self._policy_source = policy_source
-        self._enforcement = enforcement
 
     @distributed_trace()
     async def get_policy(self, platform: str | None) -> AppSupportPolicyResult:
         """
         Policy discovery: never gated, needs no sign-in, and always uses this server's environment.
+        The enforcement field comes from the same source the gate reads.
         :param platform:
         :return:
         """
@@ -34,7 +34,7 @@ class AppSupportService:
             latest_build=policy.latest_build,
             update_url=policy.update_url,
             update_instructions=policy.update_instructions,
-            enforcement=self._enforcement,
+            enforcement=await self._policy_source.get_enforcement(),
         )
 
     @distributed_trace()
@@ -46,7 +46,7 @@ class AppSupportService:
         :param build:
         :return:
         """
-        if self._enforcement is AppSupportEnforcement.COMPATIBLE:
+        if await self._policy_source.get_enforcement() is AppSupportEnforcement.COMPATIBLE:
             return
         app_platform = self._parse_platform(platform)
         app_build = self._parse_build(build)

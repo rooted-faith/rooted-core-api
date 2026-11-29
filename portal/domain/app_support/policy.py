@@ -1,5 +1,6 @@
 """
-Field rules for one platform's App support policy, shared by the admin write path and the policy read path.
+Field rules for the App support settings (one platform's policy, the enforcement mode),
+shared by the admin write path and the policy read path.
 """
 
 from typing import Any
@@ -7,12 +8,12 @@ from urllib.parse import urlparse
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
 
-from portal.domain.app_support.constants import MAX_APP_BUILD, AppPlatform
+from portal.domain.app_support.constants import MAX_APP_BUILD, AppPlatform, AppSupportEnforcement
 from portal.domain.app_support.entities import AppSupportPolicy
 
 
 class InvalidAppSupportPolicy(ValueError):
-    """A stored or submitted platform policy breaks the field rules."""
+    """A stored or submitted App support setting breaks the field rules."""
 
     def __init__(self, reasons: list[str]):
         self.reasons = reasons
@@ -74,3 +75,19 @@ def parse_platform_policy(platform: AppPlatform, value: Any) -> AppSupportPolicy
         update_url=parsed.update_url,
         update_instructions=parsed.update_instructions,
     )
+
+
+def parse_enforcement(value: Any) -> AppSupportEnforcement:
+    """
+    Validate the enforcement mode: exactly one of the lowercase mode strings, no trimming or case folding.
+    :param value:
+    :return:
+    :raises InvalidAppSupportPolicy:
+    """
+    if isinstance(value, str):
+        try:
+            return AppSupportEnforcement(value)
+        except ValueError:
+            pass
+    modes = ", ".join(repr(item.value) for item in AppSupportEnforcement)
+    raise InvalidAppSupportPolicy([f"value: must be one of {modes}, got {value!r}"])

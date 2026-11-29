@@ -1,16 +1,18 @@
 """
-HTTP boundary for the App support policy lookup and the shared App build gate (ROO-163, ROO-171).
+HTTP boundary for the App support policy lookup and the shared App build gate (ROO-163, ROO-171, ROO-183).
 
 Requests go through the real public application: CORS, the gate, CoreRequestMiddleware,
-AuthMiddleware, routing, and serialization. The policy lives in system settings (namespace
-`app_support`); the settings table and Redis are in-memory fakes shared by the admin setting
-API and the policy source, so an admin save can be followed by an App request in one test.
+AuthMiddleware, routing, and serialization. The policy and the enforcement mode live in system
+settings (namespace `app_support`); the settings table and Redis are in-memory fakes shared by the
+admin setting API and the policy source, so an admin save can be followed by an App request in one
+test. `Harness.another_instance` starts a second backend instance on the same table and Redis.
 Feature services are stubs that record calls, so a rejected request can be checked for side effects.
 """
 
 from __future__ import annotations
 
 import asyncio
+from collections import Counter
 from datetime import date, datetime, timezone
 from typing import Any
 from uuid import UUID, uuid4
@@ -26,7 +28,7 @@ from portal.application.devotion.results import EncounterResult
 from portal.application.system.setting_service import SettingService
 from portal.apps import get_public_application
 from portal.container import Container
-from portal.domain.app_support.constants import APP_SUPPORT_SETTING_NAMESPACE, AppSupportEnforcement
+from portal.domain.app_support.constants import APP_SUPPORT_ENFORCEMENT_SETTING_KEY, APP_SUPPORT_SETTING_NAMESPACE
 from portal.domain.bible.entities import BibleVerse
 from portal.domain.devotion.entities import AnonymousDailyLesson, Passage
 from portal.domain.system.entities import Setting
@@ -40,6 +42,7 @@ SETTINGS_URL = "/admin/api/v1/system/settings"
 IOS_POLICY: dict[str, Any] = {"minimum_build": 20, "latest_build": 25, "update_url": "https://testflight.apple.com/join/abc123"}
 ANDROID_POLICY: dict[str, Any] = {"minimum_build": 7, "update_instructions": "Install the newest staging APK from the team drive."}
 POLICY: dict[str, Any] = {"ios": IOS_POLICY, "android": ANDROID_POLICY}
+ENFORCEMENT = APP_SUPPORT_ENFORCEMENT_SETTING_KEY
 
 
 class _RecordingDb:
@@ -123,7 +126,7 @@ class _DatabaseReader:
 
     def __init__(self, table: _SettingTable) -> None:
         self._table = table
-        self.reads = 0
+        self.reads: Counter[str] = Counter()
         self.down = False
         self.hangs = False
 
@@ -132,7 +135,7 @@ class _DatabaseReader:
             raise ConnectionRefusedError("database is unavailable")
         if self.hangs:
             await asyncio.sleep(60)
-        self.reads += 1
+        self.reads[setting_key] += 1
         return await self._table.get_by_namespace_key(namespace, setting_key)
 
 
@@ -142,7 +145,7 @@ class _FakeSettingCache:
     def __init__(self) -> None:
         self.values: dict[tuple[str, str], Any] = {}
         self.ttls: dict[tuple[str, str], int] = {}
-        self.reads = 0
+        self.reads: Counter[str] = Counter()
         self.down = False
         self.hangs = False
 
@@ -154,7 +157,7 @@ class _FakeSettingCache:
         self._check()
         if self.hangs:
             await asyncio.sleep(60)
-        self.reads += 1
+        self.reads[setting_key] += 1
         key = (namespace, setting_key)
         return (key in self.values, self.values.get(key))
 
@@ -249,7 +252,8 @@ class _RecordingAuthService:
 
 
 class Harness:
-    def __init__(self, *, policy: dict[str, Any] | None, environment: str, enforcement: AppSupportEnforcement) -> None:
+    def __init__(self, *, policy: dict[str, Any] | None, environment: str, enforcement: Any) -> None:
+        self.environment = environment
         self.db = _RecordingDb()
         self.devotion = _RecordingDevotionService()
         self.auth = _RecordingAuthService()
@@ -261,11 +265,16 @@ class Harness:
         self.setting_ids: dict[str, UUID] = {}
         for platform, value in (policy or {}).items():
             self.setting_ids[platform] = self.settings.put(platform, value)
+        if enforcement is not None:
+            self.setting_ids[ENFORCEMENT] = self.settings.put(ENFORCEMENT, enforcement, value_type="string")
+        self.client = self.another_instance()
 
+    def another_instance(self) -> AsyncClient:
+        """A backend instance of its own (own DI container, own last-known-good copy) on the shared table and Redis."""
         source = SettingAppSupportPolicySource(
-            environment=environment, setting_cache=self.cache, load_setting=self.database, clock=self.clock, cache_timeout=0.05, database_timeout=0.05
+            environment=self.environment, setting_cache=self.cache, load_setting=self.database, clock=self.clock, cache_timeout=0.05, database_timeout=0.05
         )
-        service = AppSupportService(policy_source=source, enforcement=enforcement)
+        service = AppSupportService(policy_source=source)
 
         container = Container()
         container.db_session.override(providers.Callable(self.db))
@@ -277,7 +286,7 @@ class Harness:
         container.permission_checker.override(providers.Object(self.permissions))
         container.jwt_provider.override(providers.Object(_StubJwtProvider()))
         container.user_read_service.override(providers.Object(_StubUserReadService()))
-        self.client = AsyncClient(transport=ASGITransport(app=get_public_application(container)), base_url="http://testserver")
+        return AsyncClient(transport=ASGITransport(app=get_public_application(container)), base_url="http://testserver")
 
     @property
     def feature_calls(self) -> int:
@@ -297,8 +306,9 @@ class Harness:
 
 @pytest.fixture
 def make_harness():
-    def _make(*, policy: dict[str, Any] | None = POLICY, environment: str = "stg", enforcement: str = "compatible") -> Harness:
-        return Harness(policy=policy, environment=environment, enforcement=AppSupportEnforcement(enforcement))
+    def _make(*, policy: dict[str, Any] | None = POLICY, environment: str = "stg", enforcement: Any = None) -> Harness:
+        """`enforcement` is the stored app_support.enforcement value; None stores no setting."""
+        return Harness(policy=policy, environment=environment, enforcement=enforcement)
 
     return _make
 
@@ -797,19 +807,19 @@ async def test_the_gate_reads_redis_per_request_and_the_database_only_on_a_cache
     for _ in range(5):
         assert (await harness.client.get(TODAY_URL, headers=ios(20))).status_code == 200
 
-    assert harness.cache.reads == 5
-    assert harness.database.reads == 1
+    assert harness.cache.reads == {"enforcement": 5, "ios": 5}
+    assert harness.database.reads == {"enforcement": 1, "ios": 1}
     assert harness.cache.ttls[("app_support", "ios")] == 60
 
 
 @pytest.mark.asyncio
-async def test_compatible_mode_reads_no_policy_on_gated_requests(make_harness):
+async def test_compatible_mode_reads_no_platform_policy_on_gated_requests(make_harness):
     harness = make_harness(enforcement="compatible")
 
     await harness.client.get(TODAY_URL, headers=ios(1))
 
-    assert harness.cache.reads == 0
-    assert harness.database.reads == 0
+    assert harness.cache.reads["ios"] == 0
+    assert harness.database.reads["ios"] == 0
 
 
 @pytest.mark.asyncio
@@ -819,8 +829,8 @@ async def test_a_missing_policy_is_not_cached(make_harness):
     await harness.client.get(TODAY_URL, headers=ios(20))
     await harness.client.get(TODAY_URL, headers=ios(20))
 
-    assert harness.database.reads == 2
-    assert harness.cache.values == {}
+    assert harness.database.reads["ios"] == 2
+    assert ("app_support", "ios") not in harness.cache.values
 
 
 # --- Redis or database outage --------------------------------------------------------------------
@@ -838,7 +848,7 @@ async def test_a_redis_outage_falls_back_to_the_database_and_still_enforces(make
     assert rejected.status_code == 426
     assert admitted.status_code == 200
     assert lookup.json()["minimumBuild"] == 20
-    assert harness.database.reads == 3
+    assert harness.database.reads["ios"] == 3
 
 
 @pytest.mark.asyncio
@@ -918,3 +928,273 @@ async def test_a_hung_redis_or_database_times_out_instead_of_hanging_the_gate(ma
     assert via_database.status_code == 426
     assert from_last_known_good.status_code == 426
     assert cold_platform.status_code == 503
+
+
+# --- Enforcement mode in system settings: admin writes apply without a restart (ROO-183) ---------
+
+ADMITS_ALL = [200, 200, 200]
+ENFORCES = [400, 426, 200]
+
+
+async def admission(client: AsyncClient) -> list[int]:
+    """Status codes for a legacy (no identity), an unsupported (iOS 19), and a supported (iOS 20) App request."""
+    legacy = await client.get(TODAY_URL)
+    unsupported = await client.get(TODAY_URL, headers=ios(19))
+    supported = await client.get(TODAY_URL, headers=ios(20))
+    return [legacy.status_code, unsupported.status_code, supported.status_code]
+
+
+async def discovered_enforcement(client: AsyncClient) -> str:
+    response = await client.get(POLICY_URL, params={"platform": "ios"})
+    assert response.status_code == 200
+    return response.json()["enforcement"]
+
+
+def enforcement_setting(value: Any, value_type: str = "string") -> dict[str, Any]:
+    return {"namespace": "app_support", "setting_key": "enforcement", "value_type": value_type, "value": value}
+
+
+@pytest.mark.asyncio
+async def test_without_an_enforcement_setting_the_environment_is_compatible(make_harness):
+    harness = make_harness()
+
+    assert await admission(harness.client) == ADMITS_ALL
+    assert await discovered_enforcement(harness.client) == "compatible"
+
+
+@pytest.mark.asyncio
+async def test_creating_the_enforcement_setting_enforces_on_the_next_request(make_harness):
+    harness = make_harness()
+    harness.grant("system:setting:create")
+    assert await admission(harness.client) == ADMITS_ALL
+
+    created = await harness.client.post(SETTINGS_URL, json=enforcement_setting("enforced"), headers=ADMIN)
+
+    assert created.status_code == 201
+    assert await discovered_enforcement(harness.client) == "enforced"
+    assert await admission(harness.client) == ENFORCES
+
+
+@pytest.mark.asyncio
+async def test_saving_the_enforcement_setting_switches_both_ways_in_the_same_running_service(make_harness):
+    harness = make_harness(enforcement="compatible")
+    harness.grant("system:setting:update")
+    url = f"{SETTINGS_URL}/{harness.setting_ids[ENFORCEMENT]}"
+    assert await admission(harness.client) == ADMITS_ALL
+
+    enforced = await harness.client.put(url, json={"value": "enforced"}, headers=ADMIN)
+    enforced_discovery = await discovered_enforcement(harness.client)
+    enforced_admission = await admission(harness.client)
+    relaxed = await harness.client.put(url, json={"value": "compatible"}, headers=ADMIN)
+
+    assert enforced.status_code == 200
+    assert enforced_discovery == "enforced"
+    assert enforced_admission == ENFORCES
+    assert relaxed.status_code == 200
+    assert await discovered_enforcement(harness.client) == "compatible"
+    assert await admission(harness.client) == ADMITS_ALL
+
+
+@pytest.mark.asyncio
+async def test_an_enforced_mode_keeps_identity_minimum_and_error_rules(make_harness):
+    harness = make_harness(enforcement="enforced")
+
+    malformed = await harness.client.get(TODAY_URL, headers={"X-App-Platform": "web", "X-App-Build": "20"})
+    outdated = await harness.client.get(TODAY_URL, headers=android(6))
+    lookup = await harness.client.get(POLICY_URL, params={"platform": "android"}, headers=android(1))
+    healthz = await harness.client.get("/healthz")
+
+    assert malformed.json()["error_code"] == "APP_IDENTITY_INVALID"
+    assert outdated.status_code == 426
+    assert outdated.json() == {
+        "detail": "This App build is no longer supported. Update the App to continue.",
+        "error_code": "APP_UPDATE_REQUIRED",
+        "context": {"platform": "android", "build": 6, "minimum_build": 7},
+    } | {key: value for key, value in outdated.json().items() if key in ("debug_detail", "url")}
+    assert lookup.status_code == 200
+    assert healthz.status_code != 426
+
+
+@pytest.mark.asyncio
+async def test_an_enforcement_save_reaches_every_instance(make_harness):
+    harness = make_harness(enforcement="compatible")
+    harness.grant("system:setting:update")
+    url = f"{SETTINGS_URL}/{harness.setting_ids[ENFORCEMENT]}"
+    other = harness.another_instance()
+    assert await admission(other) == ADMITS_ALL
+
+    await harness.client.put(url, json={"value": "enforced"}, headers=ADMIN)
+    after_enforcing = await admission(other)
+    discovered = await discovered_enforcement(other)
+    await harness.client.put(url, json={"value": "compatible"}, headers=ADMIN)
+
+    assert after_enforcing == ENFORCES
+    assert discovered == "enforced"
+    assert await admission(other) == ADMITS_ALL
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("value_type", "value"),
+    [
+        ("string", "Enforced"),
+        ("string", " enforced"),
+        ("string", "enforce"),
+        ("string", "on"),
+        ("string", ""),
+        ("boolean", True),
+        ("number", 1),
+        ("object", {"mode": "enforced"}),
+    ],
+)
+async def test_an_invalid_enforcement_create_is_rejected_and_the_mode_stays_compatible(make_harness, value_type, value):
+    harness = make_harness()
+    harness.grant("system:setting:create")
+
+    response = await harness.client.post(SETTINGS_URL, json=enforcement_setting(value, value_type), headers=ADMIN)
+
+    assert response.status_code == 400
+    assert response.json()["error_code"] == "SYSTEM_SETTING_VALUE_INVALID"
+    assert response.json()["context"]["reasons"]
+    assert harness.settings.value(ENFORCEMENT) is None
+    assert await admission(harness.client) == ADMITS_ALL
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("value", ["Compatible", "compatible ", "off", "disabled", ""])
+async def test_an_invalid_enforcement_update_is_rejected_and_the_saved_mode_stays_in_force(make_harness, value):
+    harness = make_harness(enforcement="enforced")
+    harness.grant("system:setting:update")
+    assert await admission(harness.client) == ENFORCES
+
+    response = await harness.client.put(f"{SETTINGS_URL}/{harness.setting_ids[ENFORCEMENT]}", json={"value": value}, headers=ADMIN)
+
+    assert response.status_code == 400
+    assert response.json()["error_code"] == "SYSTEM_SETTING_VALUE_INVALID"
+    assert harness.settings.value(ENFORCEMENT) == "enforced"
+    assert await admission(harness.client) == ENFORCES
+
+
+@pytest.mark.asyncio
+async def test_an_unknown_app_support_key_is_still_rejected(make_harness):
+    harness = make_harness(policy=None)
+    harness.grant("system:setting:create")
+
+    response = await harness.client.post(
+        SETTINGS_URL, json={"namespace": "app_support", "setting_key": "enforcement_ios", "value_type": "string", "value": "enforced"}, headers=ADMIN
+    )
+
+    assert response.status_code == 400
+    assert response.json()["error_code"] == "SYSTEM_SETTING_VALUE_INVALID"
+    assert harness.settings.rows == {}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("value_type", "stored"), [("string", "Enforced"), ("string", "off"), ("string", None), ("boolean", False), ("object", {"enforcement": "compatible"})]
+)
+async def test_a_stored_invalid_enforcement_value_fails_closed_to_enforced(make_harness, value_type, stored):
+    harness = make_harness()
+    harness.settings.put(ENFORCEMENT, stored, value_type=value_type)
+
+    first = await admission(harness.client)
+    again = await admission(harness.client)
+
+    assert first == ENFORCES
+    assert again == ENFORCES
+    assert await discovered_enforcement(harness.client) == "enforced"
+
+
+@pytest.mark.asyncio
+async def test_an_invalid_value_written_behind_the_admin_api_never_relaxes_enforcement(make_harness):
+    harness = make_harness(enforcement="enforced")
+    assert await admission(harness.client) == ENFORCES
+
+    row_id = harness.setting_ids[ENFORCEMENT]
+    harness.settings.rows[row_id] = harness.settings.rows[row_id].model_copy(update={"value": "off"})
+    harness.cache.values.clear()  # the cached copy expired
+
+    assert await admission(harness.client) == ENFORCES
+
+
+@pytest.mark.asyncio
+async def test_an_inactive_enforcement_setting_is_compatible(make_harness):
+    harness = make_harness()
+    harness.settings.put(ENFORCEMENT, "enforced", value_type="string", is_active=False)
+
+    assert await admission(harness.client) == ADMITS_ALL
+    assert await discovered_enforcement(harness.client) == "compatible"
+
+
+@pytest.mark.asyncio
+async def test_deleting_the_enforcement_setting_returns_to_compatible(make_harness):
+    harness = make_harness(enforcement="enforced")
+    harness.grant("system:setting:delete")
+    assert await admission(harness.client) == ENFORCES
+
+    deleted = await harness.client.request("DELETE", f"{SETTINGS_URL}/{harness.setting_ids[ENFORCEMENT]}", json={"reason": "test"}, headers=ADMIN)
+
+    assert deleted.status_code == 204
+    assert await admission(harness.client) == ADMITS_ALL
+
+
+@pytest.mark.asyncio
+async def test_the_enforcement_mode_is_cached_even_when_no_setting_exists(make_harness):
+    harness = make_harness()
+
+    for _ in range(5):
+        assert (await harness.client.get(TODAY_URL, headers=ios(1))).status_code == 200
+
+    assert harness.cache.reads[ENFORCEMENT] == 5
+    assert harness.database.reads[ENFORCEMENT] == 1
+    assert harness.cache.ttls[("app_support", ENFORCEMENT)] == 60
+
+
+@pytest.mark.asyncio
+async def test_a_redis_outage_reads_the_enforcement_mode_from_the_database(make_harness):
+    harness = make_harness(enforcement="enforced")
+    harness.cache.down = True
+
+    assert await admission(harness.client) == ENFORCES
+    assert harness.database.reads[ENFORCEMENT] == 3
+
+
+@pytest.mark.asyncio
+async def test_an_outage_keeps_the_last_known_mode_for_a_short_time_then_fails_closed(make_harness):
+    harness = make_harness(enforcement="compatible")
+    assert await admission(harness.client) == ADMITS_ALL
+    harness.cache.down = True
+    harness.database.down = True
+
+    harness.clock.now += LAST_KNOWN_GOOD_MAX_AGE_SECONDS
+    within = await admission(harness.client)
+    harness.clock.now += 1
+    expired = await admission(harness.client)
+
+    assert within == ADMITS_ALL
+    # Enforced with no readable policy: identity is still checked, then the platform is unavailable.
+    assert expired == [400, 503, 503]
+
+
+@pytest.mark.asyncio
+async def test_an_outage_never_relaxes_a_previously_enforced_mode(make_harness):
+    harness = make_harness(enforcement="enforced")
+    assert await admission(harness.client) == ENFORCES
+    harness.cache.down = True
+    harness.database.down = True
+
+    within = await admission(harness.client)
+    harness.clock.now += LAST_KNOWN_GOOD_MAX_AGE_SECONDS + 1
+    expired = await admission(harness.client)
+
+    assert within == ENFORCES
+    assert expired == [400, 503, 503]
+
+
+@pytest.mark.asyncio
+async def test_a_fresh_instance_that_cannot_read_the_mode_fails_closed(make_harness):
+    harness = make_harness(enforcement="compatible")
+    harness.cache.down = True
+    harness.database.down = True
+
+    assert await admission(harness.client) == [400, 503, 503]

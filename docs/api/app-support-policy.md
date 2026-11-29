@@ -1,6 +1,6 @@
 # App support policy: HTTP contract
 
-Stable contract for the minimum supported App build ([ADR 0017](../adr/0017-staging-release-tags-and-app-support-policy.md), ROO-163). The Flutter App (`rooted_flutter`, ROO-165) and the API specification in `rooted-docs` depend on this page. Operator steps live in [docs/operations/app-support-policy.md](../operations/app-support-policy.md).
+Stable contract for the minimum supported App build ([ADR 0017](../adr/0017-staging-release-tags-and-app-support-policy.md), ROO-163, ROO-183). The Flutter App (`rooted_flutter`, ROO-165) and the API specification in `rooted-docs` depend on this page. Operator steps live in [docs/operations/app-support-policy.md](../operations/app-support-policy.md).
 
 Field names, error codes, header names, and status codes on this page are a compatibility promise. Old Apps that already show the update screen must keep working, so change them only additively.
 
@@ -50,7 +50,7 @@ GET /api/v1/app-support/policy?platform=ios
 | `latestBuild` | integer ≥ `minimumBuild`, or `null` | Newest available build. Informational only: being older than it **never** requires an update |
 | `updateUrl` | https URL or `null` | Where to get the replacement build (TestFlight, App Store, Play Store, a download page) |
 | `updateInstructions` | string or `null` | Manual update steps, for direct installs with no link. Shown as given (not localized) |
-| `enforcement` | `"compatible"` \| `"enforced"` | Whether the request gate rejects requests (see below). For observing the rollout. Clients must not change behavior based on it |
+| `enforcement` | `"compatible"` \| `"enforced"` | Whether the request gate rejects requests (see below). The mode the gate is using right now: both read the same server setting at request time. For observing the rollout. Clients must not change behavior based on it |
 
 At least one of `updateUrl` and `updateInstructions` is always non-null. The App should still check that `updateUrl` is `https` before opening it.
 
@@ -83,6 +83,8 @@ The gate runs before sign-in checks, the request's database session, and any fea
 | --- | --- |
 | `compatible` (default) | Never rejects. Requests without identity, or with any identity, continue as before |
 | `enforced` | Rejects as below. Requests with a valid, supported identity continue to normal auth and features |
+
+The mode is one server-side setting per backend environment. Operators change it without a deploy; it applies from the next request ([operations](../operations/app-support-policy.md#turn-enforcement-on-or-off)). If the server cannot read a valid mode, it acts as `enforced`. Clients see no difference beyond the responses below.
 
 ### Rejections (enforced mode only)
 

@@ -24,3 +24,5 @@ class AppSupportErrorCode(StrEnum):
 
 # System settings that hold the policy: one `object` setting per platform, keyed by the platform value.
 APP_SUPPORT_SETTING_NAMESPACE = "app_support"
+# The environment-wide enforcement mode: one `string` setting whose value is an AppSupportEnforcement value.
+APP_SUPPORT_ENFORCEMENT_SETTING_KEY = "enforcement"

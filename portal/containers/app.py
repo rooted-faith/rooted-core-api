@@ -17,7 +17,6 @@ from portal.application.bible.chapter_fill_gate import ChapterFillGate
 from portal.application.devotion.devotion_service import DevotionService
 from portal.application.push.push_service import PushService
 from portal.config import settings as app_settings
-from portal.domain.app_support.constants import AppSupportEnforcement
 from portal.domain.auth.member_web_app import MemberWebAppRegistry, parse_member_web_apps
 from portal.infrastructure.app_support.setting_policy_source import SessionSettingLoader, SettingAppSupportPolicySource
 from portal.infrastructure.cache.otp_token_cache import OtpTokenCache
@@ -37,16 +36,14 @@ class AppContainer(containers.DeclarativeContainer):
 
     core = providers.DependenciesContainer()
 
-    # Singleton: the source keeps this process's last-known-good copy for Redis/database outages.
+    # Singleton: the source keeps this process's last-known-good policy and mode for Redis/database outages.
     app_support_policy_source = providers.Singleton(
         SettingAppSupportPolicySource,
         environment=app_settings.ENV,
         setting_cache=providers.Singleton(SettingCache, redis_client=core.redis_client),
         load_setting=providers.Singleton(SessionSettingLoader, session_factory=core.db_session.provider),
     )
-    app_support_service = providers.Singleton(
-        AppSupportService, policy_source=app_support_policy_source, enforcement=AppSupportEnforcement(app_settings.APP_SUPPORT_ENFORCEMENT)
-    )
+    app_support_service = providers.Singleton(AppSupportService, policy_source=app_support_policy_source)
 
     bible_repository = providers.Factory(BibleRepository, session=core.request_session)
     youversion_client = providers.Factory(YouVersionHttpClient, app_key=app_settings.YVP_APP_KEY)

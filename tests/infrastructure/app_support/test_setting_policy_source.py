@@ -1,9 +1,13 @@
-"""Real adapters behind the App support policy source (ROO-171): the database loader and the cache lookup."""
+"""Real adapters behind the App support policy source (ROO-171, ROO-183): the database loader, the cache lookup, and the DI wiring."""
 
 import asyncio
+import json
 
 import pytest
+from dependency_injector import providers
 
+from portal.container import Container
+from portal.domain.app_support.constants import AppSupportEnforcement
 from portal.infrastructure.app_support import setting_policy_source
 from portal.infrastructure.app_support.setting_policy_source import SessionSettingLoader
 from portal.infrastructure.cache.setting_cache import SettingCache
@@ -89,3 +93,23 @@ async def test_cache_lookup_tells_a_missing_key_from_a_cached_value_and_honours_
     assert missing == (False, None)
     assert hit == (True, {"minimum_build": 1})
     assert list(redis.ex.values()) == [60]
+
+
+@pytest.mark.asyncio
+async def test_the_real_container_reads_the_enforcement_mode_from_settings_at_call_time():
+    """ROO-183: the wired service takes no startup mode; the same singleton follows the stored setting."""
+    redis = _FakeRedis()
+    container = Container()
+    container.redis_client.override(providers.Object(_FakeRedisPool(redis)))
+    key = SettingCache._cache_key
+    redis.store[key("app_support", "ios")] = json.dumps({"minimum_build": 0, "update_instructions": "Install the newest build."})
+    redis.store[key("app_support", "enforcement")] = json.dumps("enforced")
+    service = container.app_support_service()
+
+    enforced = await service.get_policy("ios")
+    redis.store[key("app_support", "enforcement")] = json.dumps("compatible")
+    relaxed = await container.app_support_service().get_policy("ios")
+
+    assert enforced.enforcement is AppSupportEnforcement.ENFORCED
+    assert relaxed.enforcement is AppSupportEnforcement.COMPATIBLE
+    assert container.app_support_service() is service
