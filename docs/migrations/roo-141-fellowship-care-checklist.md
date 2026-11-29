@@ -4,9 +4,9 @@ Agents must **not** add, modify, or delete files under `alembic/versions/`. The 
 
 ## Status
 
-**Revision not generated yet.** Until it lands, every `/care` route fails, and `tests/infrastructure/persistence/repositories/fellowship/test_fellowship_care_concurrency.py` skips.
+**Revision generated:** `alembic/versions/2026_11_29_1602-14a08beef2c8.py` (revises `1578514860db`). On the development database it upgraded, downgraded, and upgraded again cleanly. `alembic check` then reported no new upgrade operations. `uv run pytest tests/infrastructure/persistence/repositories/fellowship` passed (73 passed, none skipped), the 5 care tests included. The manual smoke below was skipped: the HTTP-seam and real-PostgreSQL tests cover the same rules.
 
-The agent checked the delta on a throwaway database: `alembic upgrade head` (at `1578514860db`, after ROO-131), then the DDL below. Alembic `compare_metadata` against the ORM then showed only comment differences for the two new tables, because the reference DDL has no comments. The full suite passed on that database (944 passed), with every real-PostgreSQL Fellowship test running, the 5 care tests included.
+Before the revision, the agent checked the delta on a throwaway database: `alembic upgrade head` (at `1578514860db`, after ROO-131), then the DDL below. Alembic `compare_metadata` against the ORM then showed only comment differences for the two new tables, because the reference DDL has no comments. The full suite passed on that database (944 passed).
 
 ## Goal
 
