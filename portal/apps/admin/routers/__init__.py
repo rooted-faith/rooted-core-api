@@ -1,6 +1,7 @@
 """
 Admin routers package
 """
+
 from fastapi import FastAPI
 
 
@@ -21,7 +22,4 @@ def register_routers(app: FastAPI) -> None:
         """
         Admin healthcheck endpoint
         """
-        return {
-            "message": "ok",
-            "service": "admin"
-        }
+        return {"message": "ok", "service": "admin"}

@@ -21,12 +21,7 @@ from portal.config import settings
 
 request_logger = logging.getLogger("smtp_client")
 handler = logging.StreamHandler(sys.stdout)
-handler.setFormatter(
-    logging.Formatter(
-        fmt="[%(asctime)s] %(name)s %(levelname)-8s %(message)s",
-        datefmt="%Y-%m-%dT%H:%M:%S%z",
-    )
-)
+handler.setFormatter(logging.Formatter(fmt="[%(asctime)s] %(name)s %(levelname)-8s %(message)s", datefmt="%Y-%m-%dT%H:%M:%S%z"))
 request_logger.addHandler(handler)
 request_logger.setLevel(logging.DEBUG)
 
@@ -72,9 +67,7 @@ class SmtpOptions:
 class SmtpResponse:
     """SmtpResponse"""
 
-    def __init__(
-        self, message_id: str | None = None, recipients: list[str] | None = None
-    ):
+    def __init__(self, message_id: str | None = None, recipients: list[str] | None = None):
         self.message_id = message_id
         self.recipients = recipients or []
         self.success = message_id is not None
@@ -83,9 +76,7 @@ class SmtpResponse:
         return self.success
 
     def __repr__(self):
-        return (
-            f"SmtpResponse(success={self.success}, recipients={len(self.recipients)})"
-        )
+        return f"SmtpResponse(success={self.success}, recipients={len(self.recipients)})"
 
 
 class SmtpSession:
@@ -230,9 +221,7 @@ class SmtpSession:
         bcc_list = self._normalize_recipients(self._options.bcc)
 
         if not to_list and not cc_list and not bcc_list:
-            raise ValueError(
-                "At least one recipient (to, cc, or bcc) must be specified"
-            )
+            raise ValueError("At least one recipient (to, cc, or bcc) must be specified")
 
         if not self._options.subject:
             raise ValueError("Subject must be specified")
@@ -312,19 +301,13 @@ class SmtpSession:
                 encoders.encode_base64(attachment)
 
                 # Add header
-                attachment.add_header(
-                    "Content-Disposition", f'attachment; filename="{path_obj.name}"'
-                )
+                attachment.add_header("Content-Disposition", f'attachment; filename="{path_obj.name}"')
                 msg.attach(attachment)
 
         return msg
 
     def _get_smtp_config(self) -> dict[str, Any]:
-        return {
-            "host": self.defaults.host,
-            "port": self.defaults.port,
-            "timeout": self._options.timeout or self.defaults.timeout,
-        }
+        return {"host": self.defaults.host, "port": self.defaults.port, "timeout": self._options.timeout or self.defaults.timeout}
 
     def _decide_ssl_mode(self) -> str:
         use_ssl = self._options.use_ssl
@@ -346,42 +329,25 @@ class SmtpSession:
                 return "starttls"
         return "plain"
 
-    def _send_message(
-        self, message: MIMEMultipart, recipients: list[str]
-    ) -> SmtpResponse:
+    def _send_message(self, message: MIMEMultipart, recipients: list[str]) -> SmtpResponse:
         config = self._get_smtp_config()
         ssl_mode = self._decide_ssl_mode()
 
         try:
             if ssl_mode == "ssl":
                 context = ssl.create_default_context()
-                with smtplib.SMTP_SSL(
-                    config["host"],
-                    config["port"],
-                    timeout=config["timeout"],
-                    context=context,
-                ) as server:
+                with smtplib.SMTP_SSL(config["host"], config["port"], timeout=config["timeout"], context=context) as server:
                     self._login_if_needed(server)
-                    server.send_message(
-                        message,
-                        from_addr=self._options.from_email or self.defaults.from_email,
-                        to_addrs=recipients,
-                    )
+                    server.send_message(message, from_addr=self._options.from_email or self.defaults.from_email, to_addrs=recipients)
             else:
-                with smtplib.SMTP(
-                    config["host"], config["port"], timeout=config["timeout"]
-                ) as server:
+                with smtplib.SMTP(config["host"], config["port"], timeout=config["timeout"]) as server:
                     server.ehlo()
                     if ssl_mode == "starttls":
                         context = ssl.create_default_context()
                         server.starttls(context=context)
                         server.ehlo()
                     self._login_if_needed(server)
-                    server.send_message(
-                        message,
-                        from_addr=self._options.from_email or self.defaults.from_email,
-                        to_addrs=recipients,
-                    )
+                    server.send_message(message, from_addr=self._options.from_email or self.defaults.from_email, to_addrs=recipients)
 
             message_id = message.get("Message-ID", "")
             return SmtpResponse(message_id=message_id, recipients=recipients)
@@ -405,9 +371,7 @@ class SmtpSession:
         else:
             self._log_verbose("SMTP login skipped (no username/password provided)")
 
-    async def _asend_message(
-        self, message: MIMEMultipart, recipients: list[str]
-    ) -> SmtpResponse:
+    async def _asend_message(self, message: MIMEMultipart, recipients: list[str]) -> SmtpResponse:
         config = self._get_smtp_config()
         ssl_mode = self._decide_ssl_mode()
         sender = self._options.from_email or self.defaults.from_email
@@ -417,42 +381,23 @@ class SmtpSession:
                 # SSL mode: use direct TLS connection (port 465)
                 context = ssl.create_default_context()
                 async with aiosmtplib.SMTP(
-                    hostname=config["host"],
-                    port=config["port"],
-                    timeout=config["timeout"],
-                    use_tls=True,
-                    tls_context=context,
+                    hostname=config["host"], port=config["port"], timeout=config["timeout"], use_tls=True, tls_context=context
                 ) as server:
                     await self._alogin_if_needed(server)
-                    await server.send_message(
-                        message, sender=sender, recipients=recipients
-                    )
+                    await server.send_message(message, sender=sender, recipients=recipients)
             elif ssl_mode == "starttls":
                 # STARTTLS mode: connect without TLS, then upgrade (port 587/25)
                 context = ssl.create_default_context()
                 async with aiosmtplib.SMTP(
-                    hostname=config["host"],
-                    port=config["port"],
-                    timeout=config["timeout"],
-                    use_tls=False,
-                    tls_context=context,
+                    hostname=config["host"], port=config["port"], timeout=config["timeout"], use_tls=False, tls_context=context
                 ) as server:
                     await self._alogin_if_needed(server)
-                    await server.send_message(
-                        message, sender=sender, recipients=recipients
-                    )
+                    await server.send_message(message, sender=sender, recipients=recipients)
             else:
                 # Plain mode: no encryption
-                async with aiosmtplib.SMTP(
-                    hostname=config["host"],
-                    port=config["port"],
-                    timeout=config["timeout"],
-                    use_tls=False,
-                ) as server:
+                async with aiosmtplib.SMTP(hostname=config["host"], port=config["port"], timeout=config["timeout"], use_tls=False) as server:
                     await self._alogin_if_needed(server)
-                    await server.send_message(
-                        message, sender=sender, recipients=recipients
-                    )
+                    await server.send_message(message, sender=sender, recipients=recipients)
 
             message_id = message.get("Message-ID", "")
             return SmtpResponse(message_id=message_id, recipients=recipients)
@@ -464,22 +409,16 @@ class SmtpSession:
         esp = time.time() - self._st
         return f"Email sent to {len(recipients)} recipients ({round(esp * 1000)}ms)"
 
-    def _format_response(
-        self, response: SmtpResponse, retry_count: int, is_last_time: bool
-    ):
+    def _format_response(self, response: SmtpResponse, retry_count: int, is_last_time: bool):
         if not response.success:
             if not is_last_time:
-                request_logger.debug(
-                    f"SMTP send failed, ready to retry {retry_count + 1} times"
-                )
+                request_logger.debug(f"SMTP send failed, ready to retry {retry_count + 1} times")
                 return None
             request_logger.debug("SMTP send failed after all retries")
         self._log_verbose(lambda: self._format_log_message(response.recipients))
         return response
 
-    def _retry_error_debug_log(
-        self, is_last_time: bool, exception: Exception, retry_count: int
-    ):
+    def _retry_error_debug_log(self, is_last_time: bool, exception: Exception, retry_count: int):
         if not is_last_time:
             request_logger.debug(f"SMTP send error: {exception!s} Ready to retry {retry_count + 1} times")
         else:
@@ -493,14 +432,10 @@ class SmtpSession:
         bcc_list = self._normalize_recipients(self._options.bcc)
         recipients = to_list + cc_list + bcc_list
 
-        self._log_verbose(
-            lambda: f'Sending email to {len(recipients)} recipients: {", ".join(recipients)}'
-        )
+        self._log_verbose(lambda: f'Sending email to {len(recipients)} recipients: {", ".join(recipients)}')
         self._log_verbose(lambda: f"Subject: {self._options.subject}")
 
-        max_retries = (
-            1 if not self._options.max_retries else self._options.max_retries + 1
-        )
+        max_retries = 1 if not self._options.max_retries else self._options.max_retries + 1
         for i in range(max_retries):
             is_last_time = (i + 1) == max_retries
             try:
@@ -509,9 +444,7 @@ class SmtpSession:
                     if self._options.retry_interval is not None:
                         time.sleep(self._options.retry_interval)
                     continue
-                formatted_response = self._format_response(
-                    response, retry_count=i, is_last_time=is_last_time
-                )
+                formatted_response = self._format_response(response, retry_count=i, is_last_time=is_last_time)
                 if not formatted_response:
                     continue
                 return formatted_response
@@ -528,9 +461,7 @@ class SmtpSession:
                     raise exc
                 if self._options.retry_interval is not None:
                     time.sleep(self._options.retry_interval)
-                self._retry_error_debug_log(
-                    is_last_time=is_last_time, exception=exc, retry_count=i
-                )
+                self._retry_error_debug_log(is_last_time=is_last_time, exception=exc, retry_count=i)
                 continue
 
         raise RuntimeError("SMTP send failed after all retries")
@@ -543,14 +474,10 @@ class SmtpSession:
         bcc_list = self._normalize_recipients(self._options.bcc)
         recipients = to_list + cc_list + bcc_list
 
-        self._log_verbose(
-            lambda: f'Sending email to {len(recipients)} recipients: {", ".join(recipients)}'
-        )
+        self._log_verbose(lambda: f'Sending email to {len(recipients)} recipients: {", ".join(recipients)}')
         self._log_verbose(lambda: f"Subject: {self._options.subject}")
 
-        max_retries = (
-            1 if not self._options.max_retries else self._options.max_retries + 1
-        )
+        max_retries = 1 if not self._options.max_retries else self._options.max_retries + 1
         for i in range(max_retries):
             is_last_time = (i + 1) == max_retries
             try:
@@ -559,9 +486,7 @@ class SmtpSession:
                     if self._options.retry_interval is not None:
                         await asyncio.sleep(self._options.retry_interval)
                     continue
-                formatted_response = self._format_response(
-                    response, retry_count=i, is_last_time=is_last_time
-                )
+                formatted_response = self._format_response(response, retry_count=i, is_last_time=is_last_time)
                 if not formatted_response:
                     continue
                 return formatted_response
@@ -578,9 +503,7 @@ class SmtpSession:
                     raise exc
                 if self._options.retry_interval is not None:
                     await asyncio.sleep(self._options.retry_interval)
-                self._retry_error_debug_log(
-                    is_last_time=is_last_time, exception=exc, retry_count=i
-                )
+                self._retry_error_debug_log(is_last_time=is_last_time, exception=exc, retry_count=i)
                 continue
 
         raise RuntimeError("SMTP send failed after all retries")
