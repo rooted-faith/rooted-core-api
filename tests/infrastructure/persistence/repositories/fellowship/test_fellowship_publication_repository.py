@@ -1,0 +1,230 @@
+"""Publications on real PostgreSQL (ROO-131): the list SQL agrees with the read rule, and the schema keeps audiences in one Fellowship.
+
+Each simulated request runs the real services on its own Session and commits afterwards, as
+CoreRequestMiddleware does for both successful and handled-error responses.
+"""
+
+import asyncio
+from datetime import date
+from types import SimpleNamespace
+from uuid import UUID, uuid4
+
+import asyncpg
+import pytest
+import pytest_asyncio
+
+from portal.application.fellowship.commands import EditPublicationCommand, PublicationListQuery, PublishCommand
+from portal.application.fellowship.fellowship_group_service import FellowshipGroupService
+from portal.application.fellowship.fellowship_publication_service import FellowshipPublicationService
+from portal.domain.app.entities import EndUser
+from portal.domain.fellowship.constants import FellowshipErrorCode
+from portal.exceptions.responses import ApiBaseException
+from portal.infrastructure.persistence.repositories.fellowship.fellowship_group_repository import FellowshipGroupRepository
+from portal.infrastructure.persistence.repositories.fellowship.fellowship_publication_repository import FellowshipPublicationRepository
+from portal.infrastructure.persistence.repositories.fellowship.fellowship_repository import FellowshipRepository
+from tests.application.fellowship.test_fellowship_service import StubCapacitySettings
+from tests.infrastructure.persistence.db import open_session_or_skip
+from tests.infrastructure.persistence.repositories.fellowship.test_fellowship_admission_concurrency import Committed, EndUsers
+from tests.infrastructure.persistence.repositories.fellowship.test_fellowship_group_concurrency import add_member
+
+
+@pytest_asyncio.fixture
+async def committed():
+    session = await open_session_or_skip()
+    if await session.fetchval("SELECT to_regclass('fellowship.publication') IS NULL OR to_regclass('fellowship.publication_audience_group') IS NULL"):
+        await session.close()
+        pytest.skip("ROO-131 tables are not migrated yet (docs/migrations/roo-131-fellowship-publications-checklist.md)")
+    rows = Committed(session)
+    try:
+        yield rows
+    finally:
+        await rows.cleanup()
+        await session.close()
+
+
+async def as_request(committed: Committed, call):
+    """Run one request on its own connection; return the result or the API error code."""
+    session = await open_session_or_skip()
+    end_users = EndUsers(committed.end_users)
+    fellowships, groups = FellowshipRepository(session), FellowshipGroupRepository(session)
+    services = SimpleNamespace(
+        groups=FellowshipGroupService(
+            end_user_repository=end_users, fellowship_repository=fellowships, group_repository=groups, capacity_settings=StubCapacitySettings()
+        ),
+        publications=FellowshipPublicationService(
+            end_user_repository=end_users,
+            fellowship_repository=fellowships,
+            group_repository=groups,
+            publication_repository=FellowshipPublicationRepository(session),
+        ),
+    )
+    try:
+        try:
+            outcome = await call(services)
+        except ApiBaseException as error:
+            outcome = error.error_code
+        await session.commit()
+        return outcome
+    finally:
+        await session.close()
+
+
+async def grouped(committed: Committed, owner: EndUser, leader: EndUser, *members: EndUser, name: str) -> UUID:
+    from portal.application.fellowship.commands import AssignGroupMemberCommand, CreateGroupCommand
+
+    async def call(services):
+        group = await services.groups.create_group(
+            auth_user_id=owner.auth_user_id, command=CreateGroupCommand(fellowship_id=committed.fellowship_id, name=name, leader_user_id=leader.id)
+        )
+        for member in members:
+            command = AssignGroupMemberCommand(fellowship_id=committed.fellowship_id, group_id=group.id, user_id=member.id)
+            await services.groups.assign_member(auth_user_id=owner.auth_user_id, command=command)
+        return group.id
+
+    return await as_request(committed, call)
+
+
+def publish(committed: Committed, author: EndUser, *, kind: str = "post", groups=(), lesson_date=None):
+    async def call(services):
+        command = PublishCommand(
+            fellowship_id=committed.fellowship_id,
+            kind=kind,
+            body=f"{kind} by {author.id}",
+            lesson_date=lesson_date,
+            audience_scope="groups" if groups else "fellowship",
+            audience_group_ids=list(groups),
+        )
+        return (await services.publications.publish(auth_user_id=author.auth_user_id, command=command)).id
+
+    return call
+
+
+async def visible_to(committed: Committed, reader: EndUser) -> set[UUID]:
+    """Ids the list returns; each one must also pass the detail read, which applies the domain rule."""
+
+    async def call(services):
+        page = await services.publications.list_publications(
+            auth_user_id=reader.auth_user_id, query=PublicationListQuery(fellowship_id=committed.fellowship_id, page_size=100)
+        )
+        for item in page.items:
+            await services.publications.get_publication(auth_user_id=reader.auth_user_id, fellowship_id=committed.fellowship_id, publication_id=item.id)
+        assert page.total == len(page.items)
+        return {item.id for item in page.items}
+
+    return await as_request(committed, call)
+
+
+@pytest.mark.asyncio
+async def test_list_sql_returns_exactly_what_each_role_may_read(committed) -> None:
+    owner = await committed.fellowship_with_owner()
+    admin = await add_member(committed, role="admin")
+    leader_a, member_a, leader_b, member_b, unassigned = [await add_member(committed) for _ in range(5)]
+    group_a = await grouped(committed, owner, leader_a, member_a, name="A")
+    group_b = await grouped(committed, owner, leader_b, member_b, name="B")
+
+    wide = await as_request(committed, publish(committed, member_a, kind="share", lesson_date=date(2026, 11, 28)))
+    only_a = await as_request(committed, publish(committed, member_a, groups=[group_a]))
+    a_and_b = await as_request(committed, publish(committed, admin, kind="announcement", groups=[group_a, group_b]))
+    only_b = await as_request(committed, publish(committed, leader_b, kind="announcement", groups=[group_b]))
+    hidden = await as_request(committed, publish(committed, member_b))
+    withdrawn = await as_request(committed, publish(committed, member_b, groups=[group_b]))
+
+    async def moderate(services):
+        await services.publications.hide(auth_user_id=owner.auth_user_id, fellowship_id=committed.fellowship_id, publication_id=hidden)
+        await services.publications.withdraw(auth_user_id=member_b.auth_user_id, fellowship_id=committed.fellowship_id, publication_id=withdrawn)
+
+    await as_request(committed, moderate)
+
+    everything = {wide, only_a, a_and_b, only_b, hidden}
+    assert await visible_to(committed, owner) == everything
+    assert await visible_to(committed, admin) == everything
+    assert await visible_to(committed, leader_a) == {wide, only_a, a_and_b}
+    assert await visible_to(committed, member_a) == {wide, only_a, a_and_b}
+    assert await visible_to(committed, leader_b) == {wide, a_and_b, only_b}
+    assert await visible_to(committed, member_b) == {wide, a_and_b, only_b, hidden}
+    assert await visible_to(committed, unassigned) == {wide}
+
+
+@pytest.mark.asyncio
+async def test_round_trip_keeps_audience_author_and_text_and_pins_first(committed) -> None:
+    owner = await committed.fellowship_with_owner()
+    leader, member = await add_member(committed), await add_member(committed)
+    group_id = await grouped(committed, owner, leader, member, name="A")
+    older = await as_request(committed, publish(committed, owner, kind="announcement"))
+    share = await as_request(committed, publish(committed, member, kind="share", groups=[group_id], lesson_date=date(2026, 11, 27)))
+
+    async def call(services):
+        await services.publications.pin(auth_user_id=owner.auth_user_id, fellowship_id=committed.fellowship_id, publication_id=older)
+        command = EditPublicationCommand(fellowship_id=committed.fellowship_id, publication_id=share, title="Psalm 23", body="Edited", lesson_date=None)
+        edited = await services.publications.edit(auth_user_id=member.auth_user_id, command=command)
+        page = await services.publications.list_publications(
+            auth_user_id=member.auth_user_id, query=PublicationListQuery(fellowship_id=committed.fellowship_id)
+        )
+        pinned = await services.publications.list_publications(
+            auth_user_id=member.auth_user_id, query=PublicationListQuery(fellowship_id=committed.fellowship_id, pinned=True)
+        )
+        return edited, page, pinned
+
+    edited, page, pinned = await as_request(committed, call)
+
+    assert (edited.title, edited.body, edited.lesson_date, edited.edited_at is not None) == ("Psalm 23", "Edited", None, True)
+    assert [group.id for group in edited.audience.groups] == [group_id]
+    assert edited.author.user_id == member.id
+    assert [item.id for item in page.items] == [older, share]
+    assert [item.id for item in pinned.items] == [older] and pinned.items[0].is_pinned
+
+
+@pytest.mark.asyncio
+async def test_schema_refuses_an_audience_group_from_another_fellowship(committed) -> None:
+    owner = await committed.fellowship_with_owner()
+    leader = await add_member(committed)
+    group_id = await grouped(committed, owner, leader, name="A")
+    publication_id = await as_request(committed, publish(committed, owner))
+    other_fellowship = await committed.session.fetchval(
+        "INSERT INTO fellowship.fellowship (name, created_by, updated_by) VALUES ('Other', 'test', 'test') RETURNING id"
+    )
+    try:
+        with pytest.raises(asyncpg.ForeignKeyViolationError):
+            await committed.session.fetchval(
+                "INSERT INTO fellowship.publication_audience_group (publication_id, fellowship_id, group_id, created_by, updated_by)"
+                " VALUES ($1, $2, $3, 'test', 'test') RETURNING id",
+                publication_id,
+                other_fellowship,
+                group_id,
+            )
+    finally:
+        await committed.session.fetchval("DELETE FROM fellowship.fellowship WHERE id = $1 RETURNING id", other_fellowship)
+    with pytest.raises(asyncpg.CheckViolationError):
+        await committed.session.fetchval("UPDATE fellowship.publication SET lesson_date = '2026-11-28' WHERE id = $1 RETURNING id", publication_id)
+
+
+@pytest.mark.asyncio
+async def test_a_publication_never_lands_in_a_group_archived_concurrently(committed) -> None:
+    owner = await committed.fellowship_with_owner()
+    for attempt in range(4):
+        leader, member = await add_member(committed), await add_member(committed)
+        group_id = await grouped(committed, owner, leader, member, name=f"G{attempt}")
+
+        def archive(services):
+            return services.groups.archive_group(auth_user_id=owner.auth_user_id, fellowship_id=committed.fellowship_id, group_id=group_id)
+
+        archived, published = await asyncio.gather(as_request(committed, archive), as_request(committed, publish(committed, member, groups=[group_id])))
+
+        assert archived.status.value == "archived"
+        late = await committed.session.fetchval(
+            "SELECT count(*) FROM fellowship.publication p JOIN fellowship.publication_audience_group ag ON ag.publication_id = p.id"
+            " JOIN fellowship.\"group\" g ON g.id = ag.group_id WHERE g.id = $1 AND p.created_at > g.archived_at",
+            group_id,
+        )
+        assert late == 0
+        assert published == FellowshipErrorCode.GROUP_ARCHIVED.value or isinstance(published, UUID)
+
+
+@pytest.mark.asyncio
+async def test_unknown_publication_ids_are_not_found(committed) -> None:
+    owner = await committed.fellowship_with_owner()
+
+    async def call(services):
+        return await services.publications.get_publication(auth_user_id=owner.auth_user_id, fellowship_id=committed.fellowship_id, publication_id=uuid4())
+
+    assert await as_request(committed, call) == FellowshipErrorCode.PUBLICATION_NOT_FOUND.value

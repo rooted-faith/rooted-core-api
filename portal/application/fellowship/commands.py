@@ -1,5 +1,6 @@
 """Fellowship application commands."""
 
+from datetime import date
 from typing import Optional
 from uuid import UUID
 
@@ -96,3 +97,35 @@ class MemberFilter(BaseModel):
     role: Optional[str] = None
     group_id: Optional[UUID] = None
     unassigned: Optional[bool] = None
+
+
+class PublishCommand(BaseModel):
+    """Publish a Post, Share, or Announcement to an explicit audience; the author is the caller."""
+
+    fellowship_id: UUID
+    kind: str
+    title: Optional[str] = None
+    body: str
+    lesson_date: Optional[date] = None
+    audience_scope: str
+    audience_group_ids: list[UUID] = Field(default_factory=list)
+
+
+class EditPublicationCommand(BaseModel):
+    """Replace the author's text. The audience is not editable: a wider audience needs a new publication."""
+
+    fellowship_id: UUID
+    publication_id: UUID
+    title: Optional[str] = None
+    body: str
+    lesson_date: Optional[date] = None
+
+
+class PublicationListQuery(BaseModel):
+    """Narrow the caller's readable publications; filters never widen access."""
+
+    fellowship_id: UUID
+    kind: Optional[str] = None
+    pinned: Optional[bool] = None
+    page: int = Field(default=0, ge=0)
+    page_size: int = Field(default=20, ge=1, le=100)

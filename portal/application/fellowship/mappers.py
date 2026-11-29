@@ -8,8 +8,10 @@ from portal.application.fellowship.commands import (
     ChangeMemberRoleCommand,
     CreateFellowshipCommand,
     CreateGroupCommand,
+    EditPublicationCommand,
     IssueInvitationCommand,
     JoinByInvitationCommand,
+    PublishCommand,
     SetPrimaryFellowshipCommand,
     TransferGroupMemberCommand,
     TransferOwnershipCommand,
@@ -18,6 +20,7 @@ from portal.application.fellowship.results import (
     AdmissionResult,
     ApplicationListResult,
     ApplicationResult,
+    AudienceOptionsResult,
     FellowshipListResult,
     FellowshipResult,
     GroupDetailResult,
@@ -28,6 +31,8 @@ from portal.application.fellowship.results import (
     MemberListResult,
     MemberResult,
     OwnershipTransferResult,
+    PublicationPageResult,
+    PublicationResult,
     ReentryRestrictionListResult,
 )
 from portal.serializers.apis.v1.fellowship import CreateFellowshipRequest, FellowshipListResponse, FellowshipResponse, SetPrimaryFellowshipRequest
@@ -53,6 +58,13 @@ from portal.serializers.apis.v1.fellowship_groups import (
     OwnershipTransferResponse,
     TransferGroupMemberRequest,
     TransferOwnershipRequest,
+)
+from portal.serializers.apis.v1.fellowship_publications import (
+    AudienceOptionsResponse,
+    EditPublicationRequest,
+    PublicationPageResponse,
+    PublicationResponse,
+    PublishRequest,
 )
 
 
@@ -154,3 +166,33 @@ def transfer_group_member_to_command(fellowship_id: UUID, user_id: UUID, request
 
 def reentry_restriction_list_to_api(result: ReentryRestrictionListResult) -> ReentryRestrictionListResponse:
     return ReentryRestrictionListResponse.model_validate(result.model_dump())
+
+
+def publish_to_command(fellowship_id: UUID, request: PublishRequest) -> PublishCommand:
+    return PublishCommand(
+        fellowship_id=fellowship_id,
+        kind=request.kind,
+        title=request.title,
+        body=request.body,
+        lesson_date=request.lesson_date,
+        audience_scope=request.audience.scope,
+        audience_group_ids=request.audience.group_ids,
+    )
+
+
+def edit_publication_to_command(fellowship_id: UUID, publication_id: UUID, request: EditPublicationRequest) -> EditPublicationCommand:
+    return EditPublicationCommand(
+        fellowship_id=fellowship_id, publication_id=publication_id, title=request.title, body=request.body, lesson_date=request.lesson_date
+    )
+
+
+def publication_to_api(result: PublicationResult) -> PublicationResponse:
+    return PublicationResponse.model_validate(result.model_dump())
+
+
+def publication_page_to_api(result: PublicationPageResult) -> PublicationPageResponse:
+    return PublicationPageResponse.model_validate(result.model_dump())
+
+
+def audience_options_to_api(result: AudienceOptionsResult) -> AudienceOptionsResponse:
+    return AudienceOptionsResponse.model_validate(result.model_dump())

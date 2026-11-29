@@ -1,0 +1,189 @@
+"""Posts, Shares, and Announcements with explicit audiences (ADR 0017 / ROO-131).
+
+Mounted under `/fellowships`. Every read and mutation is authorized on the server from the caller's
+current membership; a publication the caller may not read answers `404 FELLOWSHIP_PUBLICATION_NOT_FOUND`.
+"""
+
+from typing import Optional
+from uuid import UUID
+
+from dependency_injector.wiring import Provide, inject
+from fastapi import Depends, Query, status
+
+from portal.application.fellowship.commands import PublicationListQuery
+from portal.application.fellowship.fellowship_publication_service import FellowshipPublicationService
+from portal.application.fellowship.mappers import (
+    audience_options_to_api,
+    edit_publication_to_command,
+    publication_page_to_api,
+    publication_to_api,
+    publish_to_command,
+)
+from portal.container import Container
+from portal.exceptions.responses import UnauthorizedException
+from portal.libs.contexts.user_context import get_user_context
+from portal.libs.depends.rate_limiters import WRITE_RATE_LIMITERS
+from portal.routers.auth_router import AuthRouter
+from portal.serializers.apis.v1.fellowship_publications import (
+    AudienceOptionsResponse,
+    EditPublicationRequest,
+    PublicationPageResponse,
+    PublicationResponse,
+    PublishRequest,
+)
+
+router: AuthRouter = AuthRouter()
+
+
+def _auth_user_id():
+    user_context = get_user_context()
+    if user_context is None:
+        raise UnauthorizedException(detail="Authentication required")
+    return user_context.user_id
+
+
+@router.get(
+    "/{fellowship_id}/publications",
+    response_model=PublicationPageResponse,
+    response_model_by_alias=True,
+    operation_id="list_fellowship_publications",
+    summary="List publications the caller may read: pinned first, then newest",
+)
+@inject
+async def list_publications(
+    fellowship_id: UUID,
+    kind: Optional[str] = Query(default=None, description="post | share | announcement"),
+    pinned: Optional[bool] = Query(default=None, description="true: pinned Announcements only; false: unpinned only"),
+    page: int = Query(default=0, ge=0),
+    page_size: int = Query(default=20, ge=1, le=100),
+    publication_service: FellowshipPublicationService = Depends(Provide[Container.fellowship_publication_service]),
+) -> PublicationPageResponse:
+    query = PublicationListQuery(fellowship_id=fellowship_id, kind=kind, pinned=pinned, page=page, page_size=page_size)
+    return publication_page_to_api(await publication_service.list_publications(auth_user_id=_auth_user_id(), query=query))
+
+
+@router.get(
+    "/{fellowship_id}/publications/audience-options",
+    response_model=AudienceOptionsResponse,
+    response_model_by_alias=True,
+    operation_id="get_fellowship_publication_audience_options",
+    summary="Audiences the caller may choose for a new publication of this kind",
+)
+@inject
+async def get_audience_options(
+    fellowship_id: UUID,
+    kind: str = Query(..., description="post | share | announcement"),
+    publication_service: FellowshipPublicationService = Depends(Provide[Container.fellowship_publication_service]),
+) -> AudienceOptionsResponse:
+    result = await publication_service.audience_options(auth_user_id=_auth_user_id(), fellowship_id=fellowship_id, kind=kind)
+    return audience_options_to_api(result)
+
+
+@router.post(
+    "/{fellowship_id}/publications",
+    response_model=PublicationResponse,
+    response_model_by_alias=True,
+    status_code=status.HTTP_201_CREATED,
+    dependencies=[*WRITE_RATE_LIMITERS],
+    operation_id="publish_fellowship_publication",
+    summary="Publish a Post, Share, or Announcement to an explicit audience",
+)
+@inject
+async def publish(
+    fellowship_id: UUID, request: PublishRequest, publication_service: FellowshipPublicationService = Depends(Provide[Container.fellowship_publication_service])
+) -> PublicationResponse:
+    return publication_to_api(await publication_service.publish(auth_user_id=_auth_user_id(), command=publish_to_command(fellowship_id, request)))
+
+
+@router.get(
+    "/{fellowship_id}/publications/{publication_id}",
+    response_model=PublicationResponse,
+    response_model_by_alias=True,
+    operation_id="get_fellowship_publication",
+    summary="Get one publication the caller may read",
+)
+@inject
+async def get_publication(
+    fellowship_id: UUID, publication_id: UUID, publication_service: FellowshipPublicationService = Depends(Provide[Container.fellowship_publication_service])
+) -> PublicationResponse:
+    result = await publication_service.get_publication(auth_user_id=_auth_user_id(), fellowship_id=fellowship_id, publication_id=publication_id)
+    return publication_to_api(result)
+
+
+@router.put(
+    "/{fellowship_id}/publications/{publication_id}",
+    response_model=PublicationResponse,
+    response_model_by_alias=True,
+    dependencies=[*WRITE_RATE_LIMITERS],
+    operation_id="edit_fellowship_publication",
+    summary="Edit the text of your own active publication (the audience never changes)",
+)
+@inject
+async def edit_publication(
+    fellowship_id: UUID,
+    publication_id: UUID,
+    request: EditPublicationRequest,
+    publication_service: FellowshipPublicationService = Depends(Provide[Container.fellowship_publication_service]),
+) -> PublicationResponse:
+    command = edit_publication_to_command(fellowship_id, publication_id, request)
+    return publication_to_api(await publication_service.edit(auth_user_id=_auth_user_id(), command=command))
+
+
+@router.post(
+    "/{fellowship_id}/publications/{publication_id}/withdraw",
+    status_code=status.HTTP_204_NO_CONTENT,
+    dependencies=[*WRITE_RATE_LIMITERS],
+    operation_id="withdraw_fellowship_publication",
+    summary="Withdraw your own publication (author only)",
+)
+@inject
+async def withdraw_publication(
+    fellowship_id: UUID, publication_id: UUID, publication_service: FellowshipPublicationService = Depends(Provide[Container.fellowship_publication_service])
+) -> None:
+    await publication_service.withdraw(auth_user_id=_auth_user_id(), fellowship_id=fellowship_id, publication_id=publication_id)
+
+
+@router.post(
+    "/{fellowship_id}/publications/{publication_id}/hide",
+    status_code=status.HTTP_204_NO_CONTENT,
+    dependencies=[*WRITE_RATE_LIMITERS],
+    operation_id="hide_fellowship_publication",
+    summary="Hide a publication (Owner/Admin; Group Leader for their own single-Group publications)",
+)
+@inject
+async def hide_publication(
+    fellowship_id: UUID, publication_id: UUID, publication_service: FellowshipPublicationService = Depends(Provide[Container.fellowship_publication_service])
+) -> None:
+    await publication_service.hide(auth_user_id=_auth_user_id(), fellowship_id=fellowship_id, publication_id=publication_id)
+
+
+@router.put(
+    "/{fellowship_id}/publications/{publication_id}/pin",
+    response_model=PublicationResponse,
+    response_model_by_alias=True,
+    dependencies=[*WRITE_RATE_LIMITERS],
+    operation_id="pin_fellowship_announcement",
+    summary="Pin an Announcement within your announcing scope",
+)
+@inject
+async def pin_publication(
+    fellowship_id: UUID, publication_id: UUID, publication_service: FellowshipPublicationService = Depends(Provide[Container.fellowship_publication_service])
+) -> PublicationResponse:
+    result = await publication_service.pin(auth_user_id=_auth_user_id(), fellowship_id=fellowship_id, publication_id=publication_id)
+    return publication_to_api(result)
+
+
+@router.delete(
+    "/{fellowship_id}/publications/{publication_id}/pin",
+    response_model=PublicationResponse,
+    response_model_by_alias=True,
+    dependencies=[*WRITE_RATE_LIMITERS],
+    operation_id="unpin_fellowship_announcement",
+    summary="Unpin an Announcement within your announcing scope",
+)
+@inject
+async def unpin_publication(
+    fellowship_id: UUID, publication_id: UUID, publication_service: FellowshipPublicationService = Depends(Provide[Container.fellowship_publication_service])
+) -> PublicationResponse:
+    result = await publication_service.unpin(auth_user_id=_auth_user_id(), fellowship_id=fellowship_id, publication_id=publication_id)
+    return publication_to_api(result)

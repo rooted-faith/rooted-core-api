@@ -37,3 +37,23 @@ def test_group_table_and_membership_group_affiliation() -> None:
     assert FellowshipMembership.__table__.columns["group_id"].nullable
     constraint_names = {constraint.name for constraint in FellowshipMembership.__table__.constraints}
     assert {"fk_membership_group_id_fellowship_id_group", "ck_membership_group_leader_has_group"} <= constraint_names
+
+
+def test_publication_tables_keep_one_fellowship_and_a_fixed_audience() -> None:
+    from portal.models.fellowship import FellowshipPublication, FellowshipPublicationAudienceGroup
+
+    assert {(model.__table__.schema, model.__tablename__) for model in (FellowshipPublication, FellowshipPublicationAudienceGroup)} == {
+        ("fellowship", "publication"),
+        ("fellowship", "publication_audience_group"),
+    }
+    assert FellowshipPublication.__table__.columns["author_user_id"].nullable
+    assert {
+        "ck_publication_kind",
+        "ck_publication_audience_scope",
+        "ck_publication_status",
+        "ck_publication_lesson_date_share_only",
+        "ck_publication_pinned_announcement_only",
+        "uq_publication_id_fellowship_id",
+    } <= {constraint.name for constraint in FellowshipPublication.__table__.constraints}
+    audience_fks = {tuple(element.parent.name for element in fk.elements) for fk in FellowshipPublicationAudienceGroup.__table__.foreign_key_constraints}
+    assert audience_fks == {("publication_id", "fellowship_id"), ("group_id", "fellowship_id")}

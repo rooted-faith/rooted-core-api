@@ -54,6 +54,12 @@ class FellowshipErrorCode(str, Enum):
     INVALID_GROUP_STATUS = "FELLOWSHIP_INVALID_GROUP_STATUS"
     SELF_REMOVAL = "FELLOWSHIP_SELF_REMOVAL"
     REENTRY_RESTRICTION_NOT_FOUND = "FELLOWSHIP_REENTRY_RESTRICTION_NOT_FOUND"
+    PUBLICATION_NOT_FOUND = "FELLOWSHIP_PUBLICATION_NOT_FOUND"
+    INVALID_PUBLICATION_KIND = "FELLOWSHIP_INVALID_PUBLICATION_KIND"
+    INVALID_AUDIENCE = "FELLOWSHIP_INVALID_AUDIENCE"
+    PUBLICATION_HIDDEN = "FELLOWSHIP_PUBLICATION_HIDDEN"
+    LESSON_DATE_NOT_ALLOWED = "FELLOWSHIP_LESSON_DATE_NOT_ALLOWED"
+    PUBLICATION_NOT_PINNABLE = "FELLOWSHIP_PUBLICATION_NOT_PINNABLE"
 
 
 FELLOWSHIP_MANAGER_ROLES = frozenset({FellowshipRole.OWNER, FellowshipRole.ADMIN})
@@ -146,3 +152,30 @@ FELLOWSHIP_MAX_ACTIVE_MEMBERS_KEY = "max_active_members"
 FELLOWSHIP_MAX_GROUP_MEMBERS_KEY = "max_group_members"
 DEFAULT_FELLOWSHIP_MAX_ACTIVE_MEMBERS = 50
 DEFAULT_FELLOWSHIP_MAX_GROUP_MEMBERS = 15
+
+
+class PublicationKind(str, Enum):
+    """Text publications sharing one publication identity; Prayer requests and Gatherings join later (ROO-133, ROO-135)."""
+
+    POST = "post"
+    SHARE = "share"
+    ANNOUNCEMENT = "announcement"
+
+
+class AudienceScope(str, Enum):
+    """Explicit internal audience: the whole Fellowship, or one or more of its Groups."""
+
+    FELLOWSHIP = "fellowship"
+    GROUPS = "groups"
+
+
+class PublicationStatus(str, Enum):
+    """`withdrawn` is the author's removal; `hidden` is a manager's moderation. Neither rewrites the text."""
+
+    ACTIVE = "active"
+    HIDDEN = "hidden"
+    WITHDRAWN = "withdrawn"
+
+
+PUBLICATION_TITLE_MAX_LENGTH = 120
+PUBLICATION_BODY_MAX_LENGTH = 5000

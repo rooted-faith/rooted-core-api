@@ -134,6 +134,18 @@ _Avoid_: last-viewed Fellowship, automatically replacing the preference when swi
 A contribution about fellowship life, activities, or general conversation, distinct from a devotional **Share**. A Post may be explicitly published for public reading; prayer requests and devotional Shares remain internal.
 _Avoid_: treating every fellowship content type as a Post, conflating with private journal writing
 
+**Announcement (公告)**:
+Important information published by an Owner or Admin to any **Content audience**, or by a Group Leader to their own Group. Only Announcements are pinned, within the same management scope that may publish them.
+_Avoid_: treating a pinned Post as an Announcement, letting Members publish Announcements
+
+**Withdrawal (撤回)**:
+An author's removal of their own publication. Nobody reads it afterwards. The author may withdraw while still a Fellowship member, including after a Group transfer or archive.
+_Avoid_: managers withdrawing another author's content, treating withdrawal as an answered Prayer request
+
+**Hiding (隱藏)**:
+A Fellowship manager's moderation of a whole publication without rewriting it. Owners and Admins may hide anything in their Fellowship; a Group Leader only publications addressed solely to their own Group. The author and Owners/Admins still see a hidden publication.
+_Avoid_: editing another author's text, per-Group hiding of a multi-Group publication
+
 **Member care (成員關懷)**:
 Intentional care for a fellowship member, initiated by that member or identified manually by an Owner, Admin, or Group Leader. A need for care is not inferred from devotion counts or App activity.
 _Avoid_: Walk together (同行, an unclear feature name), spiritual performance assessment, automatic inactivity-based care labels
