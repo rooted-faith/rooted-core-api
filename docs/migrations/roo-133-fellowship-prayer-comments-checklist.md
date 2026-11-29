@@ -6,16 +6,19 @@ Agents must **not** add, modify, or delete files under `alembic/versions/`. The 
 
 **Revision not generated yet.** The delta was checked on a throwaway database (`rooted-core-roo133`): `alembic upgrade head`, then the reference DDL below, then `alembic check` reported no new upgrade operations. All real-PostgreSQL Fellowship tests passed there, none skipped. Until the revision is applied, the publication routes fail (the list query reads the new columns), and `tests/infrastructure/persistence/repositories/fellowship/test_fellowship_prayer_comment_repository.py` skips.
 
-## ⚠️ Autogenerate misses one change
+## Changed CHECK: `ck_publication_kind`
 
-`ck_publication_kind` already exists. Its text changes from `kind IN ('post', 'share', 'announcement')` to `kind IN ('post', 'share', 'announcement', 'prayer')`. Alembic's `checkconstraint_byname` plugin adds **new** named CHECKs, but it does not compare the text of an existing one, and `alembic check` passes either way. **Add this by hand** in `upgrade()`, after the new columns:
+`ck_publication_kind` already exists. Its text changes from `kind IN ('post', 'share', 'announcement')` to `kind IN ('post', 'share', 'announcement', 'prayer')`.
 
-```python
-op.drop_constraint(op.f("ck_publication_kind"), "publication", schema="fellowship", type_="check")
-op.create_check_constraint(op.f("ck_publication_kind"), "publication", "kind IN ('post', 'share', 'announcement', 'prayer')", schema="fellowship")
+Alembic's default never compares the body of an existing CHECK: same name means "unchanged", and `alembic check` passed while this one was stale. **This branch fixes that in `alembic/env.py`** (`RootedPostgresqlImpl.compare_check_constraint`). It compares the quoted values on both sides (`portal/libs/database/check_constraint_literals.py`), because PostgreSQL stores the text rewritten. Autogenerate now logs
+
+```
+Detected changed check constraint 'ck_publication_kind' on table 'publication': allowed values added: 'prayer'
 ```
 
-And the reverse in `downgrade()` (see below). Without it, publishing a Prayer request fails with a CHECK violation.
+and emits a drop + add in `upgrade()` and the reverse in `downgrade()`. No hand edit is needed. It sees changed value lists only; a changed operator or column inside a CHECK still needs a hand edit.
+
+**If you generated the revision before this hook** (`2026_11_29_1635-f89dd9d0982b.py` without `ck_publication_kind`): `uv run alembic downgrade -1`, delete that file, and run step 1 again.
 
 ## Goal
 
@@ -24,7 +27,7 @@ Persist Prayer requests as a publication kind with an author-set outcome, one pr
 ## Schema changes (ORM in `portal/models/fellowship/publication.py`)
 
 1. **`fellowship.publication`** (existing):
-   - `ck_publication_kind` gains `'prayer'` (by hand, above).
+   - `ck_publication_kind` gains `'prayer'` (detected by the `env.py` hook, above).
    - New nullable columns: `prayer_outcome VARCHAR(16)`, `answered_at TIMESTAMPTZ`, `answer_note TEXT`. Existing rows stay valid: they are not Prayer requests, so all three stay `NULL`.
    - New CHECKs (autogenerate emits these):
      - `ck_publication_prayer_outcome_prayer_only`: Prayer requests always have an outcome, other kinds never.
@@ -130,7 +133,7 @@ COMMENT ON COLUMN fellowship.publication_prayer.updated_by IS 'Update User Name'
 COMMENT ON TABLE fellowship.publication_prayer IS 'Prayer acknowledgements on Prayer requests (ROO-133), unique per End user and request';
 ```
 
-Downgrade (reverse order; it fails while Prayer requests exist, which is intended. Delete or convert them first):
+Downgrade (reverse order; restoring the old `ck_publication_kind` fails while Prayer requests exist, which is intended. Delete or convert them first):
 
 ```sql
 DROP TABLE fellowship.publication_prayer;
@@ -149,8 +152,8 @@ ALTER TABLE fellowship.publication DROP COLUMN prayer_outcome;
 ## Suggested steps
 
 1. `uv run alembic revision --autogenerate -m "add_fellowship_prayer_and_comments"`
-2. Review the revision. It should add the three columns, the four new CHECKs, both tables with their FKs, the unique constraint, the three indexes, and the comments. **Add the `ck_publication_kind` drop/re-create by hand** (upgrade and downgrade).
-3. Check the kind CHECK really changed (autogenerate cannot tell you):
+2. Review the revision. It should add the three columns, the four new CHECKs, a drop + re-create of `ck_publication_kind` (with `'prayer'`; the downgrade restores the old list), both tables with their FKs, the unique constraint, the three indexes, and the comments.
+3. Check the kind CHECK really changed:
    `SELECT pg_get_constraintdef(oid) FROM pg_constraint WHERE conname = 'ck_publication_kind';` → must list `'prayer'`.
 4. Apply to an isolated validation database: `uv run alembic upgrade head`, then `downgrade -1` and `upgrade head` again. `uv run alembic check` → no new operations.
 5. Run the real-database tests. They **skip** until the schema exists:
@@ -172,9 +175,9 @@ ALTER TABLE fellowship.publication DROP COLUMN prayer_outcome;
 
 ## For later tickets
 
-- **ROO-135 (Gatherings):** add the kind to `ck_publication_kind` **by hand** again, and to `PublicationKind`. Comments work unchanged. Decide whether Gatherings are in `PUBLIC_PUBLICATION_KINDS`.
+- **ROO-135 (Gatherings):** add the kind to the ORM CHECK and to `PublicationKind`; autogenerate re-creates `ck_publication_kind`. Comments work unchanged. Decide whether Gatherings are in `PUBLIC_PUBLICATION_KINDS`.
 - **ROO-139 (public reads):** use `may_publish_publicly` for the public-publishing check. Prayer requests and Shares are refused there. The reduced public representation must omit comments, `commentCount`, and anything about who prayed.
-- **ROO-145 (moderation):** there is no manager hide for single comments yet; `publication_comment.status` will need a `hidden` value and a CHECK change (by hand, as above).
+- **ROO-145 (moderation):** there is no manager hide for single comments yet; `publication_comment.status` will need a `hidden` value; autogenerate re-creates its CHECK.
 - **ROO-148 (account deletion):** comments and prayer rows cascade from `app.user`. Prayer requests are deleted like Posts and Shares (author FK on `publication` is SET NULL, so the deletion service must delete them explicitly; their comments and prayer rows then cascade).
 
 ## Out of scope
