@@ -4,9 +4,9 @@ Agents must **not** add, modify, or delete files under `alembic/versions/`. The 
 
 ## Status
 
-**Revision not generated yet.** The publication routes fail on any database without these two tables, and `tests/infrastructure/persistence/repositories/fellowship/test_fellowship_publication_repository.py` skips there.
+**Revision generated:** `alembic/versions/2026_11_29_1517-1578514860db.py` (revises `d6e9461be9e8`). On the local database it upgraded, downgraded, and upgraded again cleanly, and `alembic check` reported no new upgrade operations. All 64 real-PostgreSQL Fellowship tests passed there, none skipped, and the full suite passed. The publication routes fail on any database without this revision, and `tests/infrastructure/persistence/repositories/fellowship/test_fellowship_publication_repository.py` skips there.
 
-The agent checked the delta on a throwaway database: `alembic upgrade head` (head `d6e9461be9e8`), then the SQL below. `alembic check` against the ORM then showed only column and table comment differences on the two new tables. All real-PostgreSQL Fellowship tests (64, including the 5 new publication tests) passed there, none skipped.
+The first autogenerate run named the publication composite FK with 70 characters, over PostgreSQL's 63-character limit. The ORM now names it explicitly (`fk_publication_audience_group_publication_id_fellowship_id`), and the revision was regenerated.
 
 ## Goal
 
@@ -92,7 +92,7 @@ CREATE TABLE fellowship.publication_audience_group (
     updated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL,
     updated_by VARCHAR(64) NOT NULL,
     CONSTRAINT pk_publication_audience_group PRIMARY KEY (id),
-    CONSTRAINT fk_publication_audience_group_publication_id_fellowship_907e FOREIGN KEY(publication_id, fellowship_id) REFERENCES fellowship.publication (id, fellowship_id) ON DELETE CASCADE,
+    CONSTRAINT fk_publication_audience_group_publication_id_fellowship_id FOREIGN KEY(publication_id, fellowship_id) REFERENCES fellowship.publication (id, fellowship_id) ON DELETE CASCADE,
     CONSTRAINT fk_publication_audience_group_group_id_fellowship_id_group FOREIGN KEY(group_id, fellowship_id) REFERENCES fellowship."group" (id, fellowship_id) ON DELETE CASCADE,
     CONSTRAINT uq_publication_audience_group_publication_id_group_id UNIQUE (publication_id, group_id)
 );

@@ -51,7 +51,13 @@ class FellowshipPublicationAudienceGroup(ModelBase, AuditMixin):
     """One Group a publication is addressed to. Composite FKs keep publication and Group in the same Fellowship."""
 
     __extra_table_args__ = (
-        sa.ForeignKeyConstraint(["publication_id", "fellowship_id"], [FellowshipPublication.id, FellowshipPublication.fellowship_id], ondelete="CASCADE"),
+        # Explicit name: the naming convention would produce 70 characters, over PostgreSQL's 63-character limit.
+        sa.ForeignKeyConstraint(
+            ["publication_id", "fellowship_id"],
+            [FellowshipPublication.id, FellowshipPublication.fellowship_id],
+            ondelete="CASCADE",
+            name="fk_publication_audience_group_publication_id_fellowship_id",
+        ),
         # Groups are archived, never deleted alone; CASCADE only lets a purged Fellowship take its rows with it.
         sa.ForeignKeyConstraint(["group_id", "fellowship_id"], [FellowshipGroup.id, FellowshipGroup.fellowship_id], ondelete="CASCADE"),
         sa.UniqueConstraint("publication_id", "group_id"),
