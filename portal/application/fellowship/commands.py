@@ -129,3 +129,11 @@ class PublicationListQuery(BaseModel):
     pinned: Optional[bool] = None
     page: int = Field(default=0, ge=0)
     page_size: int = Field(default=20, ge=1, le=100)
+
+
+class UpdateCareTrackingCommand(BaseModel):
+    """A care manager sets the follow-up state of another member's care."""
+
+    fellowship_id: UUID
+    user_id: UUID
+    status: str

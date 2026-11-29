@@ -4,10 +4,12 @@ from datetime import date, datetime
 from typing import Optional, Protocol
 from uuid import UUID
 
-from portal.domain.fellowship.constants import ApplicationStatus, FellowshipRole, MembershipEndReason, PublicationKind, PublicationStatus
+from portal.domain.fellowship.constants import ApplicationStatus, CareTrackingStatus, FellowshipRole, MembershipEndReason, PublicationKind, PublicationStatus
 from portal.domain.fellowship.entities import (
     Fellowship,
     FellowshipApplication,
+    FellowshipCareRequest,
+    FellowshipCareTracking,
     FellowshipGroup,
     FellowshipInvitation,
     FellowshipMember,
@@ -157,6 +159,32 @@ class PublicationRepositoryPort(Protocol):
         ...
 
     async def set_pinned(self, *, publication_id: UUID, pinned_at: Optional[datetime], pinned_by_user_id: Optional[UUID]) -> None: ...
+
+
+class FellowshipCareRepositoryPort(Protocol):
+    """Persistence for Member care requests and manager tracking, both keyed by membership.
+
+    Reads see current memberships only: an ended membership takes its care records out of every
+    view, and a rejoin starts with none. Mutations run after `FellowshipRepositoryPort.lock_fellowship`.
+    """
+
+    async def get_open_request(self, membership_id: UUID) -> Optional[FellowshipCareRequest]: ...
+
+    async def insert_request(self, payload: dict) -> None: ...
+
+    async def cancel_request(self, *, request_id: UUID, cancelled_at: datetime) -> None: ...
+
+    async def acknowledge_request(self, *, request_id: UUID, acknowledged_at: datetime, acknowledged_by_user_id: UUID) -> None: ...
+
+    async def get_tracking(self, membership_id: UUID) -> Optional[FellowshipCareTracking]: ...
+
+    async def insert_tracking(self, payload: dict) -> None: ...
+
+    async def update_tracking(self, *, tracking_id: UUID, status: CareTrackingStatus, updated_at: datetime, updated_by_user_id: UUID) -> None: ...
+
+    async def list_open_requests(self, fellowship_id: UUID) -> list[FellowshipCareRequest]: ...
+
+    async def list_tracking(self, fellowship_id: UUID) -> list[FellowshipCareTracking]: ...
 
 
 class FellowshipCapacitySettingsPort(Protocol):

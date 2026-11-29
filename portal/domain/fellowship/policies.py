@@ -1,4 +1,4 @@
-"""Group access rules shared by Group administration and content authorization.
+"""Group access and Member care rules shared by Group administration, content, and care authorization.
 
 A person reaches a Group only through a current membership: departure and removal end every
 internal-content path. The author's own-publication exception after a transfer is a content rule
@@ -23,3 +23,18 @@ def can_read_group_content(member: Optional[FellowshipMember], group: Fellowship
 def can_interact_in_group(member: Optional[FellowshipMember], group: FellowshipGroup) -> bool:
     """Publishing, commenting, and prayer actions need an operating Group; an archive is read-only for everyone."""
     return group.status == GroupStatus.ACTIVE and can_read_group_content(member, group)
+
+
+def holds_care_authority(member: Optional[FellowshipMember]) -> bool:
+    """Owners/Admins, and anyone currently leading a Group, manage someone's care."""
+    return member is not None and (member.role in FELLOWSHIP_MANAGER_ROLES or member.is_group_leader)
+
+
+def can_manage_care(manager: Optional[FellowshipMember], subject: FellowshipMember) -> bool:
+    """Owners/Admins manage every other member's care; a Group Leader only the members of the Group they currently lead.
+
+    Nobody manages their own care: their request reaches the other managers instead.
+    """
+    if not holds_care_authority(manager) or manager.fellowship_id != subject.fellowship_id or manager.user_id == subject.user_id:
+        return False
+    return manager.role in FELLOWSHIP_MANAGER_ROLES or subject.group_id == manager.group_id

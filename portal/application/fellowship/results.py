@@ -10,6 +10,8 @@ from portal.domain.fellowship.constants import (
     AdmissionOutcome,
     ApplicationStatus,
     AudienceScope,
+    CareRequestStatus,
+    CareTrackingStatus,
     FellowshipDiscoverability,
     FellowshipRole,
     GroupStatus,
@@ -238,3 +240,45 @@ class AudienceOptionsResult(BaseModel):
     groups: list[AudienceGroupOptionResult] = Field(default_factory=list)
     multiple_groups: bool
     visible_to_managers: bool = True
+
+
+class CareRequestResult(BaseModel):
+    """A member's own open care request and whether a manager has acknowledged it."""
+
+    id: UUID
+    status: CareRequestStatus
+    requested_at: datetime
+    acknowledged_at: Optional[datetime] = None
+    acknowledged_by_user_id: Optional[UUID] = None
+
+
+class MyCareRequestResult(BaseModel):
+    """The caller's own open request; manager tracking is never part of the member's view."""
+
+    request: Optional[CareRequestResult] = None
+
+
+class CareTrackingResult(BaseModel):
+    """Manager follow-up state with who identified the need and who last changed the state."""
+
+    status: CareTrackingStatus
+    identified_at: datetime
+    identified_by_user_id: Optional[UUID] = None
+    updated_at: datetime
+    updated_by_user_id: Optional[UUID] = None
+
+
+class CareRecordResult(BaseModel):
+    """One member's care as a care manager sees it: the member's request and the managers' tracking, side by side."""
+
+    user_id: UUID
+    display_name: Optional[str] = None
+    group_id: Optional[UUID] = None
+    request: Optional[CareRequestResult] = None
+    tracking: Optional[CareTrackingResult] = None
+
+
+class CareRecordListResult(BaseModel):
+    """Members with an open request or tracking, within the caller's care authority."""
+
+    items: list[CareRecordResult] = Field(default_factory=list)

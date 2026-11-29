@@ -60,6 +60,8 @@ class FellowshipErrorCode(str, Enum):
     PUBLICATION_HIDDEN = "FELLOWSHIP_PUBLICATION_HIDDEN"
     LESSON_DATE_NOT_ALLOWED = "FELLOWSHIP_LESSON_DATE_NOT_ALLOWED"
     PUBLICATION_NOT_PINNABLE = "FELLOWSHIP_PUBLICATION_NOT_PINNABLE"
+    CARE_REQUEST_NOT_FOUND = "FELLOWSHIP_CARE_REQUEST_NOT_FOUND"
+    INVALID_CARE_STATUS = "FELLOWSHIP_INVALID_CARE_STATUS"
 
 
 FELLOWSHIP_MANAGER_ROLES = frozenset({FellowshipRole.OWNER, FellowshipRole.ADMIN})
@@ -90,6 +92,21 @@ class MembershipEndReason(str, Enum):
 
 # delete_reason of a dissolved Fellowship row (its memberships use MembershipEndReason.DISSOLVED).
 FELLOWSHIP_DISSOLVED_REASON = "dissolved"
+
+
+class CareRequestStatus(str, Enum):
+    """A Member's own request for care; only the Member cancels it, and no manager action closes it."""
+
+    OPEN = "open"
+    CANCELLED = "cancelled"
+
+
+class CareTrackingStatus(str, Enum):
+    """Manager-originated follow-up, independent of whether the Member has an open request."""
+
+    PENDING = "pending"
+    FOLLOWING_UP = "following_up"
+    COMPLETED = "completed"
 
 
 class InvitationAdmissionPolicy(str, Enum):

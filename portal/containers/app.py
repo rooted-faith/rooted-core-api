@@ -16,6 +16,7 @@ from portal.application.bible.bible_service import BibleService
 from portal.application.bible.chapter_fill_gate import ChapterFillGate
 from portal.application.devotion.devotion_service import DevotionService
 from portal.application.fellowship.fellowship_admission_service import FellowshipAdmissionService
+from portal.application.fellowship.fellowship_care_service import FellowshipCareService
 from portal.application.fellowship.fellowship_departure_service import FellowshipDepartureService
 from portal.application.fellowship.fellowship_group_service import FellowshipGroupService
 from portal.application.fellowship.fellowship_publication_service import FellowshipPublicationService
@@ -33,6 +34,7 @@ from portal.infrastructure.persistence.repositories.app.end_user_repository impo
 from portal.infrastructure.persistence.repositories.bible.bible_repository import BibleRepository
 from portal.infrastructure.persistence.repositories.devotion.devotion_repository import DevotionRepository
 from portal.infrastructure.persistence.repositories.fellowship.fellowship_admission_repository import FellowshipAdmissionRepository
+from portal.infrastructure.persistence.repositories.fellowship.fellowship_care_repository import FellowshipCareRepository
 from portal.infrastructure.persistence.repositories.fellowship.fellowship_group_repository import FellowshipGroupRepository
 from portal.infrastructure.persistence.repositories.fellowship.fellowship_publication_repository import FellowshipPublicationRepository
 from portal.infrastructure.persistence.repositories.fellowship.fellowship_repository import FellowshipRepository
@@ -138,6 +140,14 @@ class AppContainer(containers.DeclarativeContainer):
         fellowship_repository=fellowship_repository,
         group_repository=fellowship_group_repository,
         publication_repository=fellowship_publication_repository,
+    )
+    fellowship_care_repository = providers.Factory(FellowshipCareRepository, session=core.request_session)
+    fellowship_care_service = providers.Factory(
+        FellowshipCareService,
+        end_user_repository=end_user_repository,
+        fellowship_repository=fellowship_repository,
+        group_repository=fellowship_group_repository,
+        care_repository=fellowship_care_repository,
     )
 
     member_web_app_registry = providers.Singleton(lambda: MemberWebAppRegistry(parse_member_web_apps(app_settings.MEMBER_WEB_APPS)))
