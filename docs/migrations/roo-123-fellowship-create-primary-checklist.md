@@ -46,6 +46,11 @@ Run after migrate: `uv run python -m portal.cli.main seed-system-settings` (or v
 
 ## Suggested steps
 
+0. **Allow the new schema** in `alembic/env.py` (required before autogenerate):
+   - Add `"fellowship"` to `ALLOWED_SCHEMAS`  
+     (today: `{"public", "auth", "audit", "content", "app", "bible", "push", "devotion"}`).
+   - Without this, autogenerate exits with:  
+     `Schema mismatch: metadata contains schemas {'fellowship'} not in ALLOWED_SCHEMAS …`
 1. **Autogenerate** after ORM is on the branch:
    - `uv run alembic revision --autogenerate -m "add_fellowship_membership_and_primary_preference"`
 2. **Review the revision** for the objects above; drop unrelated noise.
