@@ -1,0 +1,145 @@
+"""SQLAlchemy-backed persistence for Fellowship invitations, applications, and reentry restrictions."""
+
+from datetime import datetime
+from enum import Enum
+from typing import Optional
+from uuid import UUID
+
+import sqlalchemy as sa
+
+from portal.domain.fellowship.constants import ApplicationStatus
+from portal.domain.fellowship.entities import FellowshipApplication, FellowshipInvitation
+from portal.libs.database import Session
+from portal.models.app import AppUserPreferences
+from portal.models.fellowship import FellowshipApplication as FellowshipApplicationModel
+from portal.models.fellowship import FellowshipInvitation as FellowshipInvitationModel
+from portal.models.fellowship import FellowshipReentryRestriction
+
+_INVITATION_COLUMNS = (
+    FellowshipInvitationModel.id,
+    FellowshipInvitationModel.fellowship_id,
+    FellowshipInvitationModel.token,
+    FellowshipInvitationModel.admission_policy,
+    FellowshipInvitationModel.validity,
+    FellowshipInvitationModel.expires_at,
+    FellowshipInvitationModel.revoked_at,
+    FellowshipInvitationModel.created_at,
+    FellowshipInvitationModel.created_by_user_id,
+)
+
+
+def _column_values(payload: dict, *, exclude: frozenset[str] = frozenset()) -> dict:
+    """Store enum members by value; `str()` on a str-Enum would write its qualified name."""
+    return {key: value.value if isinstance(value, Enum) else value for key, value in payload.items() if key not in exclude}
+
+
+class FellowshipAdmissionRepository:
+    """Persist invitations, applications, and reentry restrictions."""
+
+    def __init__(self, session: Session):
+        self._session = session
+
+    def _select_invitation(self):
+        return self._session.select(*_INVITATION_COLUMNS).where(FellowshipInvitationModel.is_deleted == False)
+
+    def _select_application(self):
+        return (
+            self._session.select(
+                FellowshipApplicationModel.id,
+                FellowshipApplicationModel.fellowship_id,
+                FellowshipApplicationModel.invitation_id,
+                FellowshipApplicationModel.user_id,
+                AppUserPreferences.display_name,
+                FellowshipApplicationModel.status,
+                FellowshipApplicationModel.covenant_accepted_at,
+                FellowshipApplicationModel.created_at,
+                FellowshipApplicationModel.decided_at,
+                FellowshipApplicationModel.decided_by_user_id,
+            )
+            .select_from(FellowshipApplicationModel)
+            .outerjoin(AppUserPreferences, AppUserPreferences.user_id == FellowshipApplicationModel.user_id)
+            .where(FellowshipApplicationModel.is_deleted == False)
+        )
+
+    async def insert_invitation(self, payload: dict) -> None:
+        await self._session.insert(FellowshipInvitationModel).values(_column_values(payload)).execute()
+
+    async def get_invitation(self, *, fellowship_id: UUID, invitation_id: UUID) -> Optional[FellowshipInvitation]:
+        return await (
+            self._select_invitation()
+            .where(FellowshipInvitationModel.id == invitation_id)
+            .where(FellowshipInvitationModel.fellowship_id == fellowship_id)
+            .fetchrow(as_model=FellowshipInvitation)
+        )
+
+    async def get_invitation_by_token(self, token: str) -> Optional[FellowshipInvitation]:
+        return await self._select_invitation().where(FellowshipInvitationModel.token == token).fetchrow(as_model=FellowshipInvitation)
+
+    async def list_invitations(self, fellowship_id: UUID) -> list[FellowshipInvitation]:
+        rows = await (
+            self._select_invitation()
+            .where(FellowshipInvitationModel.fellowship_id == fellowship_id)
+            .order_by(FellowshipInvitationModel.created_at.desc(), FellowshipInvitationModel.id.desc())
+            .fetch(as_model=FellowshipInvitation)
+        )
+        return rows or []
+
+    async def revoke_invitation(self, *, invitation_id: UUID, revoked_at: datetime, revoked_by_user_id: UUID) -> None:
+        await (
+            self._session.update(FellowshipInvitationModel)
+            .values(revoked_at=revoked_at, revoked_by_user_id=revoked_by_user_id)
+            .where(FellowshipInvitationModel.id == invitation_id)
+            .where(FellowshipInvitationModel.revoked_at.is_(None))
+            .execute()
+        )
+
+    async def insert_application(self, payload: dict) -> None:
+        await self._session.insert(FellowshipApplicationModel).values(_column_values(payload, exclude=frozenset({"display_name"}))).execute()
+
+    async def get_application(self, *, fellowship_id: UUID, application_id: UUID) -> Optional[FellowshipApplication]:
+        return await (
+            self._select_application()
+            .where(FellowshipApplicationModel.id == application_id)
+            .where(FellowshipApplicationModel.fellowship_id == fellowship_id)
+            .fetchrow(as_model=FellowshipApplication)
+        )
+
+    async def get_pending_application(self, *, fellowship_id: UUID, user_id: UUID) -> Optional[FellowshipApplication]:
+        return await (
+            self._select_application()
+            .where(FellowshipApplicationModel.fellowship_id == fellowship_id)
+            .where(FellowshipApplicationModel.user_id == user_id)
+            .where(FellowshipApplicationModel.status == ApplicationStatus.PENDING.value)
+            .fetchrow(as_model=FellowshipApplication)
+        )
+
+    async def list_applications(self, *, fellowship_id: UUID, status: Optional[ApplicationStatus]) -> list[FellowshipApplication]:
+        rows = await (
+            self._select_application()
+            .where(FellowshipApplicationModel.fellowship_id == fellowship_id)
+            .where(status is not None, lambda: FellowshipApplicationModel.status == status.value)
+            .order_by(FellowshipApplicationModel.created_at, FellowshipApplicationModel.id)
+            .fetch(as_model=FellowshipApplication)
+        )
+        return rows or []
+
+    async def decide_application(self, *, application_id: UUID, status: ApplicationStatus, decided_at: datetime, decided_by_user_id: Optional[UUID]) -> None:
+        await (
+            self._session.update(FellowshipApplicationModel)
+            .values(status=status.value, decided_at=decided_at, decided_by_user_id=decided_by_user_id)
+            .where(FellowshipApplicationModel.id == application_id)
+            .where(FellowshipApplicationModel.status == ApplicationStatus.PENDING.value)
+            .execute()
+        )
+
+    async def has_active_reentry_restriction(self, *, fellowship_id: UUID, user_id: UUID) -> bool:
+        value = await (
+            self._session.select(sa.func.count())
+            .select_from(FellowshipReentryRestriction)
+            .where(FellowshipReentryRestriction.fellowship_id == fellowship_id)
+            .where(FellowshipReentryRestriction.user_id == user_id)
+            .where(FellowshipReentryRestriction.lifted_at.is_(None))
+            .where(FellowshipReentryRestriction.is_deleted == False)
+            .fetchval()
+        )
+        return bool(value)

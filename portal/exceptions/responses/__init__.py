@@ -12,6 +12,7 @@ __all__ = [
     "ParamError",  # 400
     "NotFoundException",  # 404
     "ConflictErrorException",  # 409
+    "GoneException",  # 410
     "EntityTooLargeException",  # 413
     "UpgradeRequiredException",  # 426
     "TooManyRequestsException",  # 429

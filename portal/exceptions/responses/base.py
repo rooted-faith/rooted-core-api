@@ -52,6 +52,15 @@ class ConflictErrorException(ApiBaseException):
         super().__init__(status_code=status.HTTP_409_CONFLICT, detail=detail, headers=headers, **kwargs)
 
 
+class GoneException(ApiBaseException):
+    """Gone Exception"""
+
+    status_code: 410
+
+    def __init__(self, detail: str, headers: Optional[Dict[str, Any]] = None, **kwargs):
+        super().__init__(status_code=status.HTTP_410_GONE, detail=detail, headers=headers, **kwargs)
+
+
 class EntityTooLargeException(ApiBaseException):
     """
     Entity Too Large Exception

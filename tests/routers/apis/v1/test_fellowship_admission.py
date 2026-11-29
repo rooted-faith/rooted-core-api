@@ -1,0 +1,589 @@
+"""HTTP seam for Fellowship invitations and admission applications, with the real admission service."""
+
+from datetime import UTC, datetime, timedelta
+from uuid import UUID, uuid4
+
+import pytest
+
+from portal.application.fellowship.fellowship_admission_service import FellowshipAdmissionService
+from portal.domain.app.entities import EndUser
+from portal.domain.fellowship.constants import ApplicationStatus, FellowshipDiscoverability, FellowshipErrorCode, FellowshipRole
+from portal.domain.fellowship.entities import Fellowship, FellowshipApplication, FellowshipInvitation, FellowshipMembership
+from portal.exceptions.responses import ApiBaseException
+from portal.libs.contexts.user_context import UserContext
+from portal.routers.apis.v1 import fellowship_admission as admission_router_module
+from portal.routers.apis.v1.fellowship_admission import (
+    approve_application,
+    issue_invitation,
+    join_by_invitation,
+    list_applications,
+    list_invitations,
+    reject_application,
+    resolve_invitation,
+    revoke_invitation,
+)
+from portal.serializers.apis.v1.fellowship_admission import IssueInvitationRequest, JoinByInvitationRequest
+from tests.application.fellowship.test_fellowship_service import StubCapacitySettings, StubFellowshipRepository
+
+START = datetime(2026, 11, 28, 12, 0, tzinfo=UTC)
+
+
+class Clock:
+    def __init__(self, now: datetime):
+        self.now = now
+
+    def __call__(self) -> datetime:
+        return self.now
+
+
+class StubEndUsers:
+    def __init__(self):
+        self.by_auth: dict[UUID, EndUser] = {}
+
+    def add(self) -> EndUser:
+        end_user = EndUser(id=uuid4(), auth_user_id=uuid4())
+        self.by_auth[end_user.auth_user_id] = end_user
+        return end_user
+
+    async def get_by_auth_user_id(self, auth_user_id: UUID):
+        return self.by_auth.get(auth_user_id)
+
+
+class StubAdmissionRepository:
+    def __init__(self):
+        self.invitations: dict[UUID, FellowshipInvitation] = {}
+        self.applications: dict[UUID, FellowshipApplication] = {}
+        self.restrictions: set[tuple[UUID, UUID]] = set()
+
+    async def insert_invitation(self, payload: dict) -> None:
+        invitation = FellowshipInvitation.model_validate(payload)
+        self.invitations[invitation.id] = invitation
+
+    async def get_invitation(self, *, fellowship_id: UUID, invitation_id: UUID):
+        invitation = self.invitations.get(invitation_id)
+        return invitation if invitation is not None and invitation.fellowship_id == fellowship_id else None
+
+    async def get_invitation_by_token(self, token: str):
+        return next((item for item in self.invitations.values() if item.token == token), None)
+
+    async def list_invitations(self, fellowship_id: UUID):
+        items = [item for item in self.invitations.values() if item.fellowship_id == fellowship_id]
+        return sorted(items, key=lambda item: item.created_at, reverse=True)
+
+    async def revoke_invitation(self, *, invitation_id: UUID, revoked_at: datetime, revoked_by_user_id: UUID) -> None:
+        self.invitations[invitation_id] = self.invitations[invitation_id].model_copy(update={"revoked_at": revoked_at})
+
+    async def insert_application(self, payload: dict) -> None:
+        application = FellowshipApplication.model_validate(payload)
+        self.applications[application.id] = application
+
+    async def get_application(self, *, fellowship_id: UUID, application_id: UUID):
+        application = self.applications.get(application_id)
+        return application if application is not None and application.fellowship_id == fellowship_id else None
+
+    async def get_pending_application(self, *, fellowship_id: UUID, user_id: UUID):
+        return next(
+            (
+                item
+                for item in self.applications.values()
+                if item.fellowship_id == fellowship_id and item.user_id == user_id and item.status == ApplicationStatus.PENDING
+            ),
+            None,
+        )
+
+    async def list_applications(self, *, fellowship_id: UUID, status):
+        items = [item for item in self.applications.values() if item.fellowship_id == fellowship_id and (status is None or item.status == status)]
+        return sorted(items, key=lambda item: item.created_at)
+
+    async def decide_application(self, *, application_id: UUID, status, decided_at: datetime, decided_by_user_id) -> None:
+        self.applications[application_id] = self.applications[application_id].model_copy(
+            update={"status": status, "decided_at": decided_at, "decided_by_user_id": decided_by_user_id}
+        )
+
+    async def has_active_reentry_restriction(self, *, fellowship_id: UUID, user_id: UUID) -> bool:
+        return (fellowship_id, user_id) in self.restrictions
+
+
+class World:
+    """One Fellowship with an Owner, plus helpers to act as any End user through the HTTP handlers."""
+
+    def __init__(self, monkeypatch, *, max_active_members: int = 50):
+        self.monkeypatch = monkeypatch
+        self.clock = Clock(START)
+        self.end_users = StubEndUsers()
+        self.fellowships = StubFellowshipRepository()
+        self.admission = StubAdmissionRepository()
+        self.capacity = StubCapacitySettings(max_active_members=max_active_members)
+        tokens = iter(f"token-{index}" for index in range(1000))
+        self.service = FellowshipAdmissionService(
+            end_user_repository=self.end_users,
+            fellowship_repository=self.fellowships,
+            admission_repository=self.admission,
+            capacity_settings=self.capacity,
+            clock=self.clock,
+            token_factory=lambda: next(tokens),
+        )
+        self.fellowship_id = uuid4()
+        self.fellowships.fellowships[self.fellowship_id] = Fellowship(
+            id=self.fellowship_id, name="Northside", discoverability=FellowshipDiscoverability.PRIVATE
+        )
+        self.owner = self.member_with_role(FellowshipRole.OWNER)
+
+    def member_with_role(self, role: FellowshipRole, fellowship_id: UUID | None = None) -> EndUser:
+        end_user = self.end_users.add()
+        target = fellowship_id or self.fellowship_id
+        self.fellowships.memberships[(target, end_user.id)] = FellowshipMembership(
+            id=uuid4(), fellowship_id=target, user_id=end_user.id, role=role, covenant_accepted_at=START
+        )
+        return end_user
+
+    def act_as(self, end_user: EndUser) -> None:
+        self.monkeypatch.setattr(admission_router_module, "get_user_context", lambda: UserContext(user_id=end_user.auth_user_id))
+
+    async def issue(self, actor: EndUser, **body):
+        self.act_as(actor)
+        response = await issue_invitation(fellowship_id=self.fellowship_id, request=IssueInvitationRequest(**body), admission_service=self.service)
+        return response.model_dump(mode="json", by_alias=True)
+
+    async def list_invitations(self, actor: EndUser, fellowship_id: UUID | None = None):
+        self.act_as(actor)
+        response = await list_invitations(fellowship_id=fellowship_id or self.fellowship_id, admission_service=self.service)
+        return response.model_dump(mode="json", by_alias=True)
+
+    async def revoke(self, actor: EndUser, invitation_id: str, fellowship_id: UUID | None = None):
+        self.act_as(actor)
+        response = await revoke_invitation(fellowship_id=fellowship_id or self.fellowship_id, invitation_id=UUID(invitation_id), admission_service=self.service)
+        return response.model_dump(mode="json", by_alias=True)
+
+    async def resolve(self, actor: EndUser, token: str):
+        self.act_as(actor)
+        response = await resolve_invitation(token=token, admission_service=self.service)
+        return response.model_dump(mode="json", by_alias=True)
+
+    async def join(self, actor: EndUser, token: str, covenant_accepted: bool = True):
+        self.act_as(actor)
+        response = await join_by_invitation(token=token, request=JoinByInvitationRequest(covenant_accepted=covenant_accepted), admission_service=self.service)
+        return response.model_dump(mode="json", by_alias=True)
+
+    async def list_applications(self, actor: EndUser, status: str | None = "pending"):
+        self.act_as(actor)
+        response = await list_applications(fellowship_id=self.fellowship_id, status=status, admission_service=self.service)
+        return response.model_dump(mode="json", by_alias=True)
+
+    async def approve(self, actor: EndUser, application_id: str, fellowship_id: UUID | None = None):
+        self.act_as(actor)
+        response = await approve_application(
+            fellowship_id=fellowship_id or self.fellowship_id, application_id=UUID(application_id), admission_service=self.service
+        )
+        return response.model_dump(mode="json", by_alias=True)
+
+    async def reject(self, actor: EndUser, application_id: str):
+        self.act_as(actor)
+        response = await reject_application(fellowship_id=self.fellowship_id, application_id=UUID(application_id), admission_service=self.service)
+        return response.model_dump(mode="json", by_alias=True)
+
+    def membership_of(self, end_user: EndUser) -> FellowshipMembership | None:
+        return self.fellowships.memberships.get((self.fellowship_id, end_user.id))
+
+
+async def expect_error(awaitable, status_code: int, error_code: FellowshipErrorCode) -> None:
+    with pytest.raises(ApiBaseException) as raised:
+        await awaitable
+    assert (raised.value.status_code, raised.value.error_code) == (status_code, error_code.value)
+
+
+@pytest.mark.asyncio
+async def test_owner_issues_invitation_valid_for_seven_days_by_default(monkeypatch) -> None:
+    world = World(monkeypatch)
+
+    payload = await world.issue(world.owner, admission_policy="direct")
+
+    assert "data" not in payload
+    assert payload["fellowshipId"] == str(world.fellowship_id)
+    assert payload["token"] == "token-0"
+    assert payload["admissionPolicy"] == "direct"
+    assert payload["validity"] == "7d"
+    assert payload["status"] == "active"
+    assert payload["expiresAt"].startswith("2026-12-05T12:00:00")
+    assert payload["revokedAt"] is None
+
+
+@pytest.mark.asyncio
+async def test_invitation_validity_choices_are_thirty_days_and_permanent(monkeypatch) -> None:
+    world = World(monkeypatch)
+    admin = world.member_with_role(FellowshipRole.ADMIN)
+
+    thirty = await world.issue(admin, admission_policy="approval", validity="30d")
+    permanent = await world.issue(admin, admission_policy="approval", validity="permanent")
+
+    assert thirty["expiresAt"].startswith("2026-12-28T12:00:00")
+    assert permanent["validity"] == "permanent"
+    assert permanent["expiresAt"] is None
+
+
+@pytest.mark.asyncio
+async def test_only_owners_and_admins_issue_invitations(monkeypatch) -> None:
+    world = World(monkeypatch)
+    group_leader = world.member_with_role(FellowshipRole.GROUP_LEADER)
+    member = world.member_with_role(FellowshipRole.MEMBER)
+    outsider = world.end_users.add()
+
+    await expect_error(world.issue(group_leader, admission_policy="direct"), 403, FellowshipErrorCode.PERMISSION_DENIED)
+    await expect_error(world.issue(member, admission_policy="direct"), 403, FellowshipErrorCode.PERMISSION_DENIED)
+    await expect_error(world.issue(outsider, admission_policy="direct"), 403, FellowshipErrorCode.NOT_MEMBER)
+    assert world.admission.invitations == {}
+
+
+@pytest.mark.asyncio
+async def test_issue_rejects_unknown_policy_and_validity(monkeypatch) -> None:
+    world = World(monkeypatch)
+
+    await expect_error(world.issue(world.owner, admission_policy="open"), 400, FellowshipErrorCode.INVALID_ADMISSION_POLICY)
+    await expect_error(world.issue(world.owner, admission_policy="direct", validity="90d"), 400, FellowshipErrorCode.INVALID_INVITATION_VALIDITY)
+
+
+@pytest.mark.asyncio
+async def test_managers_list_invitations_newest_first_with_computed_status(monkeypatch) -> None:
+    world = World(monkeypatch)
+    older = await world.issue(world.owner, admission_policy="direct")
+    world.clock.now = START + timedelta(days=1)
+    newer = await world.issue(world.owner, admission_policy="approval", validity="permanent")
+    world.clock.now = START + timedelta(days=7)
+
+    payload = await world.list_invitations(world.owner)
+
+    assert [item["id"] for item in payload["items"]] == [newer["id"], older["id"]]
+    assert [item["status"] for item in payload["items"]] == ["active", "expired"]
+
+
+@pytest.mark.asyncio
+async def test_members_cannot_list_or_revoke_invitations(monkeypatch) -> None:
+    world = World(monkeypatch)
+    member = world.member_with_role(FellowshipRole.MEMBER)
+    issued = await world.issue(world.owner, admission_policy="direct")
+
+    await expect_error(world.list_invitations(member), 403, FellowshipErrorCode.PERMISSION_DENIED)
+    await expect_error(world.revoke(member, issued["id"]), 403, FellowshipErrorCode.PERMISSION_DENIED)
+    assert (await world.resolve(member, issued["token"]))["viewerState"] == "member"
+
+
+@pytest.mark.asyncio
+async def test_revoking_invalidates_the_token_shared_by_link_and_qr(monkeypatch) -> None:
+    world = World(monkeypatch)
+    invitee = world.end_users.add()
+    issued = await world.issue(world.owner, admission_policy="approval")
+
+    preview = await world.resolve(invitee, issued["token"])
+    assert preview == {
+        "fellowshipId": str(world.fellowship_id),
+        "fellowshipName": "Northside",
+        "admissionPolicy": "approval",
+        "expiresAt": issued["expiresAt"],
+        "viewerState": "can_join",
+    }
+
+    world.clock.now = START + timedelta(hours=1)
+    revoked = await world.revoke(world.owner, issued["id"])
+    assert revoked["status"] == "revoked"
+    assert revoked["revokedAt"].startswith("2026-11-28T13:00:00")
+
+    again = await world.revoke(world.owner, issued["id"])
+    assert again["revokedAt"] == revoked["revokedAt"]
+    await expect_error(world.resolve(invitee, issued["token"]), 410, FellowshipErrorCode.INVITATION_REVOKED)
+
+
+@pytest.mark.asyncio
+async def test_resolve_distinguishes_expired_and_unknown_tokens_on_the_server_clock(monkeypatch) -> None:
+    world = World(monkeypatch)
+    invitee = world.end_users.add()
+    issued = await world.issue(world.owner, admission_policy="direct")
+
+    world.clock.now = START + timedelta(days=7) - timedelta(seconds=1)
+    assert (await world.resolve(invitee, issued["token"]))["viewerState"] == "can_join"
+
+    world.clock.now = START + timedelta(days=7)
+    await expect_error(world.resolve(invitee, issued["token"]), 410, FellowshipErrorCode.INVITATION_EXPIRED)
+    await expect_error(world.resolve(invitee, "no-such-token"), 404, FellowshipErrorCode.INVITATION_NOT_FOUND)
+
+
+@pytest.mark.asyncio
+async def test_invitation_ids_from_another_fellowship_are_not_found(monkeypatch) -> None:
+    world = World(monkeypatch)
+    other_id = uuid4()
+    world.fellowships.fellowships[other_id] = Fellowship(id=other_id, name="Elsewhere", discoverability=FellowshipDiscoverability.PRIVATE)
+    world.fellowships.memberships[(other_id, world.owner.id)] = FellowshipMembership(
+        id=uuid4(), fellowship_id=other_id, user_id=world.owner.id, role=FellowshipRole.OWNER, covenant_accepted_at=START
+    )
+    foreign = await world.issue(world.owner, admission_policy="direct")
+
+    await expect_error(world.revoke(world.owner, foreign["id"], fellowship_id=other_id), 404, FellowshipErrorCode.INVITATION_NOT_FOUND)
+    assert (await world.list_invitations(world.owner, fellowship_id=other_id))["items"] == []
+
+
+@pytest.mark.asyncio
+async def test_direct_invitation_admits_an_unassigned_member_after_explicit_covenant(monkeypatch) -> None:
+    world = World(monkeypatch)
+    invitee = world.end_users.add()
+    issued = await world.issue(world.owner, admission_policy="direct")
+    world.clock.now = START + timedelta(hours=2)
+
+    await expect_error(world.join(invitee, issued["token"], covenant_accepted=False), 400, FellowshipErrorCode.COVENANT_REQUIRED)
+    assert world.membership_of(invitee) is None
+
+    payload = await world.join(invitee, issued["token"])
+
+    assert payload["outcome"] == "admitted"
+    assert payload["application"] is None
+    assert payload["fellowship"]["id"] == str(world.fellowship_id)
+    assert payload["fellowship"]["role"] == "member"
+    assert payload["fellowship"]["covenantAcceptedAt"].startswith("2026-11-28T14:00:00")
+    assert world.membership_of(invitee).role == FellowshipRole.MEMBER
+
+
+@pytest.mark.asyncio
+async def test_one_direct_invitation_admits_several_people_until_capacity(monkeypatch) -> None:
+    world = World(monkeypatch, max_active_members=3)
+    issued = await world.issue(world.owner, admission_policy="direct")
+    first, second, third = world.end_users.add(), world.end_users.add(), world.end_users.add()
+
+    assert (await world.join(first, issued["token"]))["outcome"] == "admitted"
+    assert (await world.join(second, issued["token"]))["outcome"] == "admitted"
+    await expect_error(world.join(third, issued["token"]), 409, FellowshipErrorCode.FULL)
+    await expect_error(world.join(first, issued["token"]), 409, FellowshipErrorCode.ALREADY_MEMBER)
+    assert world.membership_of(third) is None
+
+
+@pytest.mark.asyncio
+async def test_expired_and_revoked_invitations_cannot_be_used_to_join(monkeypatch) -> None:
+    world = World(monkeypatch)
+    invitee = world.end_users.add()
+    expiring = await world.issue(world.owner, admission_policy="direct")
+    revoked = await world.issue(world.owner, admission_policy="approval", validity="permanent")
+    await world.revoke(world.owner, revoked["id"])
+    world.clock.now = START + timedelta(days=8)
+
+    await expect_error(world.join(invitee, expiring["token"]), 410, FellowshipErrorCode.INVITATION_EXPIRED)
+    await expect_error(world.join(invitee, revoked["token"]), 410, FellowshipErrorCode.INVITATION_REVOKED)
+    assert world.membership_of(invitee) is None
+    assert world.admission.applications == {}
+
+
+@pytest.mark.asyncio
+async def test_removed_person_cannot_reenter_until_restriction_is_lifted(monkeypatch) -> None:
+    world = World(monkeypatch)
+    removed = world.end_users.add()
+    world.admission.restrictions.add((world.fellowship_id, removed.id))
+    direct = await world.issue(world.owner, admission_policy="direct")
+    approval = await world.issue(world.owner, admission_policy="approval")
+
+    assert (await world.resolve(removed, direct["token"]))["viewerState"] == "reentry_restricted"
+    await expect_error(world.join(removed, direct["token"]), 409, FellowshipErrorCode.REENTRY_RESTRICTED)
+    await expect_error(world.join(removed, approval["token"]), 409, FellowshipErrorCode.REENTRY_RESTRICTED)
+
+    world.admission.restrictions.clear()
+    assert (await world.join(removed, direct["token"]))["fellowship"]["role"] == "member"
+
+
+@pytest.mark.asyncio
+async def test_approval_invitation_queues_one_application_per_person(monkeypatch) -> None:
+    world = World(monkeypatch)
+    invitee = world.end_users.add()
+    issued = await world.issue(world.owner, admission_policy="approval")
+
+    payload = await world.join(invitee, issued["token"])
+
+    assert payload["outcome"] == "pending_approval"
+    assert payload["fellowship"] is None
+    assert payload["application"]["status"] == "pending"
+    assert payload["application"]["userId"] == str(invitee.id)
+    assert world.membership_of(invitee) is None
+    assert (await world.resolve(invitee, issued["token"]))["viewerState"] == "pending_application"
+    await expect_error(world.join(invitee, issued["token"]), 409, FellowshipErrorCode.APPLICATION_PENDING)
+    assert len(world.admission.applications) == 1
+
+
+@pytest.mark.asyncio
+async def test_owner_approves_application_into_unassigned_membership(monkeypatch) -> None:
+    world = World(monkeypatch)
+    invitee = world.end_users.add()
+    issued = await world.issue(world.owner, admission_policy="approval")
+    application = (await world.join(invitee, issued["token"]))["application"]
+
+    queued = await world.list_applications(world.owner)
+    assert [item["id"] for item in queued["items"]] == [application["id"]]
+
+    world.clock.now = START + timedelta(days=1)
+    approved = await world.approve(world.owner, application["id"])
+
+    assert approved["status"] == "approved"
+    assert approved["decidedAt"].startswith("2026-11-29T12:00:00")
+    membership = world.membership_of(invitee)
+    assert membership.role == FellowshipRole.MEMBER
+    assert membership.covenant_accepted_at == START
+    assert (await world.list_applications(world.owner))["items"] == []
+    assert [item["status"] for item in (await world.list_applications(world.owner, status="all"))["items"]] == ["approved"]
+    await expect_error(world.approve(world.owner, application["id"]), 409, FellowshipErrorCode.APPLICATION_NOT_PENDING)
+
+
+@pytest.mark.asyncio
+async def test_approval_checks_capacity_when_admitting_not_when_applying(monkeypatch) -> None:
+    world = World(monkeypatch, max_active_members=2)
+    issued = await world.issue(world.owner, admission_policy="approval")
+    first, second = world.end_users.add(), world.end_users.add()
+    first_application = (await world.join(first, issued["token"]))["application"]
+    second_application = (await world.join(second, issued["token"]))["application"]
+
+    await world.approve(world.owner, first_application["id"])
+    await expect_error(world.approve(world.owner, second_application["id"]), 409, FellowshipErrorCode.FULL)
+
+    assert world.membership_of(second) is None
+    assert [item["id"] for item in (await world.list_applications(world.owner))["items"]] == [second_application["id"]]
+
+
+@pytest.mark.asyncio
+async def test_application_survives_invitation_revocation_and_can_be_rejected(monkeypatch) -> None:
+    world = World(monkeypatch)
+    invitee = world.end_users.add()
+    admin = world.member_with_role(FellowshipRole.ADMIN)
+    issued = await world.issue(world.owner, admission_policy="approval")
+    application = (await world.join(invitee, issued["token"]))["application"]
+    await world.revoke(world.owner, issued["id"])
+
+    rejected = await world.reject(admin, application["id"])
+
+    assert rejected["status"] == "rejected"
+    assert world.membership_of(invitee) is None
+    await expect_error(world.approve(world.owner, application["id"]), 409, FellowshipErrorCode.APPLICATION_NOT_PENDING)
+
+
+@pytest.mark.asyncio
+async def test_rejected_applicant_may_apply_again_through_a_valid_invitation(monkeypatch) -> None:
+    world = World(monkeypatch)
+    invitee = world.end_users.add()
+    issued = await world.issue(world.owner, admission_policy="approval")
+    first = (await world.join(invitee, issued["token"]))["application"]
+    await world.reject(world.owner, first["id"])
+
+    second = (await world.join(invitee, issued["token"]))["application"]
+
+    assert second["id"] != first["id"]
+    assert second["status"] == "pending"
+
+
+@pytest.mark.asyncio
+async def test_direct_admission_cancels_a_pending_application(monkeypatch) -> None:
+    world = World(monkeypatch)
+    invitee = world.end_users.add()
+    approval = await world.issue(world.owner, admission_policy="approval")
+    direct = await world.issue(world.owner, admission_policy="direct")
+    application = (await world.join(invitee, approval["token"]))["application"]
+
+    await world.join(invitee, direct["token"])
+
+    assert (await world.list_applications(world.owner))["items"] == []
+    assert [item["status"] for item in (await world.list_applications(world.owner, status="all"))["items"]] == ["cancelled"]
+    await expect_error(world.approve(world.owner, application["id"]), 409, FellowshipErrorCode.APPLICATION_NOT_PENDING)
+
+
+@pytest.mark.asyncio
+async def test_approval_refuses_applicant_restricted_after_applying(monkeypatch) -> None:
+    world = World(monkeypatch)
+    invitee = world.end_users.add()
+    issued = await world.issue(world.owner, admission_policy="approval")
+    application = (await world.join(invitee, issued["token"]))["application"]
+    world.admission.restrictions.add((world.fellowship_id, invitee.id))
+
+    await expect_error(world.approve(world.owner, application["id"]), 409, FellowshipErrorCode.REENTRY_RESTRICTED)
+    assert world.membership_of(invitee) is None
+
+
+@pytest.mark.asyncio
+async def test_only_owners_and_admins_review_applications_of_their_own_fellowship(monkeypatch) -> None:
+    world = World(monkeypatch)
+    invitee = world.end_users.add()
+    group_leader = world.member_with_role(FellowshipRole.GROUP_LEADER)
+    issued = await world.issue(world.owner, admission_policy="approval")
+    application = (await world.join(invitee, issued["token"]))["application"]
+    other_id = uuid4()
+    world.fellowships.fellowships[other_id] = Fellowship(id=other_id, name="Elsewhere", discoverability=FellowshipDiscoverability.PRIVATE)
+    other_owner = world.member_with_role(FellowshipRole.OWNER, fellowship_id=other_id)
+
+    await expect_error(world.list_applications(group_leader), 403, FellowshipErrorCode.PERMISSION_DENIED)
+    await expect_error(world.approve(group_leader, application["id"]), 403, FellowshipErrorCode.PERMISSION_DENIED)
+    await expect_error(world.reject(invitee, application["id"]), 403, FellowshipErrorCode.NOT_MEMBER)
+    await expect_error(world.approve(other_owner, application["id"], fellowship_id=other_id), 404, FellowshipErrorCode.APPLICATION_NOT_FOUND)
+    assert world.membership_of(invitee) is None
+
+
+@pytest.mark.asyncio
+async def test_list_applications_rejects_unknown_status_filter(monkeypatch) -> None:
+    world = World(monkeypatch)
+
+    await expect_error(world.list_applications(world.owner, status="waiting"), 400, FellowshipErrorCode.INVALID_APPLICATION_STATUS)
+
+
+@pytest.fixture
+def http_client():
+    """The admission routers on a FastAPI app with the repo's error envelope, backed by a World's real service."""
+    from dependency_injector import providers
+    from fastapi import FastAPI, Request
+    from fastapi.testclient import TestClient
+
+    from portal.container import Container
+    from portal.exceptions.api_error_response import api_exception_response
+    from portal.libs.depends.rate_limiters import WRITE_RATE_LIMITERS
+
+    container = Container()
+    container.wire(modules=["portal.routers.apis.v1.fellowship_admission"])
+    app = FastAPI()
+    app.include_router(admission_router_module.router, prefix="/api/v1/fellowships")
+    app.include_router(admission_router_module.invitation_router, prefix="/api/v1/fellowship-invitations")
+    app.dependency_overrides.update({dependency.dependency: lambda: None for dependency in WRITE_RATE_LIMITERS})
+
+    @app.exception_handler(ApiBaseException)
+    async def handle(request: Request, exc: ApiBaseException):
+        return api_exception_response(request, exc)
+
+    def build(world: World) -> TestClient:
+        container.fellowship_admission_service.override(providers.Object(world.service))
+        return TestClient(app)
+
+    yield build
+    container.unwire()
+
+
+@pytest.mark.asyncio
+async def test_http_join_parses_snake_case_body_and_renders_state_errors_as_json(monkeypatch, http_client) -> None:
+    world = World(monkeypatch)
+    invitee = world.end_users.add()
+    issued = await world.issue(world.owner, admission_policy="direct")
+    client = http_client(world)
+    world.act_as(invitee)
+
+    joined = client.post(f"/api/v1/fellowship-invitations/{issued['token']}/join", json={"covenant_accepted": True})
+    assert joined.status_code == 200
+    assert joined.json()["outcome"] == "admitted"
+    assert joined.json()["fellowship"]["role"] == "member"
+
+    again = client.post(f"/api/v1/fellowship-invitations/{issued['token']}/join", json={"covenant_accepted": True})
+    assert (again.status_code, again.json()["error_code"]) == (409, "FELLOWSHIP_ALREADY_MEMBER")
+
+    world.clock.now = START + timedelta(days=7)
+    expired = client.get(f"/api/v1/fellowship-invitations/{issued['token']}")
+    assert (expired.status_code, expired.json()["error_code"]) == (410, "FELLOWSHIP_INVITATION_EXPIRED")
+
+
+@pytest.mark.asyncio
+async def test_http_manager_routes_issue_list_and_revoke(monkeypatch, http_client) -> None:
+    world = World(monkeypatch)
+    client = http_client(world)
+    world.act_as(world.owner)
+    base = f"/api/v1/fellowships/{world.fellowship_id}"
+
+    issued = client.post(f"{base}/invitations", json={"admission_policy": "approval"})
+    assert issued.status_code == 200
+    assert issued.json()["validity"] == "7d"
+    assert client.get(f"{base}/invitations").json()["items"][0]["id"] == issued.json()["id"]
+    revoked = client.post(f"{base}/invitations/{issued.json()['id']}/revoke")
+    assert revoked.json()["status"] == "revoked"
+    assert client.get(f"{base}/applications", params={"status": "all"}).json() == {"items": []}

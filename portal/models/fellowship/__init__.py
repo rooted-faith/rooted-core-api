@@ -1,5 +1,5 @@
 """Fellowship schema ORM models (ADR 0017)."""
 
-from .fellowship import FellowshipFellowship, FellowshipMembership
+from .fellowship import FellowshipApplication, FellowshipFellowship, FellowshipInvitation, FellowshipMembership, FellowshipReentryRestriction
 
-__all__ = ["FellowshipFellowship", "FellowshipMembership"]
+__all__ = ["FellowshipApplication", "FellowshipFellowship", "FellowshipInvitation", "FellowshipMembership", "FellowshipReentryRestriction"]

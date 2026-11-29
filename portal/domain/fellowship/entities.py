@@ -6,7 +6,14 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from portal.domain.fellowship.constants import FellowshipDiscoverability, FellowshipRole
+from portal.domain.fellowship.constants import (
+    ApplicationStatus,
+    FellowshipDiscoverability,
+    FellowshipRole,
+    InvitationAdmissionPolicy,
+    InvitationStatus,
+    InvitationValidity,
+)
 
 
 class Fellowship(BaseModel):
@@ -44,3 +51,44 @@ class FellowshipMembershipSummary(BaseModel):
     role: FellowshipRole
     covenant_accepted_at: Optional[datetime] = None
     is_primary: bool = False
+
+
+class FellowshipInvitation(BaseModel):
+    """Reusable invitation; its link and QR code carry the same token."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    fellowship_id: UUID
+    token: str
+    admission_policy: InvitationAdmissionPolicy
+    validity: InvitationValidity
+    expires_at: Optional[datetime] = None
+    revoked_at: Optional[datetime] = None
+    created_at: datetime
+    created_by_user_id: Optional[UUID] = None
+
+    def status_at(self, now: datetime) -> InvitationStatus:
+        """Revocation wins over expiry; a permanent invitation never expires."""
+        if self.revoked_at is not None:
+            return InvitationStatus.REVOKED
+        if self.expires_at is not None and self.expires_at <= now:
+            return InvitationStatus.EXPIRED
+        return InvitationStatus.ACTIVE
+
+
+class FellowshipApplication(BaseModel):
+    """An invitee's request to be admitted through an approval invitation."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    fellowship_id: UUID
+    invitation_id: Optional[UUID] = None
+    user_id: UUID
+    display_name: Optional[str] = None
+    status: ApplicationStatus
+    covenant_accepted_at: datetime
+    created_at: datetime
+    decided_at: Optional[datetime] = None
+    decided_by_user_id: Optional[UUID] = None

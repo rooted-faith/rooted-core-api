@@ -37,3 +37,60 @@ class FellowshipMembership(ModelBase, AuditMixin, DeletedMixin):
     user_id = Column(UUID, sa.ForeignKey(AppUser.id, ondelete="CASCADE"), nullable=False, index=True, comment="FK to app.user.id (End user)")
     role = Column(sa.String(32), nullable=False, comment="owner|admin|group_leader|member")
     covenant_accepted_at = Column(sa.DateTime(timezone=True), nullable=True, comment="When the member explicitly accepted the Covenant; null until accepted")
+
+
+class FellowshipInvitation(ModelBase, AuditMixin, DeletedMixin):
+    """Reusable Fellowship invitation; its link and QR code carry the same token."""
+
+    __extra_table_args__ = (
+        sa.CheckConstraint("admission_policy IN ('direct', 'approval')", name="admission_policy"),
+        sa.CheckConstraint("validity IN ('7d', '30d', 'permanent')", name="validity"),
+        sa.CheckConstraint("(validity = 'permanent') = (expires_at IS NULL)", name="expires_at_matches_validity"),
+        {"comment": "Fellowship invitation (never Group-specific). Status is computed from revoked_at/expires_at on the server clock."},
+    )
+
+    fellowship_id = Column(UUID, sa.ForeignKey(FellowshipFellowship.id, ondelete="CASCADE"), nullable=False, index=True, comment="FK to fellowship.fellowship")
+    token = Column(sa.String(64), nullable=False, unique=True, comment="Shareable credential used by both the link and the QR code")
+    admission_policy = Column(sa.String(16), nullable=False, comment="direct|approval")
+    validity = Column(sa.String(16), nullable=False, comment="7d|30d|permanent")
+    expires_at = Column(sa.DateTime(timezone=True), nullable=True, comment="Server-authoritative expiry; null for permanent")
+    revoked_at = Column(sa.DateTime(timezone=True), nullable=True, comment="When revoked; invalidates link and QR together")
+    created_by_user_id = Column(UUID, sa.ForeignKey(AppUser.id, ondelete="SET NULL"), nullable=True, comment="Issuing End user (Owner/Admin)")
+    revoked_by_user_id = Column(UUID, sa.ForeignKey(AppUser.id, ondelete="SET NULL"), nullable=True, comment="Revoking End user (Owner/Admin)")
+
+
+class FellowshipApplication(ModelBase, AuditMixin, DeletedMixin):
+    """Admission application submitted through an approval invitation."""
+
+    __extra_table_args__ = (
+        sa.CheckConstraint("status IN ('pending', 'approved', 'rejected', 'cancelled')", name="status"),
+        sa.Index("uq_application_pending_user", "fellowship_id", "user_id", unique=True, postgresql_where=sa.text("status = 'pending' AND is_deleted = false")),
+        {"comment": "Fellowship admission application; capacity is checked when approved, not when submitted"},
+    )
+
+    fellowship_id = Column(UUID, sa.ForeignKey(FellowshipFellowship.id, ondelete="CASCADE"), nullable=False, index=True, comment="FK to fellowship.fellowship")
+    invitation_id = Column(UUID, sa.ForeignKey(FellowshipInvitation.id, ondelete="SET NULL"), nullable=True, comment="Invitation the application came through")
+    user_id = Column(UUID, sa.ForeignKey(AppUser.id, ondelete="CASCADE"), nullable=False, index=True, comment="Applicant End user (app.user.id)")
+    status = Column(sa.String(16), nullable=False, server_default="pending", comment="pending|approved|rejected|cancelled")
+    covenant_accepted_at = Column(sa.DateTime(timezone=True), nullable=False, comment="Explicit Covenant acceptance when applying")
+    decided_at = Column(sa.DateTime(timezone=True), nullable=True, comment="When approved, rejected, or cancelled")
+    decided_by_user_id = Column(
+        UUID, sa.ForeignKey(AppUser.id, ondelete="SET NULL"), nullable=True, comment="Deciding Owner/Admin; null when cancelled by admission"
+    )
+
+
+class FellowshipReentryRestriction(ModelBase, AuditMixin, DeletedMixin):
+    """Blocks invitation-based reentry after administrative removal until an Owner/Admin lifts it."""
+
+    __extra_table_args__ = (
+        sa.Index(
+            "uq_reentry_restriction_active", "fellowship_id", "user_id", unique=True, postgresql_where=sa.text("lifted_at IS NULL AND is_deleted = false")
+        ),
+        {"comment": "Reentry restriction created by administrative removal (ROO-129); admission refuses while lifted_at is null"},
+    )
+
+    fellowship_id = Column(UUID, sa.ForeignKey(FellowshipFellowship.id, ondelete="CASCADE"), nullable=False, index=True, comment="FK to fellowship.fellowship")
+    user_id = Column(UUID, sa.ForeignKey(AppUser.id, ondelete="CASCADE"), nullable=False, index=True, comment="Restricted End user (app.user.id)")
+    restricted_by_user_id = Column(UUID, sa.ForeignKey(AppUser.id, ondelete="SET NULL"), nullable=True, comment="Owner/Admin who removed the person")
+    lifted_at = Column(sa.DateTime(timezone=True), nullable=True, comment="When an Owner/Admin lifted the restriction; null while active")
+    lifted_by_user_id = Column(UUID, sa.ForeignKey(AppUser.id, ondelete="SET NULL"), nullable=True, comment="Owner/Admin who lifted the restriction")

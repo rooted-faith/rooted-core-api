@@ -80,11 +80,7 @@ class FellowshipRepository:
     async def admit_member_atomically(
         self, *, fellowship_id: UUID, user_id: UUID, role: str, max_active_members: int, covenant_accepted_at: Optional[datetime], membership_id: UUID
     ) -> bool:
-        lock_stmt = (
-            sa.select(FellowshipFellowship.id).where(FellowshipFellowship.id == fellowship_id).where(FellowshipFellowship.is_deleted == False).with_for_update()
-        )
-        locked_id = await self._session.fetchval(lock_stmt)
-        if locked_id is None:
+        if not await self.lock_fellowship(fellowship_id):
             return False
         active_count = await self.count_active_members(fellowship_id)
         if active_count >= max_active_members:
@@ -93,6 +89,15 @@ class FellowshipRepository:
             {"id": membership_id, "fellowship_id": fellowship_id, "user_id": user_id, "role": role, "covenant_accepted_at": covenant_accepted_at}
         )
         return True
+
+    async def lock_fellowship(self, fellowship_id: UUID) -> bool:
+        lock_stmt = (
+            sa.select(FellowshipFellowship.id).where(FellowshipFellowship.id == fellowship_id).where(FellowshipFellowship.is_deleted == False).with_for_update()
+        )
+        # Session fetch helpers run outside a transaction, where FOR UPDATE is released at once.
+        # execute() opens the request transaction first, so the lock is held until commit/rollback.
+        status = await self._session.execute(lock_stmt)
+        return status == "SELECT 1"
 
     async def accept_covenant(self, *, fellowship_id: UUID, user_id: UUID, accepted_at: datetime) -> Optional[FellowshipMembership]:
         membership = await self.get_membership(fellowship_id=fellowship_id, user_id=user_id)
