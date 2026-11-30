@@ -4,9 +4,9 @@ Agents must **not** add, modify, or delete files under `alembic/versions/`. The 
 
 ## Status
 
-**Revision not generated yet.** Until it is, `POST /api/v1/fellowships/{id}/publications/{id}/reports` and every `/admin/api/v1/support/fellowship-reports` route fail (the repository reads and writes `fellowship.report`), and the real-PostgreSQL report tests skip with a pointer to this file. Every other route is unaffected.
+**Revision generated:** `alembic/versions/2026_11_30_1325-67d8cf189e7f.py` (revises `3f610080f65a`). Autogenerate produced exactly the table with its four FKs, three CHECKs, four indexes (the unique one with its `postgresql_where`), the table comment, and the `status_changed_by_user_id` comment change; the downgrade reverses them. Local round-trip (`upgrade` / `downgrade -1` / `upgrade`) succeeded; `alembic check` reported no new upgrade operations. Report repository and HTTP tests: 19 passed with none skipped. On a database without this revision, `POST /api/v1/fellowships/{id}/publications/{id}/reports` and every `/admin/api/v1/support/fellowship-reports` route fail, and the real-PostgreSQL report tests skip with a pointer to this file. Every other route is unaffected.
 
-Before handing over, the ORM table was created from the models on a local database outside Alembic, `tests/infrastructure/persistence/repositories/fellowship/test_fellowship_report_repository.py` ran 4 passed (retries, concurrent reviews, the queue SQL, the composite FK, and CHECKs), and the table was dropped again. That local database is back at `3f610080f65a` with no `fellowship.report`.
+Still to do per environment after deploy: step 6 (`init-rbac`).
 
 ## Goal
 
