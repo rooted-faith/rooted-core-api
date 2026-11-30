@@ -4,9 +4,9 @@ Agents must **not** add, modify, or delete files under `alembic/versions/`. The 
 
 ## Status
 
-**Revision not generated yet.** Current head is `59fa033ffd5c` (ROO-139).
+**Revision generated:** `alembic/versions/2026_11_30_1248-3f610080f65a.py` (`3f610080f65a`, revises `59fa033ffd5c`).
 
-The agent checked the delta on a throwaway database: `alembic upgrade head`, then the DDL below. All 108 tests in `tests/infrastructure/persistence/repositories/fellowship` passed there, including the 3 new preference tests. `alembic check` then showed only comment differences for the new table, because the reference DDL has no comments. The throwaway database was dropped afterwards.
+Validated on the local database: `upgrade head` → `downgrade -1` → `upgrade head` all succeeded. All 108 tests in `tests/infrastructure/persistence/repositories/fellowship` passed, including the 3 new preference tests (no skips). `alembic check` reports no new upgrade operations.
 
 ## Goal
 
