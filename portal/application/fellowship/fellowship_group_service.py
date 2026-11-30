@@ -25,7 +25,14 @@ from portal.application.fellowship.succession import refuse_losing_last_group_le
 from portal.domain.app.ports import EndUserRepositoryPort
 from portal.domain.fellowship.constants import DEFAULT_FELLOWSHIP_MAX_GROUP_MEMBERS, FELLOWSHIP_MANAGER_ROLES, FellowshipErrorCode, FellowshipRole, GroupStatus
 from portal.domain.fellowship.entities import FellowshipGroup, FellowshipMember
-from portal.domain.fellowship.ports import FellowshipCapacitySettingsPort, FellowshipGroupRepositoryPort, FellowshipRepositoryPort
+from portal.domain.fellowship.notifications import FellowshipNotificationEvent, NotificationType
+from portal.domain.fellowship.ports import (
+    FellowshipCapacitySettingsPort,
+    FellowshipGroupRepositoryPort,
+    FellowshipNotificationPublisherPort,
+    FellowshipRepositoryPort,
+    NullFellowshipNotificationPublisher,
+)
 from portal.exceptions.responses import BadRequestException, ConflictErrorException, ForbiddenException, NotFoundException, UnauthorizedException
 from portal.libs.tracing.distributed_trace import distributed_trace
 
@@ -46,12 +53,14 @@ class FellowshipGroupService:
         group_repository: FellowshipGroupRepositoryPort,
         capacity_settings: FellowshipCapacitySettingsPort,
         clock: Optional[Callable[[], datetime]] = None,
+        notifications: Optional[FellowshipNotificationPublisherPort] = None,
     ):
         self._end_user_repository = end_user_repository
         self._fellowship_repository = fellowship_repository
         self._group_repository = group_repository
         self._capacity_settings = capacity_settings
         self._clock = clock or (lambda: datetime.now(UTC))
+        self._notifications = notifications or NullFellowshipNotificationPublisher()
 
     # --- Access ----------------------------------------------------------------------------
 
@@ -95,6 +104,12 @@ class FellowshipGroupService:
     async def _max_group_members(self) -> int:
         value = await self._capacity_settings.get_max_group_members()
         return value if value > 0 else DEFAULT_FELLOWSHIP_MAX_GROUP_MEMBERS
+
+    def _notify_member(self, notification_type: NotificationType, *, actor: FellowshipMember, target: FellowshipMember) -> None:
+        """Tell the affected member their Group or role changed. Callers publish only after a real change, so a repeat sends nothing."""
+        self._notifications.publish(
+            FellowshipNotificationEvent(type=notification_type, fellowship_id=target.fellowship_id, actor_user_id=actor.user_id, subject_user_id=target.user_id)
+        )
 
     # --- Results ---------------------------------------------------------------------------
 
@@ -215,7 +230,7 @@ class FellowshipGroupService:
     @distributed_trace()
     async def create_group(self, *, auth_user_id: UUID, command: CreateGroupCommand) -> GroupDetailResult:
         """Create a Group with its first Group Leader, so no operating Group starts without one."""
-        await self._lock_and_require_manager(auth_user_id=auth_user_id, fellowship_id=command.fellowship_id)
+        caller = await self._lock_and_require_manager(auth_user_id=auth_user_id, fellowship_id=command.fellowship_id)
         leader = await self._require_target(fellowship_id=command.fellowship_id, user_id=command.leader_user_id)
         if leader.group_id is not None:
             raise ConflictErrorException(detail="This person already belongs to a Group", error_code=FellowshipErrorCode.MEMBER_ALREADY_GROUPED.value)
@@ -223,12 +238,15 @@ class FellowshipGroupService:
         await self._group_repository.insert_group(group.model_dump(exclude={"archived_at"}))
         leader_role = FellowshipRole.GROUP_LEADER if leader.role == FellowshipRole.MEMBER else leader.role
         await self._group_repository.update_member(membership_id=leader.membership_id, role=leader_role, group_id=group.id)
+        self._notify_member(
+            NotificationType.MEMBER_ROLE_CHANGED if leader_role != leader.role else NotificationType.MEMBER_GROUP_CHANGED, actor=caller, target=leader
+        )
         return await self._group_detail(group)
 
     @distributed_trace()
     async def assign_member(self, *, auth_user_id: UUID, command: AssignGroupMemberCommand) -> MemberResult:
         """Place an Unassigned Member in a Group. Moving someone already in a Group is `transfer_member`."""
-        await self._lock_and_require_manager(auth_user_id=auth_user_id, fellowship_id=command.fellowship_id)
+        caller = await self._lock_and_require_manager(auth_user_id=auth_user_id, fellowship_id=command.fellowship_id)
         group = await self._require_group(fellowship_id=command.fellowship_id, group_id=command.group_id)
         target = await self._require_target(fellowship_id=command.fellowship_id, user_id=command.user_id)
         if target.group_id == group.id:
@@ -238,6 +256,7 @@ class FellowshipGroupService:
             raise ConflictErrorException(detail="This person already belongs to a Group", error_code=FellowshipErrorCode.MEMBER_ALREADY_GROUPED.value)
         await self._refuse_when_group_full(group)
         await self._group_repository.update_member(membership_id=target.membership_id, role=target.role, group_id=group.id)
+        self._notify_member(NotificationType.MEMBER_GROUP_CHANGED, actor=caller, target=target)
         return await self._read_member(fellowship_id=command.fellowship_id, user_id=target.user_id)
 
     @staticmethod
@@ -256,7 +275,7 @@ class FellowshipGroupService:
         Publications stay with the Group they were addressed to. A `group_leader` arrives as a `member`:
         leading the new Group is a separate appointment. Owners/Admins keep their role and lead the Group they join.
         """
-        await self._lock_and_require_manager(auth_user_id=auth_user_id, fellowship_id=command.fellowship_id)
+        caller = await self._lock_and_require_manager(auth_user_id=auth_user_id, fellowship_id=command.fellowship_id)
         target = await self._require_target(fellowship_id=command.fellowship_id, user_id=command.user_id)
         group = None if command.group_id is None else await self._require_group(fellowship_id=command.fellowship_id, group_id=command.group_id)
         if target.group_id == command.group_id:
@@ -267,6 +286,7 @@ class FellowshipGroupService:
         new_role = FellowshipRole.MEMBER if target.role == FellowshipRole.GROUP_LEADER else target.role
         await refuse_losing_last_group_leader(self._group_repository, target, role=new_role, group_id=command.group_id)
         await self._group_repository.update_member(membership_id=target.membership_id, role=new_role, group_id=command.group_id)
+        self._notify_member(NotificationType.MEMBER_GROUP_CHANGED, actor=caller, target=target)
         return await self._read_member(fellowship_id=command.fellowship_id, user_id=target.user_id)
 
     @distributed_trace()
@@ -275,13 +295,16 @@ class FellowshipGroupService:
 
         Archiving is the authorized way an operating Group stops needing a Group Leader. Archiving again changes nothing.
         """
-        await self._lock_and_require_manager(auth_user_id=auth_user_id, fellowship_id=fellowship_id)
+        caller = await self._lock_and_require_manager(auth_user_id=auth_user_id, fellowship_id=fellowship_id)
         group = await self._require_group(fellowship_id=fellowship_id, group_id=group_id)
         if group.status == GroupStatus.ACTIVE:
+            released = [member for member in await self._group_repository.list_members(fellowship_id) if member.group_id == group.id]
             archived_at = self._clock()
             await self._group_repository.archive_group(group_id=group.id, archived_at=archived_at)
             await self._group_repository.release_group_members(group.id)
             group = group.model_copy(update={"archived_at": archived_at})
+            for member in released:
+                self._notify_member(NotificationType.MEMBER_GROUP_CHANGED, actor=caller, target=member)
         return await self._group_detail(group)
 
     # --- Roles -----------------------------------------------------------------------------
@@ -315,6 +338,7 @@ class FellowshipGroupService:
                 raise ConflictErrorException(detail="A Group Leader must belong to a Group", error_code=FellowshipErrorCode.GROUP_REQUIRED.value)
             await refuse_losing_last_group_leader(self._group_repository, target, role=new_role, group_id=target.group_id)
             await self._group_repository.update_member(membership_id=target.membership_id, role=new_role, group_id=target.group_id)
+            self._notify_member(NotificationType.MEMBER_ROLE_CHANGED, actor=caller, target=target)
         return await self._read_member(fellowship_id=command.fellowship_id, user_id=target.user_id)
 
     @distributed_trace()
@@ -329,6 +353,7 @@ class FellowshipGroupService:
         # Demote first: at most one active Owner may exist at any moment (uq_membership_one_owner).
         await self._group_repository.update_member(membership_id=caller.membership_id, role=FellowshipRole.ADMIN, group_id=caller.group_id)
         await self._group_repository.update_member(membership_id=successor.membership_id, role=FellowshipRole.OWNER, group_id=successor.group_id)
+        self._notify_member(NotificationType.MEMBER_ROLE_CHANGED, actor=caller, target=successor)
         return OwnershipTransferResult(
             previous_owner=await self._read_member(fellowship_id=command.fellowship_id, user_id=caller.user_id),
             owner=await self._read_member(fellowship_id=command.fellowship_id, user_id=successor.user_id),

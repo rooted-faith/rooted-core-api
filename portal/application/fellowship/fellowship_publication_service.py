@@ -97,8 +97,15 @@ from portal.domain.fellowship.gathering_occurrences import (
     rule_for_date,
 )
 from portal.domain.fellowship.gatherings import GatheringRuleError, build_gathering
+from portal.domain.fellowship.notifications import FellowshipNotificationEvent, NotificationType
 from portal.domain.fellowship.policies import can_interact_in_group
-from portal.domain.fellowship.ports import FellowshipGroupRepositoryPort, FellowshipRepositoryPort, PublicationRepositoryPort
+from portal.domain.fellowship.ports import (
+    FellowshipGroupRepositoryPort,
+    FellowshipNotificationPublisherPort,
+    FellowshipRepositoryPort,
+    NullFellowshipNotificationPublisher,
+    PublicationRepositoryPort,
+)
 from portal.domain.fellowship.publication_policies import (
     can_comment,
     can_edit_publication,
@@ -163,12 +170,14 @@ class FellowshipPublicationService:
         group_repository: FellowshipGroupRepositoryPort,
         publication_repository: PublicationRepositoryPort,
         clock: Optional[Callable[[], datetime]] = None,
+        notifications: Optional[FellowshipNotificationPublisherPort] = None,
     ):
         self._end_user_repository = end_user_repository
         self._fellowship_repository = fellowship_repository
         self._group_repository = group_repository
         self._publication_repository = publication_repository
         self._clock = clock or (lambda: datetime.now(UTC))
+        self._notifications = notifications or NullFellowshipNotificationPublisher()
 
     # --- Access ----------------------------------------------------------------------------
 
@@ -203,6 +212,20 @@ class FellowshipPublicationService:
         if publication is None or not can_read_publication(caller, publication, groups):
             raise NotFoundException(detail="Publication not found", error_code=FellowshipErrorCode.PUBLICATION_NOT_FOUND.value)
         return publication, groups
+
+    def _notify(
+        self, notification_type: NotificationType, *, actor: FellowshipMember, publication: Publication, occurrence_date: Optional[date] = None
+    ) -> None:
+        """Publish after the write; the audience and author are resolved again at delivery from what committed."""
+        self._notifications.publish(
+            FellowshipNotificationEvent(
+                type=notification_type,
+                fellowship_id=publication.fellowship_id,
+                actor_user_id=actor.user_id,
+                publication_id=publication.id,
+                occurrence_date=occurrence_date,
+            )
+        )
 
     # --- Results ---------------------------------------------------------------------------
 
@@ -525,6 +548,11 @@ class FellowshipPublicationService:
             rsvp_counts=RsvpCounts() if gathering is not None and gathering.schedule == GatheringSchedule.ONE_TIME else None,
         )
         await self._publication_repository.insert_publication(publication)
+        # Announcements and One-time gatherings/activities push; ordinary Posts, Shares, and Regular gatherings never do.
+        if kind == PublicationKind.ANNOUNCEMENT:
+            self._notify(NotificationType.ANNOUNCEMENT_PUBLISHED, actor=caller, publication=publication)
+        elif publication.is_one_time_gathering:
+            self._notify(NotificationType.GATHERING_PUBLISHED, actor=caller, publication=publication)
         return self._result(caller, publication, groups, has_prayed=False)
 
     @distributed_trace()
@@ -564,6 +592,9 @@ class FellowshipPublicationService:
         # Only a One-time gathering's arrangement is replaced here; an unchanged Regular arrangement needs no write.
         if gathering is not None and publication.gathering is not None and publication.gathering.schedule == GatheringSchedule.ONE_TIME:
             await self._publication_repository.update_gathering(publication_id=publication.id, gathering=gathering)
+            # Only a real change of time, place, or link notifies; a text edit or a repeated save does not.
+            if gathering != publication.gathering:
+                self._notify(NotificationType.GATHERING_SCHEDULE_CHANGED, actor=caller, publication=publication)
         return await self._reread(caller, publication.id)
 
     @distributed_trace()
@@ -677,6 +708,7 @@ class FellowshipPublicationService:
         if not can_pray(caller, publication, groups):
             raise ForbiddenException(detail="You cannot pray for this request", error_code=FellowshipErrorCode.PERMISSION_DENIED.value)
         await self._publication_repository.add_prayer(publication_id=publication.id, user_id=caller.user_id)
+        self._notify(NotificationType.PRAYER_RECEIVED, actor=caller, publication=publication)
         return await self._reread(caller, publication.id)
 
     # --- Gatherings -----------------------------------------------------------------------
@@ -897,6 +929,10 @@ class FellowshipPublicationService:
             await self._publication_repository.upsert_occurrence_exception(
                 publication_id=publication.id, fellowship_id=publication.fellowship_id, exception=new_exception
             )
+        # A retried change finds the same exception already stored and notifies nobody again.
+        if new_exception not in exceptions:
+            change = NotificationType.GATHERING_CANCELLED if action == OccurrenceChangeAction.CANCEL else NotificationType.GATHERING_SCHEDULE_CHANGED
+            self._notify(change, actor=caller, publication=publication, occurrence_date=command.original_date)
         return preview
 
     @distributed_trace()
@@ -916,6 +952,7 @@ class FellowshipPublicationService:
         exceptions = await self._publication_repository.list_occurrence_exceptions(command.publication_id)
         preview, new_version = self._plan_rule_change(gathering, versions, exceptions, command)
         await self._publication_repository.insert_rule_version(publication_id=publication.id, fellowship_id=publication.fellowship_id, version=new_version)
+        self._notify(NotificationType.GATHERING_SCHEDULE_CHANGED, actor=caller, publication=publication)
         return preview
 
     # --- Comments and Encouragements -------------------------------------------------------
@@ -967,6 +1004,7 @@ class FellowshipPublicationService:
             created_at=self._clock(),
         )
         await self._publication_repository.insert_comment(comment)
+        self._notify(NotificationType.COMMENT_CREATED, actor=caller, publication=publication)
         return self._comment_result(caller, comment)
 
     @distributed_trace()
