@@ -57,6 +57,7 @@ class RootContainer(containers.DeclarativeContainer):
     devotion_service = app.devotion_service
     end_user_provisioning_service = app.end_user_provisioning_service
     preferences_service = app.preferences_service
+    account_deletion_service = app.account_deletion_service
     fellowship_service = app.fellowship_service
     fellowship_admission_service = app.fellowship_admission_service
     fellowship_group_service = app.fellowship_group_service

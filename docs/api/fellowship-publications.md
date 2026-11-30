@@ -135,7 +135,7 @@ Every route needs a signed-in End user (`Authorization: Bearer …`), except the
 - `audience.groups` is empty for `scope: "fellowship"`. Group `status` is `active` or `archived`.
 - `visibility` is `internal` or `public`. Only a Fellowship-wide Post, Announcement, or Gathering is ever `public`.
 - `status` is `active` or `hidden`. Only Owners, Admins, and the author ever receive `hidden`.
-- `author` is `null` once the author's account is deleted (retained Announcements, ROO-148). `displayName` may be `null`.
+- `author` is `null` once the author's account is deleted: only Announcements and Gatherings are retained, and the App shows "此帳號已刪除" ([account-deletion.md](account-deletion.md)). `displayName` may be `null`.
 - `prayer` is `null` for every kind but `prayer`. `gathering` is `null` for every kind but `gathering`. `rsvp` is `null` for every kind but a One-time gathering.
 - `commentCount` counts comments not withdrawn. It and `prayer.prayerCount` are `null` when the caller reads the publication only through the own-content path (see Comments).
 - `viewer` comes from the same rules the server enforces. Use it to show or hide actions; the server still checks every request. `canPray` is `false` once `hasPrayed` is `true`. `canRsvp` is `true` only for a One-time gathering the caller may answer (it stays `true` after answering, since a new answer replaces the old one). `canReport` is `true` for every reader except the author ([fellowship-reports.md](fellowship-reports.md)); it stays `true` after reporting, since a repeat returns the same report.
@@ -472,7 +472,7 @@ All under `/api/v1/public/fellowships/{fellowship_id}`. No `Authorization` heade
 ```
 
 - `kind` is `post`, `announcement`, or `gathering`. `gathering` is `null` for every kind but `gathering`. Its `online` is always `null`, even for `online` and `hybrid` gatherings; show "online — ask the organizer" or similar instead of a link.
-- `author` is `null` once the author's account is deleted (ROO-148); `displayName` may be `null`.
+- `author` is `null` once the author's account is deleted ([account-deletion.md](account-deletion.md)); `displayName` may be `null`.
 
 **Public publication page**: `{"items": [/* Public publication */], "page": 0, "pageSize": 20, "total": 1, "totalPages": 1}`, pinned first, then newest.
 
@@ -540,4 +540,3 @@ The usual error envelope: `{"detail": "…", "error_code": "…"}`. Every refusa
 - Un-hiding, and reporting or hiding single comments. Reports and the platform moderation queue are in [fellowship-reports.md](fellowship-reports.md) (ROO-145).
 - Editing a comment, replies, and listing who prayed.
 - Notifications for new Announcements, One-time gatherings, and gathering changes (ROO-143, ROO-150), and the author's comment and prayer notifications. Posts and Shares never push.
-- Account deletion and the "此帳號已刪除" author label (ROO-148).

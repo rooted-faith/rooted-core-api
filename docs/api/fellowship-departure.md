@@ -17,7 +17,7 @@ Every route needs a signed-in End user (`Authorization: Bearer …`). Responses 
   | Dissolve the Fellowship | Yes | No | No | No |
 
 - **Nobody removes the Owner.** The Owner leaves only after transferring ownership, or ends the Fellowship by dissolving it.
-- **Succession.** Leaving or removal that would leave an operating Group with no Group Leader is refused with `FELLOWSHIP_LAST_GROUP_LEADER`. Appoint another leader or archive the Group first. Account deletion is a separate exception (ROO-148).
+- **Succession.** Leaving or removal that would leave an operating Group with no Group Leader is refused with `FELLOWSHIP_LAST_GROUP_LEADER`. Appoint another leader or archive the Group first. Account deletion is a separate exception ([account-deletion.md](account-deletion.md)).
 - **Leaving ends all access.** A person who leaves or is removed loses every Fellowship read and write at once, including their own earlier publications. Public content stays governed by its own public visibility.
 - **Voluntary departure** creates no restriction. The person may rejoin through any valid invitation, following its direct/approval policy.
 - **Removal** creates a reentry restriction. Every invitation refuses that person (`FELLOWSHIP_REENTRY_RESTRICTED`; the invitation preview shows `viewerState: "reentry_restricted"`) until an Owner/Admin lifts it. Lifting does not readmit them: they still join through an invitation.
@@ -109,5 +109,5 @@ The author's own-publication path after a Group transfer (view and withdraw, no 
 
 ## Not in this contract
 
-- Account deletion and the Awaiting Group Leader exception (ROO-148).
+- Account deletion and the Awaiting Group Leader exception: [account-deletion.md](account-deletion.md).
 - Notifications for removal, transfer, or dissolution (ROO-143).

@@ -9,6 +9,7 @@ from uuid import UUID
 from pydantic import BaseModel, Field
 
 from portal.domain.app.constants import WeekStart
+from portal.domain.app.entities import ContributionCounts, GroupAwaitingLeader, OwnedFellowship
 
 
 class ProvisionIdentityResult(BaseModel):
@@ -29,3 +30,12 @@ class PreferencesResult(BaseModel):
     reminder_time: Optional[time] = Field(default=None)
     reminder_enabled: bool = Field(...)
     week_start: WeekStart = Field(...)
+
+
+class AccountDeletionImpactResult(BaseModel):
+    """What deleting the caller's account would do, for the confirmation screen (ROO-148)."""
+
+    can_delete: bool = Field(..., description="False while the End user still owns an operating Fellowship")
+    owned_fellowships: list[OwnedFellowship] = Field(default_factory=list)
+    groups_awaiting_leader: list[GroupAwaitingLeader] = Field(default_factory=list)
+    contributions: ContributionCounts
