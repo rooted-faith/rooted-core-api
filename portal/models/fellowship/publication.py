@@ -65,7 +65,12 @@ class FellowshipPublication(ModelBase, AuditMixin, DeletedMixin):
     pinned_at = Column(sa.DateTime(timezone=True), nullable=True, comment="Announcements only: when pinned; null when not pinned")
     pinned_by_user_id = Column(UUID, sa.ForeignKey(AppUser.id, ondelete="SET NULL"), nullable=True, comment="End user who pinned it")
     status_changed_at = Column(sa.DateTime(timezone=True), nullable=True, comment="When withdrawn or hidden")
-    status_changed_by_user_id = Column(UUID, sa.ForeignKey(AppUser.id, ondelete="SET NULL"), nullable=True, comment="Author who withdrew or manager who hid")
+    status_changed_by_user_id = Column(
+        UUID,
+        sa.ForeignKey(AppUser.id, ondelete="SET NULL"),
+        nullable=True,
+        comment="Author who withdrew or Fellowship manager who hid; null when a platform Admin User hid it (the report records who)",
+    )
     prayer_outcome = Column(sa.String(16), nullable=True, comment="Prayer requests only: ongoing|answered; withdrawal is status, never an outcome")
     answered_at = Column(sa.DateTime(timezone=True), nullable=True, comment="When the author marked the Prayer request answered")
     answer_note = Column(sa.Text, nullable=True, comment="Optional author note on how the prayer was answered")

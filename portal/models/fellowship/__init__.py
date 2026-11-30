@@ -21,6 +21,7 @@ from .publication import (
     FellowshipPublicationGathering,
     FellowshipPublicationPrayer,
 )
+from .report import FellowshipReport
 
 __all__ = [
     "FellowshipApplication",
@@ -40,4 +41,5 @@ __all__ = [
     "FellowshipPublicationGathering",
     "FellowshipPublicationPrayer",
     "FellowshipReentryRestriction",
+    "FellowshipReport",
 ]

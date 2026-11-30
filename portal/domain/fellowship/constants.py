@@ -80,6 +80,13 @@ class FellowshipErrorCode(str, Enum):
     PUBLIC_PUBLICATION_NOT_ALLOWED = "FELLOWSHIP_PUBLIC_PUBLICATION_NOT_ALLOWED"
     INVALID_OCCURRENCE_RANGE = "FELLOWSHIP_INVALID_OCCURRENCE_RANGE"
     INVALID_NOTIFICATION_CATEGORY = "FELLOWSHIP_INVALID_NOTIFICATION_CATEGORY"
+    INVALID_REPORT_REASON = "FELLOWSHIP_INVALID_REPORT_REASON"
+    OWN_PUBLICATION_REPORT = "FELLOWSHIP_OWN_PUBLICATION_REPORT"
+    REPORT_NOT_FOUND = "FELLOWSHIP_REPORT_NOT_FOUND"
+    INVALID_REPORT_STATUS = "FELLOWSHIP_INVALID_REPORT_STATUS"
+    INVALID_REPORT_DECISION = "FELLOWSHIP_INVALID_REPORT_DECISION"
+    REPORT_ALREADY_REVIEWED = "FELLOWSHIP_REPORT_ALREADY_REVIEWED"
+    PUBLICATION_WITHDRAWN = "FELLOWSHIP_PUBLICATION_WITHDRAWN"
 
 
 FELLOWSHIP_MANAGER_ROLES = frozenset({FellowshipRole.OWNER, FellowshipRole.ADMIN})
@@ -329,3 +336,37 @@ GATHERING_OCCURRENCE_PREVIEW_WEEKS_DEFAULT = 8
 GATHERING_OCCURRENCE_PREVIEW_WEEKS_MAX = 26
 # Anonymous occurrence reads (ROO-139) expand at most this many days, so nobody can ask for centuries of meetings.
 PUBLIC_OCCURRENCE_RANGE_MAX_DAYS = 366
+
+
+class ReportReason(str, Enum):
+    """Why a Member reports a publication (ROO-145). Declaration order is the order clients show."""
+
+    SPAM = "spam"
+    HARASSMENT = "harassment"
+    HATE = "hate"
+    SEXUAL_CONTENT = "sexual_content"
+    VIOLENCE_OR_HARM = "violence_or_harm"
+    OTHER = "other"
+
+
+class ReportStatus(str, Enum):
+    """A report waits `open` for one platform review; `dismissed` and `content_hidden` are final.
+
+    A report never changes the publication by itself: only a reviewer's `hide` decision (or a Fellowship
+    manager's own hide) does.
+    """
+
+    OPEN = "open"
+    DISMISSED = "dismissed"
+    CONTENT_HIDDEN = "content_hidden"
+
+
+class ReportDecision(str, Enum):
+    """A platform Admin User's review: leave the publication as it is, or hide the whole publication."""
+
+    DISMISS = "dismiss"
+    HIDE = "hide"
+
+
+REPORT_DETAILS_MAX_LENGTH = 1000
+REPORT_REVIEW_NOTE_MAX_LENGTH = 1000

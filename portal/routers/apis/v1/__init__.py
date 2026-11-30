@@ -16,6 +16,7 @@ from .fellowship_departure import router as fellowship_departure_router
 from .fellowship_groups import router as fellowship_groups_router
 from .fellowship_notification_preferences import router as fellowship_notification_preferences_router
 from .fellowship_publications import router as fellowship_publications_router
+from .fellowship_reports import router as fellowship_reports_router
 from .public_fellowship_publications import router as public_fellowship_publications_router
 from .push import router as push_router
 from .user import router as user_router
@@ -32,6 +33,7 @@ router.include_router(fellowship_groups_router, prefix="/fellowships", tags=["Fe
 router.include_router(fellowship_departure_router, prefix="/fellowships", tags=["Fellowship departure and dissolution"])
 router.include_router(fellowship_publications_router, prefix="/fellowships", tags=["Fellowship publications"])
 router.include_router(fellowship_care_router, prefix="/fellowships", tags=["Fellowship Member care"])
+router.include_router(fellowship_reports_router, prefix="/fellowships", tags=["Fellowship reports"])
 router.include_router(fellowship_notification_preferences_router, prefix="/fellowships", tags=["Fellowship notification preferences"])
 router.include_router(fellowship_invitation_router, prefix="/fellowship-invitations", tags=["Fellowship admission"])
 router.include_router(public_fellowship_publications_router, prefix="/public/fellowships", tags=["Public Fellowship publications"])

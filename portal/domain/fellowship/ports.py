@@ -13,6 +13,7 @@ from portal.domain.fellowship.constants import (
     PrayerOutcome,
     PublicationKind,
     PublicationStatus,
+    ReportStatus,
     RsvpAnswer,
 )
 from portal.domain.fellowship.entities import (
@@ -27,6 +28,8 @@ from portal.domain.fellowship.entities import (
     FellowshipMembershipSummary,
     FellowshipNotificationPreference,
     FellowshipReentryRestriction,
+    FellowshipReport,
+    FellowshipReportRecord,
     Gathering,
     GatheringOccurrenceException,
     GatheringRuleVersion,
@@ -185,8 +188,11 @@ class PublicationRepositoryPort(Protocol):
 
     async def update_content(self, *, publication_id: UUID, title: Optional[str], body: str, lesson_date: Optional[date], edited_at: datetime) -> None: ...
 
-    async def set_status(self, *, publication_id: UUID, status: PublicationStatus, changed_at: datetime, changed_by_user_id: UUID) -> None:
-        """Withdraw or hide; a withdrawn or hidden publication is also unpinned."""
+    async def set_status(self, *, publication_id: UUID, status: PublicationStatus, changed_at: datetime, changed_by_user_id: Optional[UUID]) -> None:
+        """Withdraw or hide; a withdrawn or hidden publication is also unpinned. A withdrawn one never changes again.
+
+        `changed_by_user_id` is the End user who acted; None when a platform Admin User hid it (the report records who).
+        """
         ...
 
     async def set_pinned(self, *, publication_id: UUID, pinned_at: Optional[datetime], pinned_by_user_id: Optional[UUID]) -> None: ...
@@ -306,4 +312,31 @@ class PrimaryFellowshipStorePort(Protocol):
 
     async def clear_primary_fellowship(self, *, fellowship_id: UUID, user_id: Optional[UUID] = None) -> None:
         """Clear the preference wherever it names this Fellowship: for one End user, or for everyone when `user_id` is None."""
+        ...
+
+
+class FellowshipReportRepositoryPort(Protocol):
+    """Persistence for reports on publications (ROO-145). Nothing here changes a publication."""
+
+    async def insert_report(self, report: FellowshipReport) -> FellowshipReport:
+        """Insert an open report, or return the reporter's report already open on the same publication.
+
+        Retries and concurrent duplicates never add a second open report (unique per pair in the database).
+        """
+        ...
+
+    async def get_report(self, report_id: UUID) -> Optional[FellowshipReportRecord]: ...
+
+    async def list_reports(self, *, status: ReportStatus, page: int, page_size: int) -> tuple[list[FellowshipReportRecord], int]:
+        """One page of the platform queue: open reports oldest first, reviewed ones most recently reviewed first."""
+        ...
+
+    async def resolve_report(self, *, report_id: UUID, status: ReportStatus, reviewed_at: datetime, admin_user_id: UUID, note: Optional[str]) -> bool:
+        """Move one open report to `status`. Returns False when it is no longer open (someone reviewed it first)."""
+        ...
+
+    async def resolve_open_reports(
+        self, *, publication_id: UUID, status: ReportStatus, reviewed_at: datetime, admin_user_id: UUID, note: Optional[str]
+    ) -> None:
+        """Move every report still open on the publication to `status` (a hide answers them all)."""
         ...

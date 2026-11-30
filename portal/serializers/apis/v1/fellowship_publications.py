@@ -115,6 +115,7 @@ class PublicationViewerResponse(BaseModel):
     can_edit: bool = Field(..., serialization_alias="canEdit")
     can_withdraw: bool = Field(..., serialization_alias="canWithdraw")
     can_hide: bool = Field(..., serialization_alias="canHide")
+    can_report: bool = Field(..., serialization_alias="canReport", description="Any reader but the author; Group Leaders report what they may not hide")
     can_pin: bool = Field(..., serialization_alias="canPin")
     can_comment: bool = Field(..., serialization_alias="canComment")
     can_pray: bool = Field(..., serialization_alias="canPray", description="False once the caller has prayed")

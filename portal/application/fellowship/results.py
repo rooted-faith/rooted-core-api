@@ -25,6 +25,8 @@ from portal.domain.fellowship.constants import (
     PublicationKind,
     PublicationStatus,
     PublicationVisibility,
+    ReportReason,
+    ReportStatus,
     RsvpAnswer,
     Weekday,
 )
@@ -204,6 +206,7 @@ class PublicationViewerResult(BaseModel):
     can_edit: bool
     can_withdraw: bool
     can_hide: bool
+    can_report: bool
     can_pin: bool
     can_comment: bool
     can_pray: bool
@@ -462,3 +465,75 @@ class NotificationPreferencesResult(BaseModel):
     fellowship_id: UUID
     paused: bool
     categories: list[NotificationCategorySettingResult] = Field(default_factory=list)
+
+
+class ReportReceiptResult(BaseModel):
+    """What the reporter gets back: their own report, nothing about the publication beyond its id."""
+
+    id: UUID
+    publication_id: UUID
+    reason: ReportReason
+    status: ReportStatus
+    created_at: datetime
+
+
+class ReportTargetResult(BaseModel):
+    """Where the reported publication lives and its current state."""
+
+    fellowship_id: UUID
+    fellowship_name: Optional[str] = None
+    publication_id: UUID
+    kind: PublicationKind
+    status: PublicationStatus
+    audience_scope: AudienceScope
+    visibility: PublicationVisibility
+
+
+class ReportSummaryResult(BaseModel):
+    """One row of the platform moderation queue. The reporter is not part of the queue."""
+
+    id: UUID
+    reason: ReportReason
+    status: ReportStatus
+    created_at: datetime
+    reviewed_at: Optional[datetime] = None
+    target: ReportTargetResult
+    open_report_count: int
+
+
+class ReportPageResult(BaseModel):
+    items: list[ReportSummaryResult]
+    page: int
+    page_size: int
+    total: int
+    total_pages: int
+
+
+class ReportReporterResult(BaseModel):
+    """Shown to platform Admin Users only; never to the author or Fellowship managers."""
+
+    user_id: UUID
+    display_name: Optional[str] = None
+
+
+class ReportedContentResult(BaseModel):
+    """The publication exactly as its author wrote it; review never rewrites it."""
+
+    title: Optional[str] = None
+    body: str
+    lesson_date: Optional[date] = None
+    author: Optional[PublicationAuthorResult] = None
+    audience: AudienceResult
+    created_at: datetime
+    edited_at: Optional[datetime] = None
+    gathering: Optional[GatheringResult] = None
+
+
+class ReportDetailResult(ReportSummaryResult):
+    """A report with what platform review needs to decide."""
+
+    details: Optional[str] = None
+    review_note: Optional[str] = None
+    reviewed_by_admin_user_id: Optional[UUID] = None
+    reporter: Optional[ReportReporterResult] = None
+    content: Optional[ReportedContentResult] = Field(default=None, description="null once the author withdrew it or it is gone")

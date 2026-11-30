@@ -253,3 +253,28 @@ class UpdateCareTrackingCommand(BaseModel):
     fellowship_id: UUID
     user_id: UUID
     status: str
+
+
+class ReportPublicationCommand(BaseModel):
+    """A Member reports a publication they read; the reporter is the caller, never a submitted id."""
+
+    fellowship_id: UUID
+    publication_id: UUID
+    reason: str
+    details: Optional[str] = None
+
+
+class ReportListQuery(BaseModel):
+    """The platform moderation queue: one status at a time, open by default."""
+
+    status: str = "open"
+    page: int = Field(default=0, ge=0)
+    page_size: int = Field(default=20, ge=1, le=100)
+
+
+class ReviewReportCommand(BaseModel):
+    """A platform Admin User's decision on one open report."""
+
+    report_id: UUID
+    decision: str
+    note: Optional[str] = None

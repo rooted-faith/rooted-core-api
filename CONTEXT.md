@@ -143,7 +143,7 @@ An author's removal of their own publication. Nobody reads it afterwards. The au
 _Avoid_: managers withdrawing another author's content, treating withdrawal as an answered Prayer request
 
 **Hiding (隱藏)**:
-A Fellowship manager's moderation of a whole publication without rewriting it. Owners and Admins may hide anything in their Fellowship; a Group Leader only publications addressed solely to their own Group. The author and Owners/Admins still see a hidden publication.
+A Fellowship manager's moderation of a whole publication without rewriting it. Owners and Admins may hide anything in their Fellowship; a Group Leader only publications addressed solely to their own Group and reports anything wider. A platform Admin User may also hide a reported publication from the moderation queue. The author and Owners/Admins still see a hidden publication.
 _Avoid_: editing another author's text, per-Group hiding of a multi-Group publication
 
 **Member care (成員關懷)**:
@@ -292,8 +292,9 @@ _Avoid_: Social network, OAuth client, treating a free-form string as the provid
 A durable binding from an **Identity provider** subject (and optional provider tenant) to one **Auth credential**. One credential may have many links across providers; at most one active link per credential per provider; each provider subject binds to at most one credential. Used to recognize the same person on later sign-ins — not an OAuth token store and not a product profile. For **Google**, the provider subject is the account’s stable IdP user id (same across Rooted’s different OAuth clients such as admin console vs the app); Rooted does **not** create one Google Identity link per client application. For **End user** sign-in via Google or Apple (ADR 0008), a first successful Identity-provider sign-in may create the Auth credential and End user; for **Admin User** sign-in it only binds to an already-admin credential, and only via **Google** in the admin console. A first Admin Google success that matches by verified email creates the link; later sign-ins resolve primarily by provider subject.
 _Avoid_: OAuth session, social account, third-party login (as the noun for the row), storing provider access/refresh tokens as the purpose of this concept, matching Admin sign-in by email alone after a link exists, Admin Apple Identity links as a product path, one Google Identity link per OAuth client id
 
-**Report**:
-User flag on fellowship content (prayer, share, etc.) with reason code — feeds moderation queue in v1.
+**Report (檢舉)**:
+A Member's confidential flag on one Fellowship publication they can read, with a reason code, sent to the platform moderation queue (ROO-145). The author and Fellowship managers never learn who reported or that a report exists. A report alone never hides, deletes, or suspends anything; a platform Admin User reviews it and either dismisses it or hides the whole publication.
+_Avoid_: a Fellowship-App review queue, automatic action after N reports, reporting your own publication (withdraw it; after rejoining, earlier publications are no longer your own), Fellowship roles granting platform review
 
 **Sync**:
 Client ↔ server reconciliation for v1 accounts — not a second product surface; respects journal privacy rules on server.

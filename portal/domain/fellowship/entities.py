@@ -27,6 +27,8 @@ from portal.domain.fellowship.constants import (
     PublicationKind,
     PublicationStatus,
     PublicationVisibility,
+    ReportReason,
+    ReportStatus,
     Weekday,
     leads_group,
 )
@@ -387,3 +389,39 @@ class FellowshipNotificationPreference(BaseModel):
 
     def is_enabled(self, category: NotificationCategory) -> bool:
         return bool(getattr(self, category.value))
+
+
+class FellowshipReport(BaseModel):
+    """A Member's confidential report on one publication (ROO-145).
+
+    It points at its target (Fellowship and publication) rather than copying it, so platform review sees
+    the publication as it is now. The reporter's identity never reaches the author or Fellowship managers;
+    a report alone never hides, deletes, or suspends anything.
+    """
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    fellowship_id: UUID
+    publication_id: UUID
+    reporter_user_id: Optional[UUID] = Field(default=None, description="Reporting End user; null after account deletion")
+    reporter_membership_id: Optional[UUID] = Field(default=None, description="Membership the report was made under")
+    reason: ReportReason
+    details: Optional[str] = None
+    status: ReportStatus = ReportStatus.OPEN
+    created_at: datetime
+    reviewed_at: Optional[datetime] = None
+    reviewed_by_admin_user_id: Optional[UUID] = Field(default=None, description="Platform Admin User (auth.user.id) who reviewed it")
+    review_note: Optional[str] = None
+
+
+class FellowshipReportRecord(FellowshipReport):
+    """A report with the target context platform review needs, read in one query."""
+
+    fellowship_name: Optional[str] = Field(default=None, description="Kept for dissolved Fellowships too")
+    publication_kind: PublicationKind
+    publication_status: PublicationStatus
+    publication_audience_scope: AudienceScope
+    publication_visibility: PublicationVisibility
+    reporter_display_name: Optional[str] = None
+    open_report_count: int = Field(default=0, description="Open reports on the same publication, this one included")

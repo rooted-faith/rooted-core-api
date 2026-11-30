@@ -109,3 +109,25 @@ def test_prayer_and_comment_tables_hang_off_one_publication() -> None:
     assert comment_fks == {("publication_id", "fellowship_id"): "CASCADE", ("author_user_id",): "CASCADE", ("author_membership_id",): "SET NULL"}
     [prayer_user_fk] = FellowshipPublicationPrayer.__table__.columns["user_id"].foreign_keys
     assert prayer_user_fk.ondelete == "CASCADE"
+
+
+def test_report_table_keeps_its_target_in_one_fellowship_and_one_open_report_per_reporter() -> None:
+    from portal.domain.fellowship.constants import ReportReason, ReportStatus
+    from portal.models.fellowship import FellowshipReport
+
+    table = FellowshipReport.__table__
+    assert (table.schema, FellowshipReport.__tablename__) == ("fellowship", "report")
+    target_fks = {tuple(element.parent.name for element in fk.elements): fk for fk in table.foreign_key_constraints}
+    assert target_fks[("publication_id", "fellowship_id")].ondelete == "CASCADE"
+    [reviewer] = table.columns["reviewed_by_admin_user_id"].foreign_keys
+    assert (reviewer.target_fullname, reviewer.ondelete) == ("auth.user.id", "SET NULL")
+    [reporter] = table.columns["reporter_user_id"].foreign_keys
+    assert (reporter.target_fullname, reporter.ondelete) == ("app.user.id", "SET NULL")
+    checks = {constraint.name: str(constraint.sqltext) for constraint in table.constraints if constraint.name and constraint.name.startswith("ck_")}
+    assert all(f"'{reason.value}'" in checks["ck_report_reason"] for reason in ReportReason)
+    assert all(f"'{status.value}'" in checks["ck_report_status"] for status in ReportStatus)
+    assert "ck_report_reviewed_at_matches_status" in checks
+    [open_pair] = [index for index in table.indexes if index.name == "uq_report_open_publication_reporter"]
+    assert open_pair.unique and [column.name for column in open_pair.columns] == ["publication_id", "reporter_user_id"]
+    # The report points at the publication; it never copies the author's text.
+    assert not {"body", "title", "author_user_id"} & set(table.columns.keys())
