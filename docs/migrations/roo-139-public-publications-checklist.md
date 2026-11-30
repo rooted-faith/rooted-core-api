@@ -4,9 +4,7 @@ Agents must **not** add, modify, or delete files under `alembic/versions/`. The 
 
 ## Status
 
-**Revision not generated yet.** Until it is applied, every publication read and write fails (the repository selects and inserts `fellowship.publication.visibility`), and the real-PostgreSQL publication tests skip with a pointer to this file.
-
-Agent verification on a local database: the DDL below was applied by hand, the Fellowship test suites passed (including the new real-PostgreSQL public-list and CHECK tests), and `alembic check` reported only the two comment differences (column and table comments, which the hand DDL left out), so autogenerate should produce exactly this delta. The hand DDL was then dropped again, leaving the database at `e3fe501edc90`.
+**Revision generated:** `alembic/versions/2026_11_30_1057-59fa033ffd5c.py` (revises `e3fe501edc90`). Autogenerate produced exactly the column, both CHECKs, the partial index with its `postgresql_where`, and the table comment; the downgrade drops them in reverse order. Local round-trip (`upgrade` / `downgrade -1` / `upgrade`) succeeded; `alembic check` reported no new upgrade operations. Fellowship infrastructure and HTTP tests: 491 passed with none skipped. On a database without this revision, every publication read and write fails (the repository selects and inserts `fellowship.publication.visibility`), and the real-PostgreSQL publication tests skip with a pointer to this file.
 
 ## Goal
 
