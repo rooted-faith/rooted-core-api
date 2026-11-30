@@ -11,7 +11,17 @@ from uuid import UUID
 
 import sqlalchemy as sa
 
-from portal.domain.fellowship.constants import AudienceScope, CommentStatus, GatheringSchedule, PrayerOutcome, PublicationKind, PublicationStatus, RsvpAnswer
+from portal.domain.fellowship.constants import (
+    PUBLIC_PUBLICATION_KINDS,
+    AudienceScope,
+    CommentStatus,
+    GatheringSchedule,
+    PrayerOutcome,
+    PublicationKind,
+    PublicationStatus,
+    PublicationVisibility,
+    RsvpAnswer,
+)
 from portal.domain.fellowship.entities import (
     Gathering,
     GatheringCoordinates,
@@ -132,7 +142,7 @@ def _occurrence_exception_from_row(row) -> GatheringOccurrenceException:
 
 
 class FellowshipPublicationRepository:
-    """Persist publications; `list_readable` is the SQL form of `can_read_publication`."""
+    """Persist publications; `list_readable` is the SQL form of `can_read_publication`, `list_public` of `can_read_publicly`."""
 
     def __init__(self, session: Session):
         self._session = session
@@ -169,6 +179,7 @@ class FellowshipPublicationRepository:
                 FellowshipPublication.lesson_date,
                 FellowshipPublication.audience_scope,
                 audience_group_ids.label("audience_group_ids"),
+                FellowshipPublication.visibility,
                 FellowshipPublication.status,
                 FellowshipPublication.pinned_at,
                 FellowshipPublication.created_at,
@@ -197,6 +208,7 @@ class FellowshipPublicationRepository:
                 body=publication.body,
                 lesson_date=publication.lesson_date,
                 audience_scope=publication.audience_scope.value,
+                visibility=publication.visibility.value,
                 status=publication.status.value,
                 prayer_outcome=None if publication.prayer_outcome is None else publication.prayer_outcome.value,
                 created_at=publication.created_at,
@@ -306,6 +318,26 @@ class FellowshipPublicationRepository:
             query = query.where(FellowshipPublication.kind == kind.value)
         if pinned is not None:
             query = query.where(FellowshipPublication.pinned_at.isnot(None) if pinned else FellowshipPublication.pinned_at.is_(None))
+        return await self._page(query, gathering_schedule=gathering_schedule, page=page, page_size=page_size)
+
+    async def list_public(
+        self, *, fellowship_id: UUID, kind: Optional[PublicationKind], gathering_schedule: Optional[GatheringSchedule], page: int, page_size: int
+    ) -> tuple[list[Publication], int]:
+        """The SQL form of `can_read_publicly`: active, public, Fellowship-wide, publicly publishable kinds only."""
+        query = (
+            self._select()
+            .where(FellowshipPublication.fellowship_id == fellowship_id)
+            .where(FellowshipPublication.visibility == PublicationVisibility.PUBLIC.value)
+            .where(FellowshipPublication.status == PublicationStatus.ACTIVE.value)
+            .where(FellowshipPublication.audience_scope == AudienceScope.FELLOWSHIP.value)
+            .where(FellowshipPublication.kind.in_([item.value for item in PUBLIC_PUBLICATION_KINDS]))
+        )
+        if kind is not None:
+            query = query.where(FellowshipPublication.kind == kind.value)
+        return await self._page(query, gathering_schedule=gathering_schedule, page=page, page_size=page_size)
+
+    async def _page(self, query, *, gathering_schedule: Optional[GatheringSchedule], page: int, page_size: int) -> tuple[list[Publication], int]:
+        """Narrow to one Gathering schedule if asked, then one page in the shared order: pinned first, then newest first."""
         if gathering_schedule is not None:
             query = query.where(
                 sa.select(sa.literal_column("1"))

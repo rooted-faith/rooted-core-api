@@ -17,6 +17,7 @@ from portal.domain.fellowship.constants import (
     PRAYER_ANSWER_NOTE_MAX_LENGTH,
     PUBLICATION_BODY_MAX_LENGTH,
     PUBLICATION_TITLE_MAX_LENGTH,
+    PublicationVisibility,
 )
 
 
@@ -73,6 +74,10 @@ class PublishRequest(BaseModel):
     body: str = Field(..., min_length=1, max_length=PUBLICATION_BODY_MAX_LENGTH)
     lesson_date: Optional[date] = Field(default=None, description="Shares only: the Daily lesson's calendar date this Share responds to")
     audience: AudienceRequest
+    visibility: str = Field(
+        default=PublicationVisibility.INTERNAL.value,
+        description="internal | public. public: Owners/Admins only, Fellowship-wide Posts, Announcements, and Gatherings only; fixed once published",
+    )
     gathering: Optional[GatheringRequest] = Field(default=None, description="Gatherings only, and required for them")
 
 
@@ -241,6 +246,7 @@ class PublicationResponse(BaseModel):
     body: str
     lesson_date: Optional[date] = Field(default=None, serialization_alias="lessonDate")
     audience: AudienceResponse
+    visibility: str = Field(..., description="internal | public (public also serves a reduced copy to anyone)")
     author: Optional[PublicationAuthorResponse] = None
     status: str = Field(..., description="active | hidden (hidden is shown only to Owners, Admins, and the author)")
     is_pinned: bool = Field(..., serialization_alias="isPinned")
@@ -272,6 +278,9 @@ class AudienceOptionsResponse(BaseModel):
     fellowship_wide: bool = Field(..., serialization_alias="fellowshipWide")
     groups: list[AudienceGroupOptionResponse]
     multiple_groups: bool = Field(..., serialization_alias="multipleGroups", description="Whether several of `groups` may be chosen together")
+    can_publish_publicly: bool = Field(
+        ..., serialization_alias="canPublishPublicly", description="Whether a Fellowship-wide publication of this kind may be public"
+    )
     visible_to_managers: bool = Field(..., serialization_alias="visibleToManagers")
 
 
@@ -314,3 +323,32 @@ class CommentResponse(BaseModel):
 class CommentPageResponse(PaginationBaseResponseModel):
     total_pages: int = Field(..., serialization_alias="totalPages")
     items: list[CommentResponse] = Field(default_factory=list)
+
+
+class PublicFellowshipResponse(BaseModel):
+    id: UUID
+    name: str
+
+
+class PublicAuthorResponse(BaseModel):
+    display_name: Optional[str] = Field(default=None, serialization_alias="displayName")
+
+
+class PublicPublicationResponse(BaseModel):
+    """The reduced copy anyone may read. No audience, status, comments, prayer, RSVP, viewer actions, or End user ids."""
+
+    id: UUID
+    fellowship: PublicFellowshipResponse
+    kind: str = Field(..., description="post | announcement | gathering")
+    title: Optional[str] = None
+    body: str
+    author: Optional[PublicAuthorResponse] = Field(default=None, description="null once the author's account is deleted")
+    is_pinned: bool = Field(..., serialization_alias="isPinned")
+    created_at: datetime = Field(..., serialization_alias="createdAt")
+    edited_at: Optional[datetime] = Field(default=None, serialization_alias="editedAt")
+    gathering: Optional[GatheringResponse] = Field(default=None, description="Gatherings only: the arrangement, never attendance")
+
+
+class PublicPublicationPageResponse(PaginationBaseResponseModel):
+    total_pages: int = Field(..., serialization_alias="totalPages")
+    items: list[PublicPublicationResponse] = Field(default_factory=list)

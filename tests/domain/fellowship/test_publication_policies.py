@@ -5,13 +5,14 @@ from uuid import uuid4
 
 import pytest
 
-from portal.domain.fellowship.constants import AudienceScope, FellowshipRole, PublicationKind, PublicationStatus
+from portal.domain.fellowship.constants import AudienceScope, FellowshipRole, PublicationKind, PublicationStatus, PublicationVisibility
 from portal.domain.fellowship.entities import FellowshipGroup, FellowshipMember, Publication
 from portal.domain.fellowship.publication_policies import (
     can_edit_publication,
     can_hide_publication,
     can_pin_publication,
     can_read_publication,
+    can_read_publicly,
     can_withdraw_publication,
     may_publish,
     may_publish_publicly,
@@ -107,6 +108,18 @@ def test_only_posts_announcements_and_gatherings_may_ever_be_public(kind) -> Non
     assert may_publish_publicly(OWNER, kind, WIDE) is eligible
     assert not may_publish_publicly(OWNER, kind, GROUPS)
     assert not may_publish_publicly(LEADER_A, kind, WIDE)
+
+
+@pytest.mark.parametrize("status", list(PublicationStatus))
+@pytest.mark.parametrize("kind", list(PublicationKind))
+@pytest.mark.parametrize("visibility", list(PublicationVisibility))
+def test_only_active_public_fellowship_wide_eligible_kinds_are_publicly_readable(status, kind, visibility) -> None:
+    wide = publication(OWNER, kind=kind, status=status).model_copy(update={"visibility": visibility})
+    grouped = publication(OWNER, kind=kind, groups=[A], status=status).model_copy(update={"visibility": visibility})
+    expected = visibility == PublicationVisibility.PUBLIC and status == PublicationStatus.ACTIVE and kind in {POST, ANNOUNCEMENT, PublicationKind.GATHERING}
+
+    assert can_read_publicly(wide) is expected
+    assert not can_read_publicly(grouped)
 
 
 def test_an_owner_or_admin_leading_a_group_keeps_manager_reach() -> None:

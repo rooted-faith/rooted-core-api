@@ -1,8 +1,8 @@
 # Fellowship publications: HTTP contract
 
-Contract for Posts, Shares, Announcements, Prayer requests, and Gatherings with explicit audiences, and for prayer, RSVPs, and comments on them ([ADR 0017](../adr/0017-fellowship-and-group-boundaries.md), ROO-131, ROO-133, ROO-135, ROO-137). The Flutter lists, composers, and homepage summaries (ROO-132), the Prayer wall and comment journeys (ROO-134), the gathering journeys (ROO-136), and the API specification in `rooted-docs` depend on this page. Persistence rollout steps are in [docs/migrations/roo-131-fellowship-publications-checklist.md](../migrations/roo-131-fellowship-publications-checklist.md), [docs/migrations/roo-133-fellowship-prayer-comments-checklist.md](../migrations/roo-133-fellowship-prayer-comments-checklist.md), [docs/migrations/roo-135-fellowship-gatherings-checklist.md](../migrations/roo-135-fellowship-gatherings-checklist.md), and [docs/migrations/roo-137-gathering-occurrence-changes-checklist.md](../migrations/roo-137-gathering-occurrence-changes-checklist.md). Group membership, transfer, and archive are in [fellowship-groups.md](fellowship-groups.md); leaving and removal are in [fellowship-departure.md](fellowship-departure.md).
+Contract for Posts, Shares, Announcements, Prayer requests, and Gatherings with explicit audiences, and for prayer, RSVPs, and comments on them ([ADR 0017](../adr/0017-fellowship-and-group-boundaries.md), ROO-131, ROO-133, ROO-135, ROO-137), and for public publishing with anonymous reduced reads (ROO-139). The Flutter lists, composers, and homepage summaries (ROO-132), the Prayer wall and comment journeys (ROO-134), the gathering journeys (ROO-136), the public publishing and anonymous reading journeys (ROO-140), and the API specification in `rooted-docs` depend on this page. Persistence rollout steps are in [docs/migrations/roo-131-fellowship-publications-checklist.md](../migrations/roo-131-fellowship-publications-checklist.md), [docs/migrations/roo-133-fellowship-prayer-comments-checklist.md](../migrations/roo-133-fellowship-prayer-comments-checklist.md), [docs/migrations/roo-135-fellowship-gatherings-checklist.md](../migrations/roo-135-fellowship-gatherings-checklist.md), [docs/migrations/roo-137-gathering-occurrence-changes-checklist.md](../migrations/roo-137-gathering-occurrence-changes-checklist.md), and [docs/migrations/roo-139-public-publications-checklist.md](../migrations/roo-139-public-publications-checklist.md). Group membership, transfer, and archive are in [fellowship-groups.md](fellowship-groups.md); leaving and removal are in [fellowship-departure.md](fellowship-departure.md).
 
-Every route needs a signed-in End user (`Authorization: Bearer …`). Responses are camelCase JSON with no `data` wrapper. Requests may use snake_case. The author is always the caller; no request carries an author, role, or actor.
+Every route needs a signed-in End user (`Authorization: Bearer …`), except the [public reads](#public-reads-no-sign-in), which need none. Responses are camelCase JSON with no `data` wrapper. Requests may use snake_case. The author is always the caller; no request carries an author, role, or actor.
 
 ## Rules
 
@@ -32,7 +32,13 @@ Every route needs a signed-in End user (`Authorization: Bearer …`). Responses 
 - **Pinning** applies to active Announcements only, by anyone who may publish an Announcement to that audience. Lists show pinned items first (most recently pinned first), then newest first. Withdrawing or hiding unpins.
 - **Shares and Daily lessons.** A Share may carry `lesson_date`, the calendar date of the Daily lesson it responds to ([ADR 0010](../adr/0010-calendar-daily-lesson-remove-series-and-plans.md)). Other kinds refuse it. The server stores the date only; it never copies Lesson note text, journals, or personal prayers. A Share is always written explicitly by its author.
 - **Archive.** An archived Group accepts no new publications, edits, pins, comments, prayer, or outcome changes. A publication with **any** archived audience Group counts as archived for these, even if its other Groups still operate. Its history (text, comments, prayer count) stays with it and is never copied to replacement Groups.
-- **Public reading.** Nothing here is public yet (ROO-139). The rule is already fixed in the domain (`may_publish_publicly`): only Owners and Admins, only a Fellowship-wide audience, and only Posts, Announcements, and Gatherings. **Prayer requests and Shares are never public.** Today any `scope` other than `fellowship` or `groups`, including `public`, is `400 FELLOWSHIP_INVALID_AUDIENCE`.
+- **Visibility.** Every publication is `internal` (the default) or `public`, chosen when it is published. Public is **not** an audience: a public publication is Fellowship-wide inside the Fellowship, read by members exactly like any other Fellowship-wide one, and **also** served as a reduced copy to anyone through the [public reads](#public-reads-no-sign-in). `scope: "public"` stays `400 FELLOWSHIP_INVALID_AUDIENCE`.
+  - **Only Owners and Admins** publish publicly (`403 FELLOWSHIP_PERMISSION_DENIED` for anyone else).
+  - **Only Posts, Announcements, and Gatherings, and only Fellowship-wide.** **Prayer requests and Shares are never public**, and neither is a single- or multi-Group audience, whoever publishes: `400 FELLOWSHIP_PUBLIC_PUBLICATION_NOT_ALLOWED`. The database refuses such a row too.
+  - **Fixed once published.** Editing never changes visibility (`visibility` in an edit body is `422`), so no existing publication, internal or Group-restricted, converts to public. To reach the public, publish a new publication; the old one keeps its comments.
+  - **Fellowship discoverability never overrides it.** A private Fellowship's public publication is publicly readable; a public Fellowship's internal publications never are.
+  - Hiding or withdrawing a public publication removes its public copy at once. Leaving the Fellowship does not; public reading is independent of membership.
+  - `GET …/audience-options` returns `canPublishPublicly` for the caller and kind.
 - **Concurrency.** Publish, edit, withdraw, hide, pin, pray, outcome changes, RSVPs, and comment add/withdraw lock the Fellowship row first, the same lock Group transfer and archive take. Nothing can land in a Group that is being archived, and an author being transferred cannot edit in between.
 
 ### Prayer requests
@@ -82,7 +88,7 @@ Every route needs a signed-in End user (`Authorization: Bearer …`). Responses 
   - Who may answer: anyone who may comment (below). Hidden: `409 FELLOWSHIP_PUBLICATION_HIDDEN`. Any archived audience Group: `409 FELLOWSHIP_GROUP_ARCHIVED`. The own-content path: `403 FELLOWSHIP_PERMISSION_DENIED`.
   - An answer belongs to the membership it was given under, like authorship. `rsvp.counts` counts answers whose membership is still active: someone who leaves stops counting, and rejoining does **not** bring their old answer back (`viewerAnswer` is `null` until they answer again). Someone transferred to another Group keeps their answer in the count, though they can no longer read the gathering. `counts` is `null` on the own-content path. `rsvp.viewerAnswer` is the caller's own answer. **No route lists who answered.**
 - **Lists.** `GET …/publications?kind=gathering` lists Gatherings; `gathering_schedule=regular` or `one_time` narrows to one schedule (and implies Gatherings). Order is the shared one (pinned first, then newest).
-- **Public representation (later).** `gathering` holds only the arrangement (schedule, time zone, destination, join link) so ROO-139 can reuse it as is. `rsvp`, comments, and counts are internal and will be omitted from public reads.
+- **Public representation.** A public Gathering's public copy carries `gathering` (schedule, time zone, destination, join link) exactly as members see it, plus its occurrences for a Regular gathering. `rsvp`, comments, and every count are omitted (see [Public reads](#public-reads-no-sign-in)).
 
 ### Comments and Encouragements
 
@@ -113,6 +119,7 @@ Every route needs a signed-in End user (`Authorization: Bearer …`). Responses 
     "groups": [{"id": "0193…", "name": "Young adults", "status": "active"}],
     "visibleToManagers": true
   },
+  "visibility": "internal",
   "author": {"userId": "0193…", "displayName": "Lydia"},
   "status": "active",
   "isPinned": false,
@@ -126,6 +133,7 @@ Every route needs a signed-in End user (`Authorization: Bearer …`). Responses 
 ```
 
 - `audience.groups` is empty for `scope: "fellowship"`. Group `status` is `active` or `archived`.
+- `visibility` is `internal` or `public`. Only a Fellowship-wide Post, Announcement, or Gathering is ever `public`.
 - `status` is `active` or `hidden`. Only Owners, Admins, and the author ever receive `hidden`.
 - `author` is `null` once the author's account is deleted (retained Announcements, ROO-148). `displayName` may be `null`.
 - `prayer` is `null` for every kind but `prayer`. `gathering` is `null` for every kind but `gathering`. `rsvp` is `null` for every kind but a One-time gathering.
@@ -258,11 +266,12 @@ A Regular gathering (in person, address not resolved to coordinates):
   "fellowshipWide": false,
   "groups": [{"id": "0193…", "name": "Young adults"}],
   "multipleGroups": false,
+  "canPublishPublicly": false,
   "visibleToManagers": true
 }
 ```
 
-`groups` lists the operating Groups the caller may target. `multipleGroups` says whether several of them may be chosen together (Owners and Admins only).
+`groups` lists the operating Groups the caller may target. `multipleGroups` says whether several of them may be chosen together (Owners and Admins only). `canPublishPublicly` says whether a Fellowship-wide publication of this kind may be `public` (Owners and Admins, Posts, Announcements, and Gatherings only); a composer offers the public choice only then, and only with the Fellowship-wide audience.
 
 ## Routes
 
@@ -293,11 +302,12 @@ Filters only narrow what the caller may read.
   "title": "Saturday picnic",
   "body": "Bring a friend.",
   "lesson_date": null,
-  "audience": {"scope": "groups", "group_ids": ["0193…"]}
+  "audience": {"scope": "groups", "group_ids": ["0193…"]},
+  "visibility": "internal"
 }
 ```
 
-`title` is optional (up to 120 characters; blank becomes `null`), except that a Gathering needs one. `body` is 1–5000 characters and may not be blank. `lesson_date` is for Shares only. `gathering` is for Gatherings only, and required for them:
+`visibility` is optional: `internal` (default) or `public` (see [Rules](#rules)); it can never be changed afterwards. `title` is optional (up to 120 characters; blank becomes `null`), except that a Gathering needs one. `body` is 1–5000 characters and may not be blank. `lesson_date` is for Shares only. `gathering` is for Gatherings only, and required for them:
 
 ```json
 {
@@ -436,13 +446,60 @@ The body replaces all three fields. Unknown fields are refused (`422`), includin
 
 `POST /publications/{publication_id}/comments/{comment_id}/withdraw` → `204`. Idempotent for the author.
 
+## Public reads (no sign-in)
+
+All under `/api/v1/public/fellowships/{fellowship_id}`. No `Authorization` header is needed, and none is used: the response is the same for everyone, signed in or not, member or not. These routes are **GET only** and rate-limited per client. Like every `/api` route (Bible reading included), they sit behind the App support gate, so the App still sends its usual platform and build headers ([app-support-policy.md](app-support-policy.md)).
+
+- **What is public.** Only active publications published `public`: hidden, withdrawn, internal, Group-restricted, Prayer requests, and Shares are `404 FELLOWSHIP_PUBLICATION_NOT_FOUND`, the same as an id that never existed or belongs to another Fellowship. A dissolved or unknown Fellowship is `404 FELLOWSHIP_NOT_FOUND`. Discoverability plays no part.
+- **What is omitted.** Comments and their count, prayer data, RSVP counts and answers, the audience, `status`, `visibility`, `viewer` actions, and every End user id. Membership, attendance, care, and invitation data never appear. The author shows as a display name only.
+- **No interaction.** Reading publicly grants nothing else. Commenting, prayer, RSVPs, and every change use the member routes above, which need a signed-in, current member: anonymous calls get `401`; signed-in non-members, including former members, get `403 FELLOWSHIP_NOT_MEMBER`.
+
+**Public publication**:
+
+```json
+{
+  "id": "0193…",
+  "fellowship": {"id": "0193…", "name": "Northside"},
+  "kind": "gathering",
+  "title": "Christmas Eve service",
+  "body": "Carols and dinner.",
+  "author": {"displayName": "Olive"},
+  "isPinned": false,
+  "createdAt": "2026-11-28T12:00:00Z",
+  "editedAt": null,
+  "gathering": {/* same as the member Publication's gathering */}
+}
+```
+
+- `kind` is `post`, `announcement`, or `gathering`. `gathering` is `null` for every kind but `gathering`.
+- `author` is `null` once the author's account is deleted (ROO-148); `displayName` may be `null`.
+
+**Public publication page**: `{"items": [/* Public publication */], "page": 0, "pageSize": 20, "total": 1, "totalPages": 1}`, pinned first, then newest.
+
+### List public publications
+
+`GET /publications?kind=&gathering_schedule=&page=0&page_size=20` → Public publication page.
+
+- `kind`: `post`, `announcement`, or `gathering`. Anything else, including `prayer` and `share`, is `400 FELLOWSHIP_INVALID_PUBLICATION_KIND`.
+- `gathering_schedule`: `regular` or `one_time`. `page_size`: 1–100.
+
+### Get a public publication
+
+`GET /publications/{publication_id}` → Public publication.
+
+### List a public Regular gathering's occurrences
+
+`GET /publications/{publication_id}/gathering/occurrences?from=2026-03-01&to=2026-03-31` → Occurrence list (the same shape members get; never RSVP).
+
+`from` and `to` are inclusive local dates covering at most 366 days (`to` at most 365 days after `from`) (`400 FELLOWSHIP_INVALID_OCCURRENCE_RANGE` otherwise, including `from` after `to`). A One-time gathering, or any other kind, is `400 FELLOWSHIP_NOT_A_REGULAR_GATHERING`.
+
 ## Errors
 
 The usual error envelope: `{"detail": "…", "error_code": "…"}`. Every refusal below is a deliberate state answer, not a network failure. The App must show it instead of an empty or retry screen.
 
 | Status | `error_code` | When |
 | --- | --- | --- |
-| 400 | `FELLOWSHIP_INVALID_PUBLICATION_KIND` | `kind` is not `post`, `share`, `announcement`, `prayer`, or `gathering` (publish, list filter, audience options) |
+| 400 | `FELLOWSHIP_INVALID_PUBLICATION_KIND` | `kind` is not `post`, `share`, `announcement`, `prayer`, or `gathering` (publish, list filter, audience options); on the public list, anything but `post`, `announcement`, or `gathering` |
 | 400 | `FELLOWSHIP_INVALID_GATHERING` | A Gathering without a title or `gathering`; an invalid arrangement (unknown schedule, weekday, or format; missing or extra date fields; non-IANA time zone; seconds in `start_time`; a local time daylight saving skips; a destination or join link missing or not allowed for the format; blank address; non-http(s) link); unknown `gathering_schedule` list filter. `detail` names the part |
 | 400 | `FELLOWSHIP_GATHERING_DETAILS_NOT_ALLOWED` | `gathering` on any other kind (publish or edit) |
 | 400 | `FELLOWSHIP_GATHERING_SCHEDULE_FIXED` | Editing a Regular gathering into a One-time one, or the reverse |
@@ -451,31 +508,35 @@ The usual error envelope: `{"detail": "…", "error_code": "…"}`. Every refusa
 | 400 | `FELLOWSHIP_INVALID_OCCURRENCE_CHANGE` | Unknown `action`; a reschedule without `start_date`; restoring an occurrence that has no exception; `preview_weeks` out of range |
 | 400 | `FELLOWSHIP_NOT_A_ONE_TIME_GATHERING` | RSVP to a Regular gathering or to any other kind |
 | 400 | `FELLOWSHIP_INVALID_RSVP_ANSWER` | `answer` is not `attending`, `uncertain`, or `unavailable` |
-| 400 | `FELLOWSHIP_INVALID_AUDIENCE` | Unknown scope; `fellowship` with Groups; `groups` with none or with duplicates |
+| 400 | `FELLOWSHIP_INVALID_AUDIENCE` | Unknown scope (including `public`, which is a visibility); `fellowship` with Groups; `groups` with none or with duplicates |
+| 400 | `FELLOWSHIP_INVALID_VISIBILITY` | `visibility` is not `internal` or `public` |
+| 400 | `FELLOWSHIP_PUBLIC_PUBLICATION_NOT_ALLOWED` | `visibility: "public"` on a Prayer request or Share, or with a Group audience |
+| 400 | `FELLOWSHIP_INVALID_OCCURRENCE_RANGE` | Public occurrence list with `from` after `to`, or covering more than 366 days |
 | 400 | `FELLOWSHIP_LESSON_DATE_NOT_ALLOWED` | `lesson_date` on a Post or Announcement |
 | 400 | `FELLOWSHIP_PUBLICATION_NOT_PINNABLE` | Pinning anything but an Announcement |
 | 400 | `FELLOWSHIP_NOT_A_PRAYER_REQUEST` | Praying for, or setting the outcome of, anything but a Prayer request |
 | 400 | `FELLOWSHIP_INVALID_PRAYER_OUTCOME` | `outcome` is not `ongoing` or `answered`; `answer_note` with `ongoing` |
 | 400 | — | Blank comment or publication `body` after trimming |
 | 403 | `FELLOWSHIP_NOT_MEMBER` | Caller is not (or no longer) in this Fellowship |
-| 403 | `FELLOWSHIP_PERMISSION_DENIED` | The audience is not available to the caller for this kind; editing or withdrawing someone else's publication; editing or setting an outcome after losing the right to publish there; setting someone else's outcome; hiding or pinning outside the caller's scope; reading or adding to a thread, or answering a gathering, through the own-content path; withdrawing someone else's comment |
-| 404 | `FELLOWSHIP_NOT_FOUND` | The Fellowship no longer exists (mutations) |
+| 403 | `FELLOWSHIP_PERMISSION_DENIED` | The audience is not available to the caller for this kind; publishing publicly as anyone but an Owner or Admin; editing or withdrawing someone else's publication; editing or setting an outcome after losing the right to publish there; setting someone else's outcome; hiding or pinning outside the caller's scope; reading or adding to a thread, or answering a gathering, through the own-content path; withdrawing someone else's comment |
+| 404 | `FELLOWSHIP_NOT_FOUND` | The Fellowship no longer exists (mutations, and every public read) |
 | 404 | `FELLOWSHIP_GROUP_NOT_FOUND` | An audience Group does not exist in this Fellowship |
-| 404 | `FELLOWSHIP_PUBLICATION_NOT_FOUND` | No such publication, withdrawn, or not readable by the caller |
+| 404 | `FELLOWSHIP_PUBLICATION_NOT_FOUND` | No such publication, withdrawn, or not readable by the caller; on a public read, anything not active and public |
 | 404 | `FELLOWSHIP_OCCURRENCE_NOT_FOUND` | The `original_date` is not an original occurrence under the current rules and carries no exception |
 | 404 | `FELLOWSHIP_COMMENT_NOT_FOUND` | No such comment on this publication, withdrawn, or in a thread the caller may not read |
 | 409 | `FELLOWSHIP_GROUP_ARCHIVED` | Publishing to, or editing, pinning, commenting on, praying for, answering, changing an occurrence or rule of, or setting the outcome of a publication addressed to, an archived Group |
 | 409 | `FELLOWSHIP_PUBLICATION_HIDDEN` | Editing, pinning, commenting on, praying for, answering, changing an occurrence or rule of, or setting the outcome of a hidden publication |
 | 409 | `FELLOWSHIP_CONFLICTING_GATHERING_RULE` | A rule change whose `effective_from` is on or before an existing later rule's effective date |
 | 409 | `FELLOWSHIP_PRAYER_ANSWERED` | Praying for an answered Prayer request (for the first time) |
-| 422 | — | Request validation (lengths, unknown edit, gathering, or RSVP fields, coordinates out of range or unpaired) |
+| 422 | — | Request validation (lengths, unknown edit, gathering, or RSVP fields, including `visibility` in an edit; coordinates out of range or unpaired) |
 
 ## Not in this contract
 
 - Recurrence other than weekly, and an occurrence end time or series end date.
 - Listing who answered an RSVP, clearing an answer, closing RSVPs after the start, capacity, and an end time.
 - Server-side address resolution (geocoding) and map credentials. Coordinates come only from clients today.
-- Public publication and anonymous reduced reads (ROO-139). Every publication here is internal. Public reads must omit comments and prayer-participant identities.
+- Changing a publication's visibility after publishing (in either direction), public search, and Fellowship discovery (deferred; discoverability only marks eligibility).
+- Public Fellowship profile pages and public comment threads. Public reads never include responses.
 - Reports, the platform moderation queue, un-hiding, and hiding single comments (ROO-145).
 - Editing a comment, replies, and listing who prayed.
 - Notifications for new Announcements, One-time gatherings, and gathering changes (ROO-143, ROO-150), and the author's comment and prayer notifications. Posts and Shares never push.

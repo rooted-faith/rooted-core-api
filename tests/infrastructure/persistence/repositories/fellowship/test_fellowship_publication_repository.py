@@ -13,7 +13,14 @@ import asyncpg
 import pytest
 import pytest_asyncio
 
-from portal.application.fellowship.commands import EditPublicationCommand, PublicationListQuery, PublishCommand
+from portal.application.fellowship.commands import (
+    EditPublicationCommand,
+    GatheringCommand,
+    GatheringDestinationCommand,
+    PublicationListQuery,
+    PublicPublicationListQuery,
+    PublishCommand,
+)
 from portal.application.fellowship.fellowship_group_service import FellowshipGroupService
 from portal.application.fellowship.fellowship_publication_service import FellowshipPublicationService
 from portal.domain.app.entities import EndUser
@@ -37,6 +44,11 @@ async def committed():
     if await session.fetchval("SELECT to_regclass('fellowship.publication_comment') IS NULL OR to_regclass('fellowship.publication_prayer') IS NULL"):
         await session.close()
         pytest.skip("The publication reads need the ROO-133 schema (docs/migrations/roo-133-fellowship-prayer-comments-checklist.md)")
+    if not await session.fetchval(
+        "SELECT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'fellowship' AND table_name = 'publication' AND column_name = 'visibility')"
+    ):
+        await session.close()
+        pytest.skip("The publication reads need the ROO-139 visibility column (docs/migrations/roo-139-public-publications-checklist.md)")
     rows = Committed(session)
     try:
         yield rows
@@ -87,15 +99,28 @@ async def grouped(committed: Committed, owner: EndUser, leader: EndUser, *member
     return await as_request(committed, call)
 
 
-def publish(committed: Committed, author: EndUser, *, kind: str = "post", groups=(), lesson_date=None):
+WEEKLY = GatheringCommand(
+    schedule="regular",
+    time_zone="Asia/Taipei",
+    weekday="friday",
+    start_time="19:30",
+    format="in_person",
+    destination=GatheringDestinationCommand(address="1 Main St, Taipei"),
+)
+
+
+def publish(committed: Committed, author: EndUser, *, kind: str = "post", groups=(), lesson_date=None, visibility: str = "internal"):
     async def call(services):
         command = PublishCommand(
             fellowship_id=committed.fellowship_id,
             kind=kind,
+            title="Friday fellowship" if kind == "gathering" else None,
             body=f"{kind} by {author.id}",
             lesson_date=lesson_date,
             audience_scope="groups" if groups else "fellowship",
             audience_group_ids=list(groups),
+            visibility=visibility,
+            gathering=WEEKLY if kind == "gathering" else None,
         )
         return (await services.publications.publish(auth_user_id=author.auth_user_id, command=command)).id
 
@@ -231,3 +256,63 @@ async def test_unknown_publication_ids_are_not_found(committed) -> None:
         return await services.publications.get_publication(auth_user_id=owner.auth_user_id, fellowship_id=committed.fellowship_id, publication_id=uuid4())
 
     assert await as_request(committed, call) == FellowshipErrorCode.PUBLICATION_NOT_FOUND.value
+
+
+@pytest.mark.asyncio
+async def test_public_list_sql_returns_exactly_the_active_public_publications(committed) -> None:
+    owner = await committed.fellowship_with_owner()
+    admin = await add_member(committed, role="admin")
+    leader, member = await add_member(committed), await add_member(committed)
+    group_a = await grouped(committed, owner, leader, member, name="A")
+
+    public_post = await as_request(committed, publish(committed, owner, visibility="public"))
+    public_gathering = await as_request(committed, publish(committed, admin, kind="gathering", visibility="public"))
+    hidden = await as_request(committed, publish(committed, admin, kind="announcement", visibility="public"))
+    withdrawn = await as_request(committed, publish(committed, owner, visibility="public"))
+    await as_request(committed, publish(committed, owner))
+    await as_request(committed, publish(committed, owner, groups=[group_a]))
+    await as_request(committed, publish(committed, member, kind="prayer"))
+
+    async def moderate(services):
+        await services.publications.hide(auth_user_id=owner.auth_user_id, fellowship_id=committed.fellowship_id, publication_id=hidden)
+        await services.publications.withdraw(auth_user_id=owner.auth_user_id, fellowship_id=committed.fellowship_id, publication_id=withdrawn)
+
+    await as_request(committed, moderate)
+
+    async def read(services):
+        page = await services.publications.list_public_publications(query=PublicPublicationListQuery(fellowship_id=committed.fellowship_id, page_size=100))
+        regular = await services.publications.list_public_publications(
+            query=PublicPublicationListQuery(fellowship_id=committed.fellowship_id, gathering_schedule="regular")
+        )
+        details = [await services.publications.get_public_publication(fellowship_id=committed.fellowship_id, publication_id=item.id) for item in page.items]
+        return page, regular, details
+
+    page, regular, details = await as_request(committed, read)
+
+    assert {item.id for item in page.items} == {public_post, public_gathering} and page.total == 2
+    assert [item.id for item in regular.items] == [public_gathering]
+    assert [item.model_dump() for item in details] == [item.model_dump() for item in page.items]
+    for publication_id in (hidden, withdrawn):
+
+        async def call(services, publication_id=publication_id):
+            return await services.publications.get_public_publication(fellowship_id=committed.fellowship_id, publication_id=publication_id)
+
+        assert await as_request(committed, call) == FellowshipErrorCode.PUBLICATION_NOT_FOUND.value
+
+
+@pytest.mark.asyncio
+async def test_schema_refuses_public_prayer_share_or_group_audience_rows(committed) -> None:
+    owner = await committed.fellowship_with_owner()
+    leader = await add_member(committed)
+    group_a = await grouped(committed, owner, leader, name="A")
+    prayer = await as_request(committed, publish(committed, owner, kind="prayer"))
+    share = await as_request(committed, publish(committed, owner, kind="share"))
+    grouped_post = await as_request(committed, publish(committed, owner, groups=[group_a]))
+    internal_post = await as_request(committed, publish(committed, owner))
+
+    for publication_id in (prayer, share, grouped_post):
+        with pytest.raises(asyncpg.CheckViolationError):
+            await committed.session.fetchval("UPDATE fellowship.publication SET visibility = 'public' WHERE id = $1 RETURNING id", publication_id)
+    with pytest.raises(asyncpg.CheckViolationError):
+        await committed.session.fetchval("UPDATE fellowship.publication SET visibility = 'everyone' WHERE id = $1 RETURNING id", internal_post)
+    assert await committed.session.fetchval("SELECT visibility FROM fellowship.publication WHERE id = $1", internal_post) == "internal"

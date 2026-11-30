@@ -176,6 +176,12 @@ class PublicationRepositoryPort(Protocol):
         """
         ...
 
+    async def list_public(
+        self, *, fellowship_id: UUID, kind: Optional[PublicationKind], gathering_schedule: Optional[GatheringSchedule], page: int, page_size: int
+    ) -> tuple[list[Publication], int]:
+        """One page of the Fellowship's publicly readable publications, matching `can_read_publicly`, in the shared order."""
+        ...
+
     async def update_content(self, *, publication_id: UUID, title: Optional[str], body: str, lesson_date: Optional[date], edited_at: datetime) -> None: ...
 
     async def set_status(self, *, publication_id: UUID, status: PublicationStatus, changed_at: datetime, changed_by_user_id: UUID) -> None:
