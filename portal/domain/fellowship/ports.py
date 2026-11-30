@@ -37,6 +37,7 @@ from portal.domain.fellowship.entities import (
     PublicationComment,
     PublicationReader,
 )
+from portal.domain.fellowship.notifications import FellowshipNotificationEvent
 
 
 class FellowshipRepositoryPort(Protocol):
@@ -293,6 +294,29 @@ class FellowshipNotificationPreferenceRepositoryPort(Protocol):
     async def save_preference(self, preference: FellowshipNotificationPreference) -> None:
         """Insert the membership's row or replace every switch on it."""
         ...
+
+    async def list_preferences(self, fellowship_id: UUID) -> list[FellowshipNotificationPreference]:
+        """Stored rows of the Fellowship's current memberships; a membership with none uses the defaults."""
+        ...
+
+
+class FellowshipNotificationPublisherPort(Protocol):
+    """Hand a committed change to push delivery (ROO-150)."""
+
+    def publish(self, event: FellowshipNotificationEvent) -> None:
+        """Queue the event to be delivered only after the current transaction commits.
+
+        Never sends before the commit, never raises, and never makes the change itself fail:
+        delivery problems are logged and recorded on the Notification, not reported to the caller.
+        """
+        ...
+
+
+class NullFellowshipNotificationPublisher:
+    """Publishes nothing: for callers wired without push delivery."""
+
+    def publish(self, event: FellowshipNotificationEvent) -> None:
+        return None
 
 
 class FellowshipCapacitySettingsPort(Protocol):

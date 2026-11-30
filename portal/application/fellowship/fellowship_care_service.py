@@ -15,8 +15,15 @@ from portal.application.fellowship.results import CareRecordListResult, CareReco
 from portal.domain.app.ports import EndUserRepositoryPort
 from portal.domain.fellowship.constants import CareRequestStatus, CareTrackingStatus, FellowshipErrorCode
 from portal.domain.fellowship.entities import FellowshipCareRequest, FellowshipCareTracking, FellowshipMember
+from portal.domain.fellowship.notifications import FellowshipNotificationEvent, NotificationType
 from portal.domain.fellowship.policies import can_manage_care, holds_care_authority
-from portal.domain.fellowship.ports import FellowshipCareRepositoryPort, FellowshipGroupRepositoryPort, FellowshipRepositoryPort
+from portal.domain.fellowship.ports import (
+    FellowshipCareRepositoryPort,
+    FellowshipGroupRepositoryPort,
+    FellowshipNotificationPublisherPort,
+    FellowshipRepositoryPort,
+    NullFellowshipNotificationPublisher,
+)
 from portal.exceptions.responses import BadRequestException, ForbiddenException, NotFoundException, UnauthorizedException
 from portal.libs.tracing.distributed_trace import distributed_trace
 
@@ -31,12 +38,14 @@ class FellowshipCareService:
         group_repository: FellowshipGroupRepositoryPort,
         care_repository: FellowshipCareRepositoryPort,
         clock: Optional[Callable[[], datetime]] = None,
+        notifications: Optional[FellowshipNotificationPublisherPort] = None,
     ):
         self._end_user_repository = end_user_repository
         self._fellowship_repository = fellowship_repository
         self._group_repository = group_repository
         self._care_repository = care_repository
         self._clock = clock or (lambda: datetime.now(UTC))
+        self._notifications = notifications or NullFellowshipNotificationPublisher()
 
     # --- Access ----------------------------------------------------------------------------
 
@@ -123,6 +132,12 @@ class FellowshipCareService:
         if request is None:
             request = FellowshipCareRequest(id=uuid4(), membership_id=caller.membership_id, status=CareRequestStatus.OPEN, created_at=self._clock())
             await self._care_repository.insert_request(request.model_dump())
+            # Generic by type: the event names who asked only so delivery can find their Group Leaders.
+            self._notifications.publish(
+                FellowshipNotificationEvent(
+                    type=NotificationType.CARE_REQUESTED, fellowship_id=fellowship_id, actor_user_id=caller.user_id, subject_user_id=caller.user_id
+                )
+            )
         return self._request_result(request)
 
     @distributed_trace()

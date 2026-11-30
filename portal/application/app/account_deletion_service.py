@@ -11,7 +11,8 @@ from portal.application.app.results import AccountDeletionImpactResult
 from portal.domain.app.constants import AccountErrorCode
 from portal.domain.app.entities import EndUser, GroupAwaitingLeader
 from portal.domain.app.ports import AccountDeletionRepositoryPort, EndUserRepositoryPort
-from portal.domain.fellowship.ports import FellowshipRepositoryPort
+from portal.domain.fellowship.notifications import FellowshipNotificationEvent, NotificationType
+from portal.domain.fellowship.ports import FellowshipNotificationPublisherPort, FellowshipRepositoryPort, NullFellowshipNotificationPublisher
 from portal.exceptions.responses import ConflictErrorException, UnauthorizedException
 from portal.libs.tracing.distributed_trace import distributed_trace
 
@@ -20,11 +21,16 @@ class AccountDeletionService:
     """Explain and perform the deletion of the caller's own End-user account."""
 
     def __init__(
-        self, end_user_repository: EndUserRepositoryPort, fellowship_repository: FellowshipRepositoryPort, deletion_repository: AccountDeletionRepositoryPort
+        self,
+        end_user_repository: EndUserRepositoryPort,
+        fellowship_repository: FellowshipRepositoryPort,
+        deletion_repository: AccountDeletionRepositoryPort,
+        notifications: Optional[FellowshipNotificationPublisherPort] = None,
     ):
         self._end_user_repository = end_user_repository
         self._fellowship_repository = fellowship_repository
         self._deletion_repository = deletion_repository
+        self._notifications = notifications or NullFellowshipNotificationPublisher()
 
     async def _require_end_user(self, auth_user_id: UUID) -> EndUser:
         end_user = await self._end_user_repository.get_by_auth_user_id(auth_user_id)
@@ -48,7 +54,7 @@ class AccountDeletionService:
         """Delete the caller's End user in one transaction, or refuse before writing anything.
 
         Being the last Group Leader does not block deletion: the Group stays operating and becomes
-        Awaiting Group Leader. Those Groups are returned for the Owner/Admin notification (ROO-150).
+        Awaiting Group Leader, and its Owners/Admins are notified after the commit (ROO-150).
         A credential that is also an Admin User identity is kept; only the App session that asked
         for deletion is revoked on it.
         """
@@ -70,4 +76,10 @@ class AccountDeletionService:
             await self._deletion_repository.delete_credential(auth_user_id)
         elif session_family_id is not None:
             await self._deletion_repository.revoke_session_family(auth_user_id=auth_user_id, family_id=session_family_id)
+        for group in awaiting_leader:
+            self._notifications.publish(
+                FellowshipNotificationEvent(
+                    type=NotificationType.GROUP_AWAITING_LEADER, fellowship_id=group.fellowship_id, actor_user_id=end_user.id, group_id=group.group_id
+                )
+            )
         return awaiting_leader

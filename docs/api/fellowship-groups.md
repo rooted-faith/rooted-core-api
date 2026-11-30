@@ -192,4 +192,4 @@ The usual error envelope: `{"detail": "…", "error_code": "…"}`. Every refusa
 - Leaving, removal, reentry restrictions, and dissolution: [fellowship-departure.md](fellowship-departure.md).
 - Content reads and writes in Groups (ROO-131). They use `portal/domain/fellowship/policies.py`, described in [fellowship-departure.md](fellowship-departure.md#for-content-authorization).
 - Account deletion and the Awaiting Group Leader state it creates: [account-deletion.md](account-deletion.md).
-- Notifications for Group assignments and role changes (ROO-143).
+- Notifications for Group assignments and role changes: [fellowship-notifications.md](fellowship-notifications.md).

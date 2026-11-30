@@ -12,8 +12,10 @@ from portal.application.locale.locale_service import LocaleService
 from portal.config import settings
 from portal.container import Container
 from portal.libs.client_ip import resolved_client_ip
+from portal.libs.contexts.post_commit_context import open_post_commit_queue, pending_post_commit, reset_post_commit_queue
 from portal.libs.contexts.request_context import RequestContext, reset_request_context, set_request_context
 from portal.libs.contexts.request_session_context import reset_request_session, set_request_session
+from portal.libs.database.post_commit import schedule_after_commit
 
 
 def _resolve_ip(request: Request) -> str | None:
@@ -96,6 +98,7 @@ class CoreRequestMiddleware(BaseHTTPMiddleware):
         container: Container = request.app.container
         db_session = container.db_session()
         session_ctx_token = set_request_session(db_session)
+        post_commit_token = open_post_commit_queue()
         try:
             # initialize request context
             headers = await self.resolve_raw_headers(request.headers)
@@ -123,8 +126,13 @@ class CoreRequestMiddleware(BaseHTTPMiddleware):
             if resolved_locale_code:
                 response.headers["Content-Language"] = resolved_locale_code
             await db_session.commit()
+            # Side effects of the change (push notifications) start only once it is durable, and never for an
+            # error response: handled API errors still commit, but the services refuse before writing anything.
+            if response.status_code < 400:
+                schedule_after_commit(pending_post_commit(), container.db_session)
             return response
         finally:
+            reset_post_commit_queue(post_commit_token)
             if req_ctx_token is not None:
                 reset_request_context(req_ctx_token)
             await db_session.close()

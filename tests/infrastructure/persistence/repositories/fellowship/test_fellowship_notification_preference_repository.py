@@ -147,3 +147,24 @@ async def test_departure_takes_preferences_out_of_view(committed: Committed) -> 
         "SELECT id FROM fellowship.membership WHERE user_id = $1 AND fellowship_id = $2", member.id, committed.fellowship_id
     )
     assert await repository_view.get_preference(ended_membership) is None
+
+
+@pytest.mark.asyncio
+async def test_listing_a_fellowships_preferences_returns_current_memberships_only(committed: Committed) -> None:
+    """Push delivery (ROO-150) reads every stored row at once; a departed member's row is gone, an untouched member has none."""
+    await committed.fellowship_with_owner()
+    quiet, departed = await add_member(committed), await add_member(committed)
+    await add_member(committed)  # never changes anything: no row
+    await as_request(committed, update(quiet, committed.fellowship_id, paused=True))
+    await as_request(committed, update(departed, committed.fellowship_id, categories={"comments": False}))
+
+    async def leave(services):
+        await services.departures.leave_fellowship(auth_user_id=departed.auth_user_id, fellowship_id=committed.fellowship_id)
+
+    await as_request(committed, leave)
+
+    rows = await FellowshipNotificationPreferenceRepository(committed.session).list_preferences(committed.fellowship_id)
+    quiet_membership = await committed.session.fetchval(
+        "SELECT id FROM fellowship.membership WHERE user_id = $1 AND fellowship_id = $2 AND is_deleted = false", quiet.id, committed.fellowship_id
+    )
+    assert [(row.membership_id, row.paused) for row in rows] == [(quiet_membership, True)]

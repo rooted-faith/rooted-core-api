@@ -4,7 +4,7 @@ Contract for per-Fellowship notification preferences and the canonical push type
 
 Every route needs a signed-in End user (`Authorization: Bearer …`). Responses are camelCase JSON with no `data` wrapper.
 
-**Event delivery is not live yet.** This ticket stores preferences and fixes the contract. Sending pushes when events happen is a later integration ticket.
+**Delivery is live (ROO-150).** The events below push after their change commits. See [Delivery](#delivery) for timing, copy, and failure rules.
 
 ## Rules
 
@@ -97,12 +97,13 @@ Delivery resolves recipients from current state after the change commits, then a
 | `gathering.cancelled` | `schedule_changes` | The gathering's audience | `gathering` |
 | `comment.created` | `comments` | The publication's author | `publication` |
 | `prayer.received` | `prayers` | The Prayer request's author | `publication` |
-| `care.requested` | `care_requests` | The requester's Group Leaders; Owners and Admins when the requester has no Group | `care_records` |
+| `care.requested` | `care_requests` | The requester's other Group Leaders; Owners and Admins when there are none (no Group, or the requester leads it alone) | `care_records` |
 
 - `application.decided` is the only type not gated. The applicant had no membership, so no preferences, when they applied. A rejected applicant still has none. An approved applicant's membership is brand new, so it would hold the defaults anyway (everything on, not paused).
 - `group.awaiting_leader` is sent when account deletion (ROO-148) leaves a Group without a leader.
 - `gathering.published` is for One-time gatherings/activities only. A new Regular gathering, a Post, or a Share sends nothing.
 - Nobody is notified about their own action (for example their own comment).
+- **Audience** means the people the content is addressed to. Fellowship-wide content reaches every current member. Group-addressed content reaches only current members of those operating Groups. Owners and Admins can read every Group's content, but they get the push only when they belong to an addressed Group.
 
 ### Push data
 
@@ -126,8 +127,48 @@ FCM data values are strings. Every push carries `type`, `fellowshipId`, and `des
 - **Access is rechecked on open.** The App loads the destination through the normal routes. If the person has left, lost a role, or the item was withdrawn or hidden, the App shows the usual not-accessible state.
 - **Stored Notification.** The delivery ticket stores the `type` value as `push.notification.category`.
 
+## Delivery
+
+Code: `portal/application/fellowship/fellowship_notification_dispatcher.py` (who and what), `notification_copy.py` (wording), and the post-commit queue in `CoreRequestMiddleware`.
+
+### What sends each type
+
+| `type` | Sent when | Not sent when |
+| --- | --- | --- |
+| `application.submitted` | Someone joins through an approval invitation | They join directly |
+| `application.decided` | An Owner/Admin approves or declines | The decision is retried (it is refused with `FELLOWSHIP_APPLICATION_NOT_PENDING`) |
+| `member.group_changed` | A member is assigned, moved, or taken out of a Group, or released by a Group archive; a manager leading a new Group | The member is already in that Group |
+| `member.role_changed` | A role changes, including a new Group's first leader and the new Owner after a transfer | The role is already that role |
+| `group.awaiting_leader` | Account deletion leaves an operating Group without a Group Leader | A leader was appointed, or the Group archived, before delivery |
+| `announcement.published` | An Announcement is published | — |
+| `gathering.published` | A One-time gathering/activity is published | A Regular gathering, Post, Share, or Prayer request is published |
+| `gathering.schedule_changed` | A One-time gathering's time, place, or link changes; one Regular occurrence is rescheduled, updated, or restored (`occurrenceDate` set); a dated rule change (no `occurrenceDate`) | Only the title or text changes; the same occurrence change is repeated |
+| `gathering.cancelled` | One Regular occurrence is cancelled (`occurrenceDate` set) | The same cancellation is repeated |
+| `comment.created` | Someone else comments | The author comments on their own publication |
+| `prayer.received` | Someone prays for the first time | They already prayed (the repeat changes nothing) |
+| `care.requested` | A member opens a care request | They already have an open request (the retry returns it) |
+
+Withdrawing or hiding content sends nothing.
+
+### Timing
+
+- **After commit only.** A service queues the event during the request. The request middleware starts delivery only after the commit succeeded and only for a 2xx/3xx response. A refused or rolled-back request sends nothing.
+- **Current state.** Delivery runs on its own transaction after the response. It reads members, roles, Groups, the publication, and preferences then. Someone who left, was removed, or lost the role in between gets nothing. Hidden or withdrawn content notifies nobody.
+- **Never a false failure.** The response does not wait for delivery. A gateway error is recorded as a failed `NotificationDelivery` per Device and logged. A failure for one recipient does not stop the others.
+- **No duplicates on retry.** Every type above is sent only when its request changed something. Retrying a request that already succeeded changes nothing and sends nothing.
+- **Devices.** Delivery uses the push service: one Notification row per recipient (category = the `type`), one send per Device locale, and a Device whose token is unregistered is deactivated.
+
+### Copy
+
+The title is the Fellowship's name. The body is fixed per type. No names, titles, bodies, or care details appear. `care.requested` uses a fixed title too, with no Fellowship name.
+
+| Locale (Device) | Used for |
+| --- | --- |
+| `en` | `en` Devices and any other or unknown locale |
+| `zh-Hant` | `zh-Hant` Devices |
+| `zh-Hans` | `zh-Hans` Devices |
+
 ## Out of scope
 
-- Sending pushes (later integration ticket), localized copy, and retry rules for gateway failures
 - A notification inbox, read/unread state, and per-Post/Share pushes
 - OS permission prompts and the daily devotional reminder (App-side)

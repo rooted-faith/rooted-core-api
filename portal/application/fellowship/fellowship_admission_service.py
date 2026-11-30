@@ -30,7 +30,14 @@ from portal.domain.fellowship.constants import (
     InvitationViewerState,
 )
 from portal.domain.fellowship.entities import Fellowship, FellowshipApplication, FellowshipInvitation, FellowshipMembership
-from portal.domain.fellowship.ports import FellowshipAdmissionRepositoryPort, FellowshipCapacitySettingsPort, FellowshipRepositoryPort
+from portal.domain.fellowship.notifications import FellowshipNotificationEvent, NotificationType
+from portal.domain.fellowship.ports import (
+    FellowshipAdmissionRepositoryPort,
+    FellowshipCapacitySettingsPort,
+    FellowshipNotificationPublisherPort,
+    FellowshipRepositoryPort,
+    NullFellowshipNotificationPublisher,
+)
 from portal.exceptions.responses import BadRequestException, ConflictErrorException, ForbiddenException, GoneException, NotFoundException, UnauthorizedException
 from portal.libs.tracing.distributed_trace import distributed_trace
 
@@ -50,6 +57,7 @@ class FellowshipAdmissionService:
         capacity_settings: FellowshipCapacitySettingsPort,
         clock: Optional[Callable[[], datetime]] = None,
         token_factory: Optional[Callable[[], str]] = None,
+        notifications: Optional[FellowshipNotificationPublisherPort] = None,
     ):
         self._end_user_repository = end_user_repository
         self._fellowship_repository = fellowship_repository
@@ -57,6 +65,7 @@ class FellowshipAdmissionService:
         self._capacity_settings = capacity_settings
         self._clock = clock or (lambda: datetime.now(UTC))
         self._token_factory = token_factory or _new_token
+        self._notifications = notifications or NullFellowshipNotificationPublisher()
 
     async def _require_end_user_id(self, auth_user_id: UUID) -> UUID:
         end_user = await self._end_user_repository.get_by_auth_user_id(auth_user_id)
@@ -261,6 +270,9 @@ class FellowshipAdmissionService:
                 created_at=now,
             )
             await self._admission_repository.insert_application(application.model_dump(exclude={"display_name", "decided_at", "decided_by_user_id"}))
+            self._notifications.publish(
+                FellowshipNotificationEvent(type=NotificationType.APPLICATION_SUBMITTED, fellowship_id=fellowship_id, actor_user_id=user_id)
+            )
             return AdmissionResult(
                 outcome=AdmissionOutcome.PENDING_APPROVAL, application=await self._read_application(fellowship_id=fellowship_id, application_id=application.id)
             )
@@ -304,6 +316,14 @@ class FellowshipAdmissionService:
         application = await self._admission_repository.get_application(fellowship_id=fellowship_id, application_id=application_id)
         return self._application_result(application)
 
+    def _publish_decision(self, application: FellowshipApplication, *, approved: bool) -> None:
+        # Only a pending application is decided, so a retried decision is refused and never notifies twice.
+        self._notifications.publish(
+            FellowshipNotificationEvent(
+                type=NotificationType.APPLICATION_DECIDED, fellowship_id=application.fellowship_id, subject_user_id=application.user_id, approved=approved
+            )
+        )
+
     @distributed_trace()
     async def approve_application(self, *, auth_user_id: UUID, fellowship_id: UUID, application_id: UUID) -> ApplicationResult:
         """Admit the applicant as an unassigned Member; capacity is checked now, not when they applied."""
@@ -317,6 +337,7 @@ class FellowshipAdmissionService:
         await self._admission_repository.decide_application(
             application_id=application.id, status=ApplicationStatus.APPROVED, decided_at=self._clock(), decided_by_user_id=manager.user_id
         )
+        self._publish_decision(application, approved=True)
         return await self._read_application(fellowship_id=fellowship_id, application_id=application.id)
 
     @distributed_trace()
@@ -328,4 +349,5 @@ class FellowshipAdmissionService:
         await self._admission_repository.decide_application(
             application_id=application.id, status=ApplicationStatus.REJECTED, decided_at=self._clock(), decided_by_user_id=manager.user_id
         )
+        self._publish_decision(application, approved=False)
         return await self._read_application(fellowship_id=fellowship_id, application_id=application.id)

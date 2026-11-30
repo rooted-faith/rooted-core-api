@@ -67,7 +67,7 @@ Every route needs a signed-in End user (`Authorization: Bearer …`), except the
 - **Title.** A Gathering needs a `title` (its name). `body` is its description.
 - **Who organizes.** Same as Announcements: Owners and Admins for any audience, Group Leaders for their own operating Group, Members never. `GET …/audience-options?kind=gathering` returns these choices.
 - **Editing** follows the publication rule (author only, active, could still publish to the same audience). The edit body must include the whole `gathering` arrangement.
-  - For a **One-time** gathering the arrangement replaces the old one in place. Existing RSVPs stay even when the date or place changes. Nobody is notified yet (ROO-143, ROO-150), so a client changing the date should tell the organizer that earlier answers were for the old arrangement.
+  - For a **One-time** gathering the arrangement replaces the old one in place. Existing RSVPs stay even when the date or place changes. The audience gets a `gathering.schedule_changed` push when the time, place, or link changes. The push does not clear RSVPs, so a client changing the date should still tell the organizer that earlier answers were for the old arrangement.
   - For a **Regular** gathering the weekly rule is owned by the dated change routes below, never rewritten in place. An edit whose `gathering` arrangement differs from the stored weekly rule (schedule aside) is `400 FELLOWSHIP_USE_GATHERING_CHANGE`; use occurrence-changes or rule-changes instead. An edit that keeps the same arrangement but changes `title`, `body`, or `lessonDate` still works, and so does changing the schedule kind (still refused with `FELLOWSHIP_GATHERING_SCHEDULE_FIXED`).
 - **Regular gatherings have no RSVP.** `rsvp` is `null`, `viewer.canRsvp` is `false`, and `PUT …/rsvp` answers `400 FELLOWSHIP_NOT_A_ONE_TIME_GATHERING`. Clients must not show attendance buttons or counts for them. This holds for every occurrence, including ones with an exception.
 
@@ -539,4 +539,4 @@ The usual error envelope: `{"detail": "…", "error_code": "…"}`. Every refusa
 - Public Fellowship profile pages and public comment threads. Public reads never include responses.
 - Un-hiding, and reporting or hiding single comments. Reports and the platform moderation queue are in [fellowship-reports.md](fellowship-reports.md) (ROO-145).
 - Editing a comment, replies, and listing who prayed.
-- Notifications for new Announcements, One-time gatherings, and gathering changes (ROO-143, ROO-150), and the author's comment and prayer notifications. Posts and Shares never push.
+- Notifications for new Announcements, One-time gatherings, gathering changes, comments, and prayer: [fellowship-notifications.md](fellowship-notifications.md). Posts and Shares never push.

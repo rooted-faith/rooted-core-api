@@ -1,21 +1,22 @@
 """Per-Fellowship notification categories, preference gates, and the destination/type contract (ROO-143).
 
-Preferences belong to one End user/Fellowship pair. Delivery is a later slice: it picks recipients
-by `NotificationAudience`, re-reads their current membership, applies `push_allowed`, and sends
-`notification_data` as the push data. Ordinary Posts and Shares have no type, and there is no
-read/unread inbox: a Notification is a push, not a stored message the App lists.
+Preferences belong to one End user/Fellowship pair. Delivery (ROO-150) runs after the change
+commits: it re-reads current memberships, picks recipients with `notification_recipients`, applies
+`push_allowed`, and sends `FellowshipNotificationEvent.push_data`. Ordinary Posts and Shares have no
+type, and there is no read/unread inbox: a Notification is a push, not a stored message the App lists.
 """
 
 from datetime import date
 from enum import Enum
-from typing import Callable, Optional
+from typing import Callable, Optional, Sequence
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict
 
-from portal.domain.fellowship.constants import FELLOWSHIP_MANAGER_ROLES, NotificationCategory
-from portal.domain.fellowship.entities import FellowshipMember, FellowshipNotificationPreference
+from portal.domain.fellowship.constants import FELLOWSHIP_MANAGER_ROLES, AudienceScope, GroupStatus, NotificationCategory, PublicationStatus
+from portal.domain.fellowship.entities import FellowshipGroup, FellowshipMember, FellowshipNotificationPreference, Publication
 from portal.domain.fellowship.policies import holds_care_authority
+from portal.domain.fellowship.publication_policies import can_read_responses, is_author
 
 
 def _manages_fellowship(member: FellowshipMember) -> bool:
@@ -166,3 +167,84 @@ def notification_data(
     data = {"type": notification_type.value, "fellowshipId": str(fellowship_id), "destination": destination.value}
     data.update({key: value.isoformat() if isinstance(value, date) else str(value) for key, value in ids.items()})
     return data
+
+
+class FellowshipNotificationEvent(BaseModel):
+    """One committed Fellowship change that may push. Ids only: recipients are resolved from current state at delivery."""
+
+    model_config = ConfigDict(frozen=True)
+
+    type: NotificationType
+    fellowship_id: UUID
+    # Whoever made the change; never notified about their own action.
+    actor_user_id: Optional[UUID] = None
+    # The applicant, the member whose Group or role changed, or the care requester.
+    subject_user_id: Optional[UUID] = None
+    group_id: Optional[UUID] = None
+    publication_id: Optional[UUID] = None
+    occurrence_date: Optional[date] = None
+    # `application.decided` only: picks approved or declined copy. Never part of the push data.
+    approved: Optional[bool] = None
+
+    @property
+    def spec(self) -> NotificationTypeSpec:
+        return NOTIFICATION_TYPES[self.type]
+
+    def push_data(self) -> dict[str, str]:
+        return notification_data(
+            self.type, fellowship_id=self.fellowship_id, group_id=self.group_id, publication_id=self.publication_id, occurrence_date=self.occurrence_date
+        )
+
+
+def _care_managers(subject: Optional[FellowshipMember], members: Sequence[FellowshipMember]) -> list[FellowshipMember]:
+    """The requester's other Group Leaders; Owners/Admins when there are none (Unassigned, or the requester leads alone)."""
+    if subject is None:
+        return []
+    others = [member for member in members if member.user_id != subject.user_id]
+    leaders = [member for member in others if subject.group_id is not None and member.group_id == subject.group_id and member.is_group_leader]
+    return leaders or [member for member in others if _manages_fellowship(member)]
+
+
+def _awaits_leader(group_id: Optional[UUID], members: Sequence[FellowshipMember], groups: Sequence[FellowshipGroup]) -> bool:
+    group = next((item for item in groups if item.id == group_id), None)
+    return group is not None and group.status == GroupStatus.ACTIVE and not any(member.group_id == group.id and member.is_group_leader for member in members)
+
+
+def notification_recipients(
+    event: FellowshipNotificationEvent, members: Sequence[FellowshipMember], *, groups: Sequence[FellowshipGroup], publication: Optional[Publication] = None
+) -> list[FellowshipMember]:
+    """Current members the event addresses, before preference gates; never the actor.
+
+    `members` and `groups` are the Fellowship's current ones, read after the change committed, so someone
+    who left or lost a role since is not addressed. Content events need the publication to still be
+    active. The applicant (`APPLICANT`) has no membership to resolve; delivery addresses them directly.
+    """
+    audience = event.spec.audience
+    subject = next((member for member in members if member.user_id == event.subject_user_id), None)
+    if audience == NotificationAudience.OWNERS_AND_ADMINS:
+        addressed = [member for member in members if _manages_fellowship(member)]
+        if event.type == NotificationType.GROUP_AWAITING_LEADER and not _awaits_leader(event.group_id, members, groups):
+            # Someone was appointed (or the Group archived) before delivery: nothing left to ask for.
+            addressed = []
+    elif audience == NotificationAudience.AFFECTED_MEMBER:
+        addressed = [] if subject is None else [subject]
+    elif audience == NotificationAudience.CARE_MANAGERS:
+        addressed = _care_managers(subject, members)
+    elif audience in (NotificationAudience.CONTENT_AUDIENCE, NotificationAudience.CONTENT_AUTHOR):
+        if publication is None or publication.id != event.publication_id or publication.status != PublicationStatus.ACTIVE:
+            return []
+        audience_groups = [group for group in groups if group.id in set(publication.audience_group_ids)]
+        if audience == NotificationAudience.CONTENT_AUDIENCE:
+            # Group-addressed content pushes only to people in those Groups: Owners/Admins can read every
+            # Group's content, but they are not its audience unless they belong to an addressed Group.
+            addressed = [
+                member
+                for member in members
+                if can_read_responses(member, publication, audience_groups)
+                and (publication.audience_scope == AudienceScope.FELLOWSHIP or member.group_id in set(publication.audience_group_ids))
+            ]
+        else:
+            addressed = [member for member in members if is_author(member, publication)]
+    else:
+        addressed = []
+    return [member for member in addressed if member.user_id != event.actor_user_id]

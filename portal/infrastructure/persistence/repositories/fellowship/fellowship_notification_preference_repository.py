@@ -17,8 +17,8 @@ class FellowshipNotificationPreferenceRepository:
     def __init__(self, session: Session):
         self._session = session
 
-    async def get_preference(self, membership_id: UUID) -> Optional[FellowshipNotificationPreference]:
-        return await (
+    def _select_current(self):
+        return (
             self._session.select(
                 FellowshipNotificationPreferenceModel.membership_id, *(getattr(FellowshipNotificationPreferenceModel, name) for name in _SWITCHES)
             )
@@ -26,9 +26,18 @@ class FellowshipNotificationPreferenceRepository:
             .join(FellowshipMembership, FellowshipMembership.id == FellowshipNotificationPreferenceModel.membership_id)
             .where(FellowshipMembership.is_deleted == False)
             .where(FellowshipNotificationPreferenceModel.is_deleted == False)
+        )
+
+    async def get_preference(self, membership_id: UUID) -> Optional[FellowshipNotificationPreference]:
+        return await (
+            self._select_current()
             .where(FellowshipNotificationPreferenceModel.membership_id == membership_id)
             .fetchrow(as_model=FellowshipNotificationPreference)
         )
+
+    async def list_preferences(self, fellowship_id: UUID) -> list[FellowshipNotificationPreference]:
+        rows = await self._select_current().where(FellowshipMembership.fellowship_id == fellowship_id).fetch(as_model=FellowshipNotificationPreference)
+        return rows or []
 
     async def save_preference(self, preference: FellowshipNotificationPreference) -> None:
         switches = preference.model_dump(include=set(_SWITCHES))

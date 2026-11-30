@@ -155,5 +155,5 @@ The usual error envelope: `{"detail": "…", "error_code": "…"}`. Every refusa
 
 - Leaving, removing members, and lifting reentry restrictions: [fellowship-departure.md](fellowship-departure.md).
 - Group assignment after admission: see [fellowship-groups.md](fellowship-groups.md) (ROO-127).
-- Notifications for applications and outcomes.
+- Notifications for applications and outcomes: [fellowship-notifications.md](fellowship-notifications.md).
 - Anonymous invitation preview before sign-in.

@@ -20,6 +20,7 @@ from portal.application.fellowship.fellowship_admission_service import Fellowshi
 from portal.application.fellowship.fellowship_care_service import FellowshipCareService
 from portal.application.fellowship.fellowship_departure_service import FellowshipDepartureService
 from portal.application.fellowship.fellowship_group_service import FellowshipGroupService
+from portal.application.fellowship.fellowship_notification_dispatcher import FellowshipNotificationDispatcher
 from portal.application.fellowship.fellowship_notification_preference_service import FellowshipNotificationPreferenceService
 from portal.application.fellowship.fellowship_publication_service import FellowshipPublicationService
 from portal.application.fellowship.fellowship_report_service import FellowshipReportService
@@ -30,6 +31,7 @@ from portal.domain.auth.member_web_app import MemberWebAppRegistry, parse_member
 from portal.infrastructure.app_support.setting_policy_source import SessionSettingLoader, SettingAppSupportPolicySource
 from portal.infrastructure.cache.otp_token_cache import OtpTokenCache
 from portal.infrastructure.cache.setting_cache import SettingCache
+from portal.infrastructure.events.post_commit_notification_publisher import PostCommitFellowshipNotificationPublisher
 from portal.infrastructure.fellowship.capacity_settings import FellowshipCapacitySettings
 from portal.infrastructure.fellowship.primary_fellowship_store import PrimaryFellowshipStore
 from portal.infrastructure.mail.otp_mailer import OtpMailer
@@ -115,6 +117,21 @@ class AppContainer(containers.DeclarativeContainer):
         capacity_settings=fellowship_capacity_settings,
         primary_fellowship_store=primary_fellowship_store,
     )
+    fellowship_group_repository = providers.Factory(FellowshipGroupRepository, session=core.request_session)
+    fellowship_publication_repository = providers.Factory(FellowshipPublicationRepository, session=core.request_session)
+    fellowship_notification_preference_repository = providers.Factory(FellowshipNotificationPreferenceRepository, session=core.request_session)
+    # Pushes for committed Fellowship events (ROO-150): queued during the request, delivered after its commit.
+    fellowship_notification_dispatcher = providers.Factory(
+        FellowshipNotificationDispatcher,
+        fellowship_repository=fellowship_repository,
+        group_repository=fellowship_group_repository,
+        publication_repository=fellowship_publication_repository,
+        preference_repository=fellowship_notification_preference_repository,
+        push_service=push_service,
+    )
+    fellowship_notification_publisher = providers.Factory(
+        PostCommitFellowshipNotificationPublisher, dispatcher_factory=fellowship_notification_dispatcher.provider
+    )
     fellowship_admission_repository = providers.Factory(FellowshipAdmissionRepository, session=core.request_session)
     fellowship_admission_service = providers.Factory(
         FellowshipAdmissionService,
@@ -122,14 +139,15 @@ class AppContainer(containers.DeclarativeContainer):
         fellowship_repository=fellowship_repository,
         admission_repository=fellowship_admission_repository,
         capacity_settings=fellowship_capacity_settings,
+        notifications=fellowship_notification_publisher,
     )
-    fellowship_group_repository = providers.Factory(FellowshipGroupRepository, session=core.request_session)
     fellowship_group_service = providers.Factory(
         FellowshipGroupService,
         end_user_repository=end_user_repository,
         fellowship_repository=fellowship_repository,
         group_repository=fellowship_group_repository,
         capacity_settings=fellowship_capacity_settings,
+        notifications=fellowship_notification_publisher,
     )
     fellowship_departure_service = providers.Factory(
         FellowshipDepartureService,
@@ -139,13 +157,13 @@ class AppContainer(containers.DeclarativeContainer):
         admission_repository=fellowship_admission_repository,
         primary_fellowship_store=primary_fellowship_store,
     )
-    fellowship_publication_repository = providers.Factory(FellowshipPublicationRepository, session=core.request_session)
     fellowship_publication_service = providers.Factory(
         FellowshipPublicationService,
         end_user_repository=end_user_repository,
         fellowship_repository=fellowship_repository,
         group_repository=fellowship_group_repository,
         publication_repository=fellowship_publication_repository,
+        notifications=fellowship_notification_publisher,
     )
     fellowship_care_repository = providers.Factory(FellowshipCareRepository, session=core.request_session)
     fellowship_care_service = providers.Factory(
@@ -154,6 +172,7 @@ class AppContainer(containers.DeclarativeContainer):
         fellowship_repository=fellowship_repository,
         group_repository=fellowship_group_repository,
         care_repository=fellowship_care_repository,
+        notifications=fellowship_notification_publisher,
     )
     fellowship_report_repository = providers.Factory(FellowshipReportRepository, session=core.request_session)
     fellowship_report_service = providers.Factory(
@@ -170,8 +189,8 @@ class AppContainer(containers.DeclarativeContainer):
         end_user_repository=end_user_repository,
         fellowship_repository=fellowship_repository,
         deletion_repository=account_deletion_repository,
+        notifications=fellowship_notification_publisher,
     )
-    fellowship_notification_preference_repository = providers.Factory(FellowshipNotificationPreferenceRepository, session=core.request_session)
     fellowship_notification_preference_service = providers.Factory(
         FellowshipNotificationPreferenceService,
         end_user_repository=end_user_repository,

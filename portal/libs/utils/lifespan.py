@@ -10,6 +10,7 @@ from redis.asyncio import from_url as redis_from_url
 
 from portal.config import settings
 from portal.container import Container
+from portal.libs.database.post_commit import drain_after_commit
 from portal.libs.depends.rate_limiters import attach_rate_limiters, create_memory_rate_limiters, create_redis_rate_limiters
 from portal.libs.logger import logger
 from portal.libs.rate_limit.gateway import RateLimiterGateway
@@ -113,6 +114,12 @@ async def lifespan(app: FastAPI):
         redis_reconnect_task = asyncio.create_task(_redis_reconnect_loop(gateway, redis_holder))
 
     yield
+
+    # Let pushes for changes that already committed finish before the process exits (ROO-150).
+    try:
+        await asyncio.wait_for(drain_after_commit(), timeout=10)
+    except TimeoutError:
+        logger.warning("Post-commit work still running at shutdown was abandoned")
 
     if otp_test_policy_watch is not None:
         otp_test_policy_watch.cancel()
