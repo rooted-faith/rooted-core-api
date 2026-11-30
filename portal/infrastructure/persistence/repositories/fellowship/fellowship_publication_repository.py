@@ -347,7 +347,6 @@ class FellowshipPublicationRepository:
             )
         rows, total = await (
             query.order_by(
-                # A list: this builder's order_by takes one clause (or a list), not several arguments.
                 [
                     FellowshipPublication.pinned_at.is_(None),
                     FellowshipPublication.pinned_at.desc(),
