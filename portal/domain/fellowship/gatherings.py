@@ -22,14 +22,25 @@ class GatheringRuleError(ValueError):
     """A gathering arrangement that cannot be saved; the message says which part is wrong."""
 
 
+# System zoneinfo trees (common on Linux CI) may list these; they are not IANA Area/Location names.
+_NON_IANA_ZONE_NAMES = frozenset({"localtime", "posixrules"})
+
+
 @cache
 def _iana_time_zones() -> frozenset[str]:
-    return frozenset(available_timezones())
+    return frozenset(available_timezones()) - _NON_IANA_ZONE_NAMES
 
 
 def resolve_time_zone(name: str) -> ZoneInfo:
     """Only names from the IANA database: ZoneInfo alone also opens paths such as "localtime"."""
-    if name not in _iana_time_zones():
+    if (
+        not name
+        or name in _NON_IANA_ZONE_NAMES
+        or "\\" in name
+        or name.startswith("/")
+        or any(part in ("", ".", "..") for part in name.split("/"))
+        or name not in _iana_time_zones()
+    ):
         raise GatheringRuleError("time_zone must be an IANA time zone name, such as Asia/Taipei")
     return ZoneInfo(name)
 
