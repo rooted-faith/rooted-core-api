@@ -447,3 +447,18 @@ class CareRecordListResult(BaseModel):
     """Members with an open request or tracking, within the caller's care authority."""
 
     items: list[CareRecordResult] = Field(default_factory=list)
+
+
+class NotificationCategorySettingResult(BaseModel):
+    """One switch the caller's current role receives."""
+
+    category: str
+    enabled: bool
+
+
+class NotificationPreferencesResult(BaseModel):
+    """The caller's push choices for one Fellowship."""
+
+    fellowship_id: UUID
+    paused: bool
+    categories: list[NotificationCategorySettingResult] = Field(default_factory=list)

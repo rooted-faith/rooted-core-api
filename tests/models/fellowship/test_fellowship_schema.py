@@ -75,6 +75,22 @@ def test_care_tables_key_on_membership_and_keep_request_and_tracking_apart() -> 
     assert not {"note", "notes", "content", "body"} & columns
 
 
+def test_notification_preferences_key_on_membership_and_default_every_switch_on() -> None:
+    from portal.domain.fellowship.notifications import NotificationCategory
+    from portal.models.fellowship import FellowshipNotificationPreference
+
+    table = FellowshipNotificationPreference.__table__
+    assert (table.schema, FellowshipNotificationPreference.__tablename__) == ("fellowship", "notification_preference")
+    [foreign_key] = table.columns["membership_id"].foreign_keys
+    assert (foreign_key.target_fullname, foreign_key.ondelete) == ("fellowship.membership.id", "CASCADE")
+    assert "uq_notification_preference_membership" in {index.name for index in table.indexes}
+    assert table.columns["paused"].server_default.arg.text == "false"
+    for category in NotificationCategory:
+        column = table.columns[category.value]
+        assert (column.nullable, column.server_default.arg.text) == (False, "true")
+    assert not {"read_at", "is_read", "token", "reminder_enabled"} & set(table.columns.keys())
+
+
 def test_prayer_and_comment_tables_hang_off_one_publication() -> None:
     from portal.models.fellowship import FellowshipPublication, FellowshipPublicationComment, FellowshipPublicationPrayer
 

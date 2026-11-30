@@ -150,6 +150,10 @@ _Avoid_: editing another author's text, per-Group hiding of a multi-Group public
 Intentional care for a fellowship member, initiated by that member or identified manually by an Owner, Admin, or Group Leader. A need for care is not inferred from devotion counts or App activity.
 _Avoid_: Walk together (同行, an unclear feature name), spiritual performance assessment, automatic inactivity-based care labels
 
+**Notification preference (通知偏好)**:
+One End user's push choices for one Fellowship: a switch per notification category their current role receives, plus a pause for all push from that Fellowship. Every switch starts on. Pausing never limits access. It is separate from OS push permission and the device-local daily devotional reminder.
+_Avoid_: one account-wide notification setting, an inbox or read/unread state, treating pause as leaving or muting content
+
 **Regular gathering (固定聚會)**:
 A recurring fellowship or group gathering held at an established time. It does not require attendance responses.
 _Avoid_: treating each recurrence as a separate attendance invitation

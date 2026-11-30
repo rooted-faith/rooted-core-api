@@ -25,6 +25,7 @@ from portal.domain.fellowship.entities import (
     FellowshipMember,
     FellowshipMembership,
     FellowshipMembershipSummary,
+    FellowshipNotificationPreference,
     FellowshipReentryRestriction,
     Gathering,
     GatheringOccurrenceException,
@@ -271,6 +272,21 @@ class FellowshipCareRepositoryPort(Protocol):
     async def list_open_requests(self, fellowship_id: UUID) -> list[FellowshipCareRequest]: ...
 
     async def list_tracking(self, fellowship_id: UUID) -> list[FellowshipCareTracking]: ...
+
+
+class FellowshipNotificationPreferenceRepositoryPort(Protocol):
+    """Persistence for one membership's notification preferences (ROO-143).
+
+    Reads see current memberships only, so departure ends them and a rejoin starts from defaults.
+    `None` means the member never changed anything: every switch is on. Writes run after
+    `FellowshipRepositoryPort.lock_fellowship`.
+    """
+
+    async def get_preference(self, membership_id: UUID) -> Optional[FellowshipNotificationPreference]: ...
+
+    async def save_preference(self, preference: FellowshipNotificationPreference) -> None:
+        """Insert the membership's row or replace every switch on it."""
+        ...
 
 
 class FellowshipCapacitySettingsPort(Protocol):

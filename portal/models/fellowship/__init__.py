@@ -8,6 +8,7 @@ from .fellowship import (
     FellowshipGroup,
     FellowshipInvitation,
     FellowshipMembership,
+    FellowshipNotificationPreference,
     FellowshipReentryRestriction,
 )
 from .publication import (
@@ -25,6 +26,7 @@ __all__ = [
     "FellowshipApplication",
     "FellowshipCareRequest",
     "FellowshipCareTracking",
+    "FellowshipNotificationPreference",
     "FellowshipFellowship",
     "FellowshipGatheringOccurrenceException",
     "FellowshipGatheringRsvp",

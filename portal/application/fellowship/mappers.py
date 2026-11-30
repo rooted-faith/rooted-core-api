@@ -25,6 +25,7 @@ from portal.application.fellowship.commands import (
     TransferGroupMemberCommand,
     TransferOwnershipCommand,
     UpdateCareTrackingCommand,
+    UpdateNotificationPreferencesCommand,
     UpdatePrayerOutcomeCommand,
 )
 from portal.application.fellowship.results import (
@@ -48,6 +49,7 @@ from portal.application.fellowship.results import (
     MemberListResult,
     MemberResult,
     MyCareRequestResult,
+    NotificationPreferencesResult,
     OccurrenceListResult,
     OwnershipTransferResult,
     PublicationPageResult,
@@ -87,6 +89,7 @@ from portal.serializers.apis.v1.fellowship_groups import (
     TransferGroupMemberRequest,
     TransferOwnershipRequest,
 )
+from portal.serializers.apis.v1.fellowship_notification_preferences import NotificationPreferencesResponse, UpdateNotificationPreferencesRequest
 from portal.serializers.apis.v1.fellowship_publications import (
     AddCommentRequest,
     AudienceOptionsResponse,
@@ -343,6 +346,14 @@ def care_record_to_api(result: CareRecordResult) -> CareRecordResponse:
 
 def care_record_list_to_api(result: CareRecordListResult) -> CareRecordListResponse:
     return CareRecordListResponse.model_validate(result.model_dump())
+
+
+def update_notification_preferences_to_command(fellowship_id: UUID, request: UpdateNotificationPreferencesRequest) -> UpdateNotificationPreferencesCommand:
+    return UpdateNotificationPreferencesCommand(fellowship_id=fellowship_id, paused=request.paused, categories=request.categories)
+
+
+def notification_preferences_to_api(result: NotificationPreferencesResult) -> NotificationPreferencesResponse:
+    return NotificationPreferencesResponse.model_validate(result.model_dump())
 
 
 def prayer_outcome_to_command(fellowship_id: UUID, publication_id: UUID, request: UpdatePrayerOutcomeRequest) -> UpdatePrayerOutcomeCommand:

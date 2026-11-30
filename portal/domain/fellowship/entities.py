@@ -21,6 +21,7 @@ from portal.domain.fellowship.constants import (
     InvitationAdmissionPolicy,
     InvitationStatus,
     InvitationValidity,
+    NotificationCategory,
     OccurrenceExceptionKind,
     PrayerOutcome,
     PublicationKind,
@@ -357,3 +358,32 @@ class FellowshipCareTracking(BaseModel):
     identified_by_user_id: Optional[UUID] = None
     status_updated_at: datetime
     status_updated_by_user_id: Optional[UUID] = None
+
+
+class FellowshipNotificationPreference(BaseModel):
+    """One End user's push choices for one Fellowship, keyed by their membership (ROO-143).
+
+    One switch per `NotificationCategory` (field name = category value) plus a pause for the whole
+    Fellowship. Every switch starts on. Nothing here touches OS push permission, Devices, or the
+    device-local daily devotional reminder, and pausing never limits what the member may read.
+    """
+
+    model_config = ConfigDict(from_attributes=True)
+
+    membership_id: UUID
+    paused: bool = False
+    announcements: bool = True
+    schedule_changes: bool = True
+    comments: bool = True
+    prayers: bool = True
+    group_and_role_changes: bool = True
+    applications: bool = True
+    awaiting_group_leader: bool = True
+    care_requests: bool = True
+
+    @classmethod
+    def defaults(cls, membership_id: UUID) -> "FellowshipNotificationPreference":
+        return cls(membership_id=membership_id)
+
+    def is_enabled(self, category: NotificationCategory) -> bool:
+        return bool(getattr(self, category.value))

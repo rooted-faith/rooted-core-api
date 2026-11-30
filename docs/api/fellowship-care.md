@@ -26,7 +26,7 @@ Every route needs a signed-in End user (`Authorization: Bearer …`). Responses 
 - **No free text and no inference.** Requests and tracking hold no notes. Nothing is derived from devotion counts, streaks, or other App activity.
 - **Retries are safe.** Submitting again returns the open request. A second acknowledgement keeps the first actor and time. Setting the same tracking status again changes nothing.
 - **Concurrency.** Every change locks the Fellowship first, the same lock admission, Group administration, and departure take.
-- **Notifications are not sent yet.** Routing care requests to Group Leaders (or to Owners/Admins for Unassigned members) with generic push text is a later notification ticket.
+- **Notifications are not sent yet.** Routing care requests to Group Leaders (or to Owners/Admins for Unassigned members) with generic push text is a later notification ticket. The type and payload are fixed in [fellowship-notifications.md](fellowship-notifications.md).
 
 ## Errors
 
