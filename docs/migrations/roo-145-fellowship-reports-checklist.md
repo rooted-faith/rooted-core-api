@@ -6,7 +6,7 @@ Agents must **not** add, modify, or delete files under `alembic/versions/`. The 
 
 **Revision generated:** `alembic/versions/2026_11_30_1325-67d8cf189e7f.py` (revises `3f610080f65a`). Autogenerate produced exactly the table with its four FKs, three CHECKs, four indexes (the unique one with its `postgresql_where`), the table comment, and the `status_changed_by_user_id` comment change; the downgrade reverses them. Local round-trip (`upgrade` / `downgrade -1` / `upgrade`) succeeded; `alembic check` reported no new upgrade operations. Report repository and HTTP tests: 19 passed with none skipped. On a database without this revision, `POST /api/v1/fellowships/{id}/publications/{id}/reports` and every `/admin/api/v1/support/fellowship-reports` route fail, and the real-PostgreSQL report tests skip with a pointer to this file. Every other route is unaffected.
 
-Still to do per environment after deploy: step 6 (`init-rbac`).
+Still to do per environment after deploy: step 6 (`sync-rbac`).
 
 ## Goal
 
@@ -71,5 +71,5 @@ The publication FK cascades: if account deletion hard-deletes a Post, Share, or 
 3. `uv run alembic upgrade head`, `uv run alembic downgrade -1`, `uv run alembic upgrade head`.
 4. `uv run alembic check` reports no new upgrade operations.
 5. `uv run pytest tests/infrastructure/persistence/repositories/fellowship/test_fellowship_report_repository.py tests/routers/apis/v1/test_fellowship_reports.py` passes with the repository tests running, not skipped.
-6. Deploy, then run `uv run python -m portal.cli.main init-rbac` in each environment so the `support:fellowship_report` resource, its permissions, and the menu entry exist ([docs/api/fellowship-reports.md](../api/fellowship-reports.md#admin-console-setup-permissions-and-menu)).
+6. Deploy, then run `uv run python -m portal.cli.main sync-rbac` in each environment (not `init-rbac`, which deletes roles; see [docs/operations/rbac-sync.md](../operations/rbac-sync.md)) so the `support:fellowship_report` resource, its permissions, and the menu entry exist ([docs/api/fellowship-reports.md](../api/fellowship-reports.md#admin-console-setup-permissions-and-menu)).
 7. Update the Status section above with the revision file name.

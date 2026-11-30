@@ -13,7 +13,7 @@ from .import_bible import import_bible_data_process
 from .import_daily_devotions import DEFAULT_CSV_PATH, import_daily_devotions_process
 from .init_all import init_all_process
 from .init_locale import init_locales_process
-from .rbac import init_rbac_process, reset_rbac_process
+from .rbac import init_rbac_process, reset_rbac_process, sync_rbac_process
 from .refill_bible import list_legacy_bible_chapters_process, parse_chapters, refill_bible_chapters_process
 from .seed_identity_providers import seed_identity_providers_process
 from .seed_legal_documents import seed_legal_documents_process
@@ -118,8 +118,18 @@ def create_superuser_cmd():
 
 @cli.command(name="init-rbac")
 def init_rbac_cmd():
-    """Seed verbs, resources, permissions, roles, and role-permission mappings."""
+    """Empty / development databases only: seed RBAC and recreate `admin` as the only role (drops other roles and user-role assignments)."""
     init_rbac_process()
+
+
+@cli.command(name="sync-rbac")
+def sync_rbac_cmd():
+    """
+    Shared environments: insert missing seed RBAC rows and grant `admin` the seed permissions it lacks.
+
+    Insert-only and safe to repeat. Existing resources, other roles, and user-role assignments are untouched.
+    """
+    sync_rbac_process()
 
 
 @cli.command(name="reset-rbac")
