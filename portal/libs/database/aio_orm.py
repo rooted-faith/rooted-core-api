@@ -308,24 +308,37 @@ class _Select:
 
     def order_by(self, *clauses):
         """
+        Accept plain ORDER BY clauses (any arity), a single list of clauses, or the
+        conditional form ``order_by(flag, lambda: clause)`` when the second argument
+        is callable.
+
         :param clauses:
         :return:
         :rtype:_Select
         """
         if not clauses:
             return self
-        if len(clauses) > 2:
-            raise TypeError("Too many order_by parameters")
         if len(clauses) == 2 and callable(clauses[1]):
             order_clause = condition_clause(clauses[0], clauses[1])
-        else:
-            order_clause = clauses[0]
-        if order_clause is None:
+            if order_clause is None:
+                return self
+            if isinstance(order_clause, list):
+                self._select = self._select.order_by(*order_clause)
+            else:
+                self._select = self._select.order_by(order_clause)
             return self
-        if isinstance(order_clause, list):
-            self._select = self._select.order_by(*order_clause)
-        else:
-            self._select = self._select.order_by(order_clause)
+
+        order_clauses: list[Any] = []
+        for clause in clauses:
+            if clause is None:
+                continue
+            if isinstance(clause, list):
+                order_clauses.extend(clause)
+            else:
+                order_clauses.append(clause)
+        if not order_clauses:
+            return self
+        self._select = self._select.order_by(*order_clauses)
         return self
 
     def order_by_with(self, tables: Union[Type[sa.Table], List[Type[sa.Table]], None], order_by: str, descending=True, **map_columns):
