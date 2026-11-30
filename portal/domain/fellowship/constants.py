@@ -76,6 +76,9 @@ class FellowshipErrorCode(str, Enum):
     CONFLICTING_GATHERING_RULE = "FELLOWSHIP_CONFLICTING_GATHERING_RULE"
     INVALID_OCCURRENCE_CHANGE = "FELLOWSHIP_INVALID_OCCURRENCE_CHANGE"
     INVALID_RSVP_ANSWER = "FELLOWSHIP_INVALID_RSVP_ANSWER"
+    INVALID_VISIBILITY = "FELLOWSHIP_INVALID_VISIBILITY"
+    PUBLIC_PUBLICATION_NOT_ALLOWED = "FELLOWSHIP_PUBLIC_PUBLICATION_NOT_ALLOWED"
+    INVALID_OCCURRENCE_RANGE = "FELLOWSHIP_INVALID_OCCURRENCE_RANGE"
 
 
 FELLOWSHIP_MANAGER_ROLES = frozenset({FellowshipRole.OWNER, FellowshipRole.ADMIN})
@@ -196,6 +199,7 @@ class PublicationKind(str, Enum):
 
 
 # Only these kinds may ever be published for public reading (ROO-139); Prayer requests and Shares stay internal.
+# Public reading also needs a Fellowship-wide audience and an Owner or Admin as publisher (`may_publish_publicly`).
 PUBLIC_PUBLICATION_KINDS = frozenset({PublicationKind.POST, PublicationKind.ANNOUNCEMENT, PublicationKind.GATHERING})
 
 # Kinds only Owners/Admins (any audience) and Group Leaders (their own Group) publish: announcing and organizing.
@@ -207,6 +211,17 @@ class AudienceScope(str, Enum):
 
     FELLOWSHIP = "fellowship"
     GROUPS = "groups"
+
+
+class PublicationVisibility(str, Enum):
+    """Whether anyone, signed in or not, may read a reduced copy. Fixed at publication; never converted afterwards.
+
+    Separate from the audience: a public publication is still Fellowship-wide inside the Fellowship, and a
+    Fellowship's discoverability neither grants nor revokes it.
+    """
+
+    INTERNAL = "internal"
+    PUBLIC = "public"
 
 
 class PublicationStatus(str, Enum):
@@ -298,3 +313,5 @@ GATHERING_ADDRESS_MAX_LENGTH = 300
 GATHERING_ONLINE_URL_MAX_LENGTH = 2048
 GATHERING_OCCURRENCE_PREVIEW_WEEKS_DEFAULT = 8
 GATHERING_OCCURRENCE_PREVIEW_WEEKS_MAX = 26
+# Anonymous occurrence reads (ROO-139) expand at most this many days, so nobody can ask for centuries of meetings.
+PUBLIC_OCCURRENCE_RANGE_MAX_DAYS = 366

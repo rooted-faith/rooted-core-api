@@ -11,12 +11,17 @@ from portal.models.mixins import AuditMixin, DeletedMixin
 
 
 class FellowshipPublication(ModelBase, AuditMixin, DeletedMixin):
-    """One internal publication with a fixed audience. A Gathering adds its arrangement in publication_gathering."""
+    """One publication with a fixed audience and visibility. A Gathering adds its arrangement in publication_gathering."""
 
     __extra_table_args__ = (
         sa.CheckConstraint("kind IN ('post', 'share', 'announcement', 'prayer', 'gathering')", name="kind"),
         sa.CheckConstraint("audience_scope IN ('fellowship', 'groups')", name="audience_scope"),
         sa.CheckConstraint("status IN ('active', 'hidden', 'withdrawn')", name="status"),
+        sa.CheckConstraint("visibility IN ('internal', 'public')", name="visibility"),
+        # Only Fellowship-wide Posts, Announcements, and Gatherings may be public (ROO-139); Prayer requests and Shares never.
+        sa.CheckConstraint(
+            "visibility = 'internal' OR (audience_scope = 'fellowship' AND kind IN ('post', 'announcement', 'gathering'))", name="public_eligible"
+        ),
         sa.CheckConstraint("kind = 'share' OR lesson_date IS NULL", name="lesson_date_share_only"),
         sa.CheckConstraint("kind = 'announcement' OR pinned_at IS NULL", name="pinned_announcement_only"),
         sa.CheckConstraint("(kind = 'prayer') = (prayer_outcome IS NOT NULL)", name="prayer_outcome_prayer_only"),
@@ -25,7 +30,13 @@ class FellowshipPublication(ModelBase, AuditMixin, DeletedMixin):
         sa.CheckConstraint("answer_note IS NULL OR prayer_outcome = 'answered'", name="answer_note_answered_only"),
         sa.UniqueConstraint("id", "fellowship_id"),
         sa.Index("ix_publication_fellowship_id_kind_created_at", "fellowship_id", "kind", "created_at"),
-        {"comment": "Fellowship Post, Share, Announcement, Prayer request, or Gathering; audience is fixed at publication (ADR 0017)"},
+        sa.Index(
+            "ix_publication_public_fellowship_id_created_at",
+            "fellowship_id",
+            "created_at",
+            postgresql_where=sa.text("visibility = 'public' AND status = 'active' AND is_deleted = false"),
+        ),
+        {"comment": "Fellowship Post, Share, Announcement, Prayer request, or Gathering; audience and visibility are fixed at publication (ADR 0017)"},
     )
 
     fellowship_id = Column(UUID, sa.ForeignKey(FellowshipFellowship.id, ondelete="CASCADE"), nullable=False, comment="FK to fellowship.fellowship")
@@ -43,6 +54,12 @@ class FellowshipPublication(ModelBase, AuditMixin, DeletedMixin):
     body = Column(sa.Text, nullable=False, comment="Author's text; moderators never rewrite it")
     lesson_date = Column(sa.Date, nullable=True, comment="Shares only: Daily lesson calendar date this Share responds to")
     audience_scope = Column(sa.String(16), nullable=False, comment="fellowship|groups; groups are in publication_audience_group")
+    visibility = Column(
+        sa.String(16),
+        nullable=False,
+        server_default="internal",
+        comment="internal|public; fixed at publication; public allows anonymous reduced reads (ROO-139)",
+    )
     status = Column(sa.String(16), nullable=False, server_default="active", comment="active|hidden|withdrawn")
     edited_at = Column(sa.DateTime(timezone=True), nullable=True, comment="Last author edit")
     pinned_at = Column(sa.DateTime(timezone=True), nullable=True, comment="Announcements only: when pinned; null when not pinned")

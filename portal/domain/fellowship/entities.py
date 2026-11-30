@@ -25,6 +25,7 @@ from portal.domain.fellowship.constants import (
     PrayerOutcome,
     PublicationKind,
     PublicationStatus,
+    PublicationVisibility,
     Weekday,
     leads_group,
 )
@@ -285,6 +286,7 @@ class Publication(BaseModel):
     lesson_date: Optional[date] = None
     audience_scope: AudienceScope
     audience_group_ids: list[UUID] = Field(default_factory=list)
+    visibility: PublicationVisibility = Field(default=PublicationVisibility.INTERNAL, description="Fixed at publication; public needs may_publish_publicly")
     status: PublicationStatus = PublicationStatus.ACTIVE
     pinned_at: Optional[datetime] = None
     created_at: datetime

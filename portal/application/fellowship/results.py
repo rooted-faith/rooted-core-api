@@ -24,6 +24,7 @@ from portal.domain.fellowship.constants import (
     PrayerOutcome,
     PublicationKind,
     PublicationStatus,
+    PublicationVisibility,
     RsvpAnswer,
     Weekday,
 )
@@ -307,6 +308,7 @@ class PublicationResult(BaseModel):
     body: str
     lesson_date: Optional[date] = None
     audience: AudienceResult
+    visibility: PublicationVisibility
     author: Optional[PublicationAuthorResult] = None
     status: PublicationStatus
     is_pinned: bool
@@ -362,7 +364,47 @@ class AudienceOptionsResult(BaseModel):
     fellowship_wide: bool
     groups: list[AudienceGroupOptionResult] = Field(default_factory=list)
     multiple_groups: bool
+    can_publish_publicly: bool = False
     visible_to_managers: bool = True
+
+
+class PublicFellowshipResult(BaseModel):
+    id: UUID
+    name: str
+
+
+class PublicAuthorResult(BaseModel):
+    """Display name only: no End user id, so anonymous readers cannot correlate people across Fellowships."""
+
+    display_name: Optional[str] = None
+
+
+class PublicPublicationResult(BaseModel):
+    """The reduced copy anyone may read (ROO-139).
+
+    Never carries the audience, status, comments or their count, prayer data, RSVP counts or answers,
+    viewer actions, or any identity beyond the author's display name. A Gathering keeps its arrangement
+    except the online join link (`online` is always None); `format` still says whether it is online or hybrid.
+    """
+
+    id: UUID
+    fellowship: PublicFellowshipResult
+    kind: PublicationKind
+    title: Optional[str] = None
+    body: str
+    author: Optional[PublicAuthorResult] = None
+    is_pinned: bool
+    created_at: datetime
+    edited_at: Optional[datetime] = None
+    gathering: Optional[GatheringResult] = None
+
+
+class PublicPublicationPageResult(BaseModel):
+    items: list[PublicPublicationResult] = Field(default_factory=list)
+    page: int
+    page_size: int
+    total: int
+    total_pages: int
 
 
 class CareRequestResult(BaseModel):

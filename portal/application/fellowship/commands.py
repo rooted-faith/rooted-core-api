@@ -133,6 +133,7 @@ class PublishCommand(BaseModel):
     lesson_date: Optional[date] = None
     audience_scope: str
     audience_group_ids: list[UUID] = Field(default_factory=list)
+    visibility: str = Field(default="internal", description="internal | public; fixed at publication")
     gathering: Optional[GatheringCommand] = Field(default=None, description="Gatherings only")
 
 
@@ -153,6 +154,16 @@ class PublicationListQuery(BaseModel):
     fellowship_id: UUID
     kind: Optional[str] = None
     pinned: Optional[bool] = None
+    gathering_schedule: Optional[str] = Field(default=None, description="regular | one_time: Gatherings of that schedule only")
+    page: int = Field(default=0, ge=0)
+    page_size: int = Field(default=20, ge=1, le=100)
+
+
+class PublicPublicationListQuery(BaseModel):
+    """Anonymous list of one Fellowship's public publications; filters only narrow."""
+
+    fellowship_id: UUID
+    kind: Optional[str] = None
     gathering_schedule: Optional[str] = Field(default=None, description="regular | one_time: Gatherings of that schedule only")
     page: int = Field(default=0, ge=0)
     page_size: int = Field(default=20, ge=1, le=100)

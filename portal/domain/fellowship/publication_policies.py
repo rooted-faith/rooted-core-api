@@ -1,8 +1,10 @@
-"""Publication authorization: who may publish, read, edit, withdraw, hide, pin, comment, pray, and RSVP (ADR 0017, ROO-131, ROO-133, ROO-135).
+"""Publication authorization: who may publish, read, edit, withdraw, hide, pin, comment, pray, and RSVP (ADR 0017, ROO-131, ROO-133, ROO-135, ROO-139).
 
 Every rule takes the caller's *current* membership (None after departure or removal, which ends all
 internal-content access) and the publication's audience Groups as loaded from the same Fellowship.
-The list query in the publication repository must agree with `can_read_publication`.
+The list query in the publication repository must agree with `can_read_publication`, and its public
+list with `can_read_publicly`. Public reading grants no interaction: every response and change still
+needs a current membership.
 
 Responses (comments and prayer) follow the audience, not the author's own-content path: an author
 transferred out of a Group still reads and withdraws their publication there, but not its thread.
@@ -20,6 +22,7 @@ from portal.domain.fellowship.constants import (
     PrayerOutcome,
     PublicationKind,
     PublicationStatus,
+    PublicationVisibility,
 )
 from portal.domain.fellowship.entities import FellowshipGroup, FellowshipMember, Publication, PublicationComment, PublicationReader
 from portal.domain.fellowship.policies import can_interact_in_group, can_read_group_content
@@ -54,9 +57,27 @@ def may_publish(member: Optional[FellowshipMember], kind: PublicationKind, scope
     return kind not in ORGANIZER_PUBLICATION_KINDS or member.is_group_leader
 
 
+def is_publicly_publishable(kind: PublicationKind, scope: AudienceScope) -> bool:
+    """Only Fellowship-wide Posts, Announcements, and Gatherings can ever be public; Prayer requests, Shares, and Group audiences never."""
+    return scope == AudienceScope.FELLOWSHIP and kind in PUBLIC_PUBLICATION_KINDS
+
+
 def may_publish_publicly(member: Optional[FellowshipMember], kind: PublicationKind, scope: AudienceScope) -> bool:
-    """Public reading is for Owners/Admins' Fellowship-wide Posts, Announcements, and Gatherings only; Prayer requests and Shares never (ROO-139 wires it)."""
-    return member is not None and _is_manager(member) and scope == AudienceScope.FELLOWSHIP and kind in PUBLIC_PUBLICATION_KINDS
+    """Public reading is for Owners/Admins' Fellowship-wide Posts, Announcements, and Gatherings only (on top of `may_publish`)."""
+    return member is not None and _is_manager(member) and is_publicly_publishable(kind, scope)
+
+
+def can_read_publicly(publication: Publication) -> bool:
+    """Anyone, signed in or not, reads an active public publication; hidden, withdrawn, and internal ones are not found.
+
+    Kind and audience are checked again so a row that somehow broke the publishing rule is never served.
+    Fellowship discoverability plays no part.
+    """
+    return (
+        publication.visibility == PublicationVisibility.PUBLIC
+        and publication.status == PublicationStatus.ACTIVE
+        and is_publicly_publishable(publication.kind, publication.audience_scope)
+    )
 
 
 def can_read_responses(member: Optional[FellowshipMember], publication: Publication, groups: Sequence[FellowshipGroup]) -> bool:

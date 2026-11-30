@@ -12,7 +12,17 @@ from pydantic import ValidationError
 
 from portal.application.fellowship.fellowship_publication_service import FellowshipPublicationService
 from portal.domain.app.entities import EndUser
-from portal.domain.fellowship.constants import AudienceScope, CommentStatus, FellowshipErrorCode, FellowshipRole, PublicationKind, PublicationStatus, RsvpAnswer
+from portal.domain.fellowship.constants import (
+    PUBLIC_PUBLICATION_KINDS,
+    AudienceScope,
+    CommentStatus,
+    FellowshipErrorCode,
+    FellowshipRole,
+    PublicationKind,
+    PublicationStatus,
+    PublicationVisibility,
+    RsvpAnswer,
+)
 from portal.domain.fellowship.entities import (
     Gathering,
     GatheringOccurrenceException,
@@ -94,6 +104,22 @@ class StubPublications:
         items = [item for item in self.rows.values() if visible(item)]
         items = [item for item in items if kind is None or item.kind == kind]
         items = [item for item in items if pinned is None or (item.pinned_at is not None) == pinned]
+        items = [item for item in items if gathering_schedule is None or (item.gathering is not None and item.gathering.schedule == gathering_schedule)]
+        items.sort(key=lambda item: (item.pinned_at is None, -(item.pinned_at or START).timestamp(), -item.created_at.timestamp()))
+        return [self._with_author(item) for item in items[page * page_size : (page + 1) * page_size]], len(items)
+
+    async def list_public(self, *, fellowship_id: UUID, kind, gathering_schedule, page: int, page_size: int):
+        """Mirrors the public-read SQL: active, public, Fellowship-wide, publicly publishable kinds only."""
+        items = [
+            item
+            for item in self.rows.values()
+            if item.fellowship_id == fellowship_id
+            and item.visibility == PublicationVisibility.PUBLIC
+            and item.status == PublicationStatus.ACTIVE
+            and item.audience_scope == AudienceScope.FELLOWSHIP
+            and item.kind in PUBLIC_PUBLICATION_KINDS
+        ]
+        items = [item for item in items if kind is None or item.kind == kind]
         items = [item for item in items if gathering_schedule is None or (item.gathering is not None and item.gathering.schedule == gathering_schedule)]
         items.sort(key=lambda item: (item.pinned_at is None, -(item.pinned_at or START).timestamp(), -item.created_at.timestamp()))
         return [self._with_author(item) for item in items[page * page_size : (page + 1) * page_size]], len(items)
@@ -203,6 +229,7 @@ class World(LifecycleWorld):
         lesson_date=None,
         gathering: dict | None = None,
         fellowship_id: UUID | None = None,
+        visibility: str | None = None,
     ) -> dict:
         self.act_as(actor)
         audience = AudienceRequest(scope=scope or ("groups" if groups else "fellowship"), group_ids=[UUID(str(group)) for group in groups])
@@ -213,6 +240,7 @@ class World(LifecycleWorld):
             lesson_date=lesson_date,
             audience=audience,
             gathering=None if gathering is None else GatheringRequest.model_validate(gathering),
+            **({} if visibility is None else {"visibility": visibility}),
         )
         response = await publish(fellowship_id=fellowship_id or self.fellowship_id, request=request, publication_service=self.publication_service)
         return response.model_dump(mode="json", by_alias=True)
@@ -441,6 +469,7 @@ async def test_audience_options_offer_exactly_what_publishing_accepts(monkeypatc
         "fellowshipWide": True,
         "groups": [{"id": group_a, "name": "A"}],
         "multipleGroups": False,
+        "canPublishPublicly": False,
         "visibleToManagers": True,
     }
     assert (leader_announcement["fellowshipWide"], leader_announcement["groups"]) == (False, [{"id": group_a, "name": "A"}])

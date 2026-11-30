@@ -52,6 +52,8 @@ from portal.application.fellowship.results import (
     OwnershipTransferResult,
     PublicationPageResult,
     PublicationResult,
+    PublicPublicationPageResult,
+    PublicPublicationResult,
     ReentryRestrictionListResult,
 )
 from portal.serializers.apis.v1.fellowship import CreateFellowshipRequest, FellowshipListResponse, FellowshipResponse, SetPrimaryFellowshipRequest
@@ -97,6 +99,8 @@ from portal.serializers.apis.v1.fellowship_publications import (
     OccurrenceListResponse,
     PublicationPageResponse,
     PublicationResponse,
+    PublicPublicationPageResponse,
+    PublicPublicationResponse,
     PublishRequest,
     RsvpRequest,
     RuleChangeRequest,
@@ -240,6 +244,7 @@ def publish_to_command(fellowship_id: UUID, request: PublishRequest) -> PublishC
         lesson_date=request.lesson_date,
         audience_scope=request.audience.scope,
         audience_group_ids=request.audience.group_ids,
+        visibility=request.visibility,
         gathering=_gathering_to_command(request.gathering),
     )
 
@@ -310,6 +315,14 @@ def publication_page_to_api(result: PublicationPageResult) -> PublicationPageRes
 
 def audience_options_to_api(result: AudienceOptionsResult) -> AudienceOptionsResponse:
     return AudienceOptionsResponse.model_validate(result.model_dump())
+
+
+def public_publication_to_api(result: PublicPublicationResult) -> PublicPublicationResponse:
+    return PublicPublicationResponse.model_validate(result.model_dump())
+
+
+def public_publication_page_to_api(result: PublicPublicationPageResult) -> PublicPublicationPageResponse:
+    return PublicPublicationPageResponse.model_validate(result.model_dump())
 
 
 def update_care_tracking_to_command(fellowship_id: UUID, user_id: UUID, request: UpdateCareTrackingRequest) -> UpdateCareTrackingCommand:

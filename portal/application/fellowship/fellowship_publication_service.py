@@ -1,5 +1,8 @@
 """Publish, read, edit, withdraw, hide, and pin publications; pray, mark outcomes, comment, and RSVP (ADR 0017, ROO-131, ROO-133, ROO-135).
 
+Public reads (ROO-139) need no End user at all: they return a reduced copy of active public publications
+and never open a response or change path, which all still require a current membership.
+
 Rules live in `portal.domain.fellowship.publication_policies`; this service loads the caller's current
 membership and the Fellowship's Groups, applies them, and picks the error a client can act on.
 Mutations lock the Fellowship row first, the lock Group transfer and archive take, so a publication can
@@ -19,6 +22,7 @@ from portal.application.fellowship.commands import (
     OccurrenceChangeCommand,
     OccurrenceListQuery,
     PublicationListQuery,
+    PublicPublicationListQuery,
     PublishCommand,
     RsvpCommand,
     RuleChangeCommand,
@@ -44,6 +48,10 @@ from portal.application.fellowship.results import (
     PublicationPageResult,
     PublicationResult,
     PublicationViewerResult,
+    PublicAuthorResult,
+    PublicFellowshipResult,
+    PublicPublicationPageResult,
+    PublicPublicationResult,
     RsvpCountsResult,
     RsvpResult,
 )
@@ -51,6 +59,8 @@ from portal.domain.app.ports import EndUserRepositoryPort
 from portal.domain.fellowship.constants import (
     GATHERING_OCCURRENCE_PREVIEW_WEEKS_DEFAULT,
     GATHERING_OCCURRENCE_PREVIEW_WEEKS_MAX,
+    PUBLIC_OCCURRENCE_RANGE_MAX_DAYS,
+    PUBLIC_PUBLICATION_KINDS,
     AudienceScope,
     CommentStatus,
     FellowshipErrorCode,
@@ -60,10 +70,12 @@ from portal.domain.fellowship.constants import (
     PrayerOutcome,
     PublicationKind,
     PublicationStatus,
+    PublicationVisibility,
     RsvpAnswer,
 )
 from portal.domain.fellowship.entities import (
     EffectiveOccurrence,
+    Fellowship,
     FellowshipGroup,
     FellowshipMember,
     Gathering,
@@ -94,6 +106,7 @@ from portal.domain.fellowship.publication_policies import (
     can_pin_publication,
     can_pray,
     can_read_publication,
+    can_read_publicly,
     can_read_responses,
     can_rsvp,
     can_update_prayer_outcome,
@@ -101,7 +114,9 @@ from portal.domain.fellowship.publication_policies import (
     can_withdraw_publication,
     is_author,
     is_comment_author,
+    is_publicly_publishable,
     may_publish,
+    may_publish_publicly,
     publication_reader,
 )
 from portal.exceptions.responses import BadRequestException, ConflictErrorException, ForbiddenException, NotFoundException, UnauthorizedException
@@ -220,6 +235,7 @@ class FellowshipPublicationService:
             audience=AudienceResult(
                 scope=publication.audience_scope, groups=[AudienceGroupResult(id=group.id, name=group.name, status=group.status) for group in groups]
             ),
+            visibility=publication.visibility,
             author=author,
             status=publication.status,
             is_pinned=publication.pinned_at is not None,
@@ -290,6 +306,20 @@ class FellowshipPublicationService:
         if scope == AudienceScope.GROUPS and (not group_ids or len(set(group_ids)) != len(group_ids)):
             raise BadRequestException(detail="A Group audience names one or more distinct Groups", error_code=FellowshipErrorCode.INVALID_AUDIENCE.value)
         return scope
+
+    @staticmethod
+    def _parse_visibility(value: str, kind: PublicationKind, scope: AudienceScope) -> PublicationVisibility:
+        """Public reading is never for Prayer requests, Shares, or Group audiences, whoever publishes."""
+        try:
+            visibility = PublicationVisibility(value)
+        except ValueError as exc:
+            raise BadRequestException(detail="visibility must be internal or public", error_code=FellowshipErrorCode.INVALID_VISIBILITY.value) from exc
+        if visibility == PublicationVisibility.PUBLIC and not is_publicly_publishable(kind, scope):
+            raise BadRequestException(
+                detail="Only Fellowship-wide Posts, Announcements, and Gatherings can be public",
+                error_code=FellowshipErrorCode.PUBLIC_PUBLICATION_NOT_ALLOWED.value,
+            )
+        return visibility
 
     @staticmethod
     def _refuse_lesson_date(kind: PublicationKind, lesson_date: Optional[date]) -> None:
@@ -412,6 +442,7 @@ class FellowshipPublicationService:
             fellowship_wide=fellowship_wide,
             groups=[AudienceGroupOptionResult(id=group.id, name=group.name) for group in targetable],
             multiple_groups=len(targetable) > 1 and may_publish(caller, parsed, AudienceScope.GROUPS, targetable),
+            can_publish_publicly=fellowship_wide and may_publish_publicly(caller, parsed, AudienceScope.FELLOWSHIP),
         )
 
     @distributed_trace()
@@ -457,6 +488,7 @@ class FellowshipPublicationService:
         caller = await self._lock_and_require_member(auth_user_id=auth_user_id, fellowship_id=command.fellowship_id)
         kind = self._parse_kind(command.kind)
         scope = self._parse_scope(command.audience_scope, command.audience_group_ids)
+        visibility = self._parse_visibility(command.visibility, kind, scope)
         self._refuse_lesson_date(kind, command.lesson_date)
         body = self._clean_body(command.body)
         title = self._clean_optional_text(command.title)
@@ -469,6 +501,8 @@ class FellowshipPublicationService:
         self._refuse_archived(groups)
         if not may_publish(caller, kind, scope, groups):
             raise ForbiddenException(detail="This audience is not available to you for this kind", error_code=FellowshipErrorCode.PERMISSION_DENIED.value)
+        if visibility == PublicationVisibility.PUBLIC and not may_publish_publicly(caller, kind, scope):
+            raise ForbiddenException(detail="Only Owners and Admins publish publicly", error_code=FellowshipErrorCode.PERMISSION_DENIED.value)
         publication = Publication(
             id=uuid4(),
             fellowship_id=command.fellowship_id,
@@ -481,6 +515,7 @@ class FellowshipPublicationService:
             lesson_date=command.lesson_date,
             audience_scope=scope,
             audience_group_ids=command.audience_group_ids,
+            visibility=visibility,
             prayer_outcome=PrayerOutcome.ONGOING if kind == PublicationKind.PRAYER else None,
             created_at=self._clock(),
             gathering=gathering,
@@ -819,19 +854,23 @@ class FellowshipPublicationService:
         )
         return preview, new_version
 
-    @distributed_trace()
-    async def list_occurrences(self, *, auth_user_id: UUID, query: OccurrenceListQuery) -> OccurrenceListResult:
-        """Expand a Regular gathering's occurrences for the caller (any reader of the publication); never RSVP."""
-        caller = await self._require_member(auth_user_id=auth_user_id, fellowship_id=query.fellowship_id)
-        publication, _ = await self._require_readable(caller, query.publication_id)
+    async def _expand_occurrences(self, publication: Publication, query: OccurrenceListQuery) -> OccurrenceListResult:
+        """A Regular gathering's occurrences in the range, dated rules and exceptions applied; never RSVP."""
         gathering = self._require_regular_gathering(publication)
-        versions = await self._publication_repository.list_rule_versions(query.publication_id)
-        exceptions = await self._publication_repository.list_occurrence_exceptions(query.publication_id)
+        versions = await self._publication_repository.list_rule_versions(publication.id)
+        exceptions = await self._publication_repository.list_occurrence_exceptions(publication.id)
         try:
             occurrences = expand_occurrences(gathering, versions, exceptions, range_from=query.range_from, range_to=query.range_to)
         except GatheringRuleError as exc:
             raise self._invalid_gathering(str(exc)) from exc
         return OccurrenceListResult(items=[self._occurrence_result(item) for item in occurrences])
+
+    @distributed_trace()
+    async def list_occurrences(self, *, auth_user_id: UUID, query: OccurrenceListQuery) -> OccurrenceListResult:
+        """Expand a Regular gathering's occurrences for the caller (any reader of the publication); never RSVP."""
+        caller = await self._require_member(auth_user_id=auth_user_id, fellowship_id=query.fellowship_id)
+        publication, _ = await self._require_readable(caller, query.publication_id)
+        return await self._expand_occurrences(publication, query)
 
     @distributed_trace()
     async def preview_occurrence_change(self, *, auth_user_id: UUID, command: OccurrenceChangeCommand) -> GatheringChangePreviewResult:
@@ -944,3 +983,84 @@ class FellowshipPublicationService:
         if comment is None or comment.status == CommentStatus.WITHDRAWN or not can_read_responses(caller, publication, groups):
             raise NotFoundException(detail="Comment not found", error_code=FellowshipErrorCode.COMMENT_NOT_FOUND.value)
         raise ForbiddenException(detail="Only the author withdraws a comment", error_code=FellowshipErrorCode.PERMISSION_DENIED.value)
+
+    # --- Public reads (ROO-139) ------------------------------------------------------------
+
+    async def _require_fellowship(self, fellowship_id: UUID) -> Fellowship:
+        """A dissolved or unknown Fellowship has no public reads. Discoverability plays no part."""
+        fellowship = await self._fellowship_repository.get_by_id(fellowship_id)
+        if fellowship is None:
+            raise NotFoundException(detail="Fellowship not found", error_code=FellowshipErrorCode.NOT_FOUND.value)
+        return fellowship
+
+    async def _require_public(self, fellowship_id: UUID, publication_id: UUID) -> tuple[Fellowship, Publication]:
+        """An unpublished, internal, hidden, or withdrawn publication is indistinguishable from a missing one."""
+        fellowship = await self._require_fellowship(fellowship_id)
+        publication = await self._publication_repository.get_publication(fellowship_id=fellowship_id, publication_id=publication_id)
+        if publication is None or not can_read_publicly(publication):
+            raise NotFoundException(detail="Publication not found", error_code=FellowshipErrorCode.PUBLICATION_NOT_FOUND.value)
+        return fellowship, publication
+
+    @classmethod
+    def _public_gathering(cls, gathering: Optional[Gathering]) -> Optional[GatheringResult]:
+        """The arrangement without its join link: a meeting link (often with a passcode) is for members only."""
+        result = cls._gathering_result(gathering)
+        return None if result is None else result.model_copy(update={"online": None})
+
+    @classmethod
+    def _public_result(cls, fellowship: Fellowship, publication: Publication) -> PublicPublicationResult:
+        """Built field by field from what is safe to show anyone, so nothing internal can slip through by default."""
+        return PublicPublicationResult(
+            id=publication.id,
+            fellowship=PublicFellowshipResult(id=fellowship.id, name=fellowship.name),
+            kind=publication.kind,
+            title=publication.title,
+            body=publication.body,
+            author=None if publication.author_user_id is None else PublicAuthorResult(display_name=publication.author_display_name),
+            is_pinned=publication.pinned_at is not None,
+            created_at=publication.created_at,
+            edited_at=publication.edited_at,
+            gathering=cls._public_gathering(publication.gathering),
+        )
+
+    @classmethod
+    def _parse_public_kind(cls, value: str) -> PublicationKind:
+        kind = cls._parse_kind(value)
+        if kind not in PUBLIC_PUBLICATION_KINDS:
+            raise BadRequestException(detail="kind must be post, announcement, or gathering", error_code=FellowshipErrorCode.INVALID_PUBLICATION_KIND.value)
+        return kind
+
+    @distributed_trace()
+    async def list_public_publications(self, *, query: PublicPublicationListQuery) -> PublicPublicationPageResult:
+        """Anyone's view of one Fellowship's public publications: pinned first, then newest."""
+        fellowship = await self._require_fellowship(query.fellowship_id)
+        kind = None if query.kind is None else self._parse_public_kind(query.kind)
+        schedule = None if query.gathering_schedule is None else self._parse_schedule(query.gathering_schedule)
+        items, total = await self._publication_repository.list_public(
+            fellowship_id=query.fellowship_id, kind=kind, gathering_schedule=schedule, page=query.page, page_size=query.page_size
+        )
+        return PublicPublicationPageResult(
+            items=[self._public_result(fellowship, item) for item in items],
+            page=query.page,
+            page_size=query.page_size,
+            total=total,
+            total_pages=(total + query.page_size - 1) // query.page_size,
+        )
+
+    @distributed_trace()
+    async def get_public_publication(self, *, fellowship_id: UUID, publication_id: UUID) -> PublicPublicationResult:
+        fellowship, publication = await self._require_public(fellowship_id, publication_id)
+        return self._public_result(fellowship, publication)
+
+    @distributed_trace()
+    async def list_public_occurrences(self, *, query: OccurrenceListQuery) -> OccurrenceListResult:
+        """A public Regular gathering's occurrences; the same expansion members see, which never carries RSVP."""
+        if query.range_to < query.range_from or (query.range_to - query.range_from).days >= PUBLIC_OCCURRENCE_RANGE_MAX_DAYS:
+            raise BadRequestException(
+                detail=f"from must not be after to, and the range must be at most {PUBLIC_OCCURRENCE_RANGE_MAX_DAYS} days",
+                error_code=FellowshipErrorCode.INVALID_OCCURRENCE_RANGE.value,
+            )
+        _, publication = await self._require_public(query.fellowship_id, query.publication_id)
+        occurrences = await self._expand_occurrences(publication, query)
+        # Like the arrangement, public occurrences never carry the join link.
+        return OccurrenceListResult(items=[item.model_copy(update={"online": None}) for item in occurrences.items])
