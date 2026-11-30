@@ -20,7 +20,7 @@ Every route needs a signed-in End user (`Authorization: Bearer …`). Responses 
   | Transfer ownership | Yes | No | No | No |
 
 - **Group capacity** is the system setting `fellowship.max_group_members` (default 15). It counts everyone in the Group, including Owners/Admins who joined it. It is checked when a person is placed in or transferred into the Group.
-- **Every operating Group has a Group Leader.** A Group is created together with its first Group Leader. A role change, transfer, departure, or removal that would leave an operating Group with no leader is refused with `FELLOWSHIP_LAST_GROUP_LEADER`: appoint another leader first, or archive the Group. (Account deletion is the one exception, handled in ROO-148. It leaves the Group `awaitingGroupLeader: true`.)
+- **Every operating Group has a Group Leader.** A Group is created together with its first Group Leader. A role change, transfer, departure, or removal that would leave an operating Group with no leader is refused with `FELLOWSHIP_LAST_GROUP_LEADER`: appoint another leader first, or archive the Group. (Account deletion is the one exception ([account-deletion.md](account-deletion.md)). It leaves the Group `awaitingGroupLeader: true`.)
 - **The sole Owner changes only by transfer.** The role route never changes the Owner. Transfer makes the new person `owner` and the old Owner `admin`. Group affiliations do not move.
 - **Concurrency.** Every change locks the Fellowship first, the same lock admission uses. Concurrent requests cannot overfill a Group, put one person in two Groups, remove the last leader twice, create two Owners, or place someone in a Group that is being archived.
 - **Archived Groups are read-only.** An archived Group keeps its id, name, and publications. It never comes back and is never reused for a new Group. It accepts no members, publications, comments, or prayer actions. Owners/Admins may still read its history ([fellowship-publications.md](fellowship-publications.md)).
@@ -191,5 +191,5 @@ The usual error envelope: `{"detail": "…", "error_code": "…"}`. Every refusa
 
 - Leaving, removal, reentry restrictions, and dissolution: [fellowship-departure.md](fellowship-departure.md).
 - Content reads and writes in Groups (ROO-131). They use `portal/domain/fellowship/policies.py`, described in [fellowship-departure.md](fellowship-departure.md#for-content-authorization).
-- Account deletion and the Awaiting Group Leader state it creates (only the `awaitingGroupLeader` flag is exposed now).
+- Account deletion and the Awaiting Group Leader state it creates: [account-deletion.md](account-deletion.md).
 - Notifications for Group assignments and role changes (ROO-143).

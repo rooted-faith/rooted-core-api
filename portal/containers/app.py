@@ -4,6 +4,7 @@ Member app application services.
 
 from dependency_injector import containers, providers
 
+from portal.application.app.account_deletion_service import AccountDeletionService
 from portal.application.app.end_user_provisioning_service import EndUserProvisioningService
 from portal.application.app.preferences_service import PreferencesService
 from portal.application.app_support.app_support_service import AppSupportService
@@ -32,6 +33,7 @@ from portal.infrastructure.cache.setting_cache import SettingCache
 from portal.infrastructure.fellowship.capacity_settings import FellowshipCapacitySettings
 from portal.infrastructure.fellowship.primary_fellowship_store import PrimaryFellowshipStore
 from portal.infrastructure.mail.otp_mailer import OtpMailer
+from portal.infrastructure.persistence.repositories.app.account_deletion_repository import AccountDeletionRepository
 from portal.infrastructure.persistence.repositories.app.end_user_repository import EndUserRepository, PreferencesRepository
 from portal.infrastructure.persistence.repositories.bible.bible_repository import BibleRepository
 from portal.infrastructure.persistence.repositories.devotion.devotion_repository import DevotionRepository
@@ -161,6 +163,13 @@ class AppContainer(containers.DeclarativeContainer):
         group_repository=fellowship_group_repository,
         publication_repository=fellowship_publication_repository,
         report_repository=fellowship_report_repository,
+    )
+    account_deletion_repository = providers.Factory(AccountDeletionRepository, session=core.request_session)
+    account_deletion_service = providers.Factory(
+        AccountDeletionService,
+        end_user_repository=end_user_repository,
+        fellowship_repository=fellowship_repository,
+        deletion_repository=account_deletion_repository,
     )
     fellowship_notification_preference_repository = providers.Factory(FellowshipNotificationPreferenceRepository, session=core.request_session)
     fellowship_notification_preference_service = providers.Factory(

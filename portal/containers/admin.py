@@ -24,6 +24,7 @@ from portal.infrastructure.cache.permission_cache import PermissionCache
 from portal.infrastructure.cache.role_cache import RoleCache
 from portal.infrastructure.cache.setting_cache import SettingCache
 from portal.infrastructure.cache.verb_list_cache import VerbListCache
+from portal.infrastructure.persistence.repositories.app.end_user_repository import EndUserRepository
 from portal.infrastructure.persistence.repositories.locale_repository import LocaleRepository
 from portal.infrastructure.persistence.repositories.permission_repository import PermissionRepository
 from portal.infrastructure.persistence.repositories.resource_repository import ResourceRepository
@@ -44,6 +45,7 @@ class AdminContainer(containers.DeclarativeContainer):
     rbac_audit_service = providers.Factory(RbacAuditService)
 
     user_repository = providers.Factory(UserRepository, session=core.request_session)
+    end_user_repository = providers.Factory(EndUserRepository, session=core.request_session)
     user_read_service = providers.Factory(UserReadService, user_repository=user_repository)
 
     locale_repository = providers.Factory(LocaleRepository, session=core.request_session)
@@ -97,6 +99,7 @@ class AdminContainer(containers.DeclarativeContainer):
         permission_service=permission_service,
         member_web_app_registry=member_web_app_registry,
         member_refresh_app_binding_provider=core.member_refresh_app_binding_provider,
+        end_user_repository=end_user_repository,
     )
 
     verb_repository = providers.Factory(VerbRepository, session=core.request_session)

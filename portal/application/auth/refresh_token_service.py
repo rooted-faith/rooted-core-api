@@ -12,6 +12,7 @@ from portal.application.auth.results import AccessTokenPayload, TokenResult
 from portal.application.rbac.permission_service import PermissionService
 from portal.application.rbac.role_service import RoleService
 from portal.config import settings
+from portal.domain.app.ports import EndUserRepositoryPort
 from portal.domain.auth.member_web_app import MemberWebAppRegistry
 from portal.domain.auth.ports import UserRepositoryPort
 from portal.exceptions.responses import ForbiddenException, RefreshTokenInvalidException, UnauthorizedException
@@ -36,6 +37,7 @@ class RefreshTokenService:
         permission_service: PermissionService,
         member_web_app_registry: Optional[MemberWebAppRegistry] = None,
         member_refresh_app_binding_provider: Optional[MemberRefreshAppBindingProvider] = None,
+        end_user_repository: Optional[EndUserRepositoryPort] = None,
     ):
         self._expires_in = 60 * 60 * 24
         self._repository = user_repository
@@ -46,6 +48,7 @@ class RefreshTokenService:
         self._permission_service = permission_service
         self._member_web_app_registry = member_web_app_registry
         self._member_refresh_app_binding_provider = member_refresh_app_binding_provider
+        self._end_user_repository = end_user_repository
 
     @distributed_trace()
     async def refresh_token(self, command: RefreshTokenCommand) -> TokenResult:
@@ -72,7 +75,7 @@ class RefreshTokenService:
 
     @distributed_trace()
     async def refresh_member_token(self, command: RefreshTokenCommand) -> TokenResult:
-        if not self._member_web_app_registry or not self._member_refresh_app_binding_provider:
+        if not self._member_web_app_registry or not self._member_refresh_app_binding_provider or not self._end_user_repository:
             raise UnauthorizedException(detail="Member auth is not configured")
 
         request_app_code = resolve_request_app_code(self._member_web_app_registry, required=True)
@@ -93,6 +96,9 @@ class RefreshTokenService:
         if not user:
             raise UnauthorizedException(detail="User not found")
         if not user.verified or not user.is_active:
+            raise UnauthorizedException(detail="User is not allowed to access the app")
+        # Like sign-in: a credential without an End user (an Admin User who deleted their account, ROO-148) has no App session.
+        if await self._end_user_repository.get_by_auth_user_id(user.id) is None:
             raise UnauthorizedException(detail="User is not allowed to access the app")
 
         token_user = normalize_user_for_token(user)

@@ -4,6 +4,7 @@ Member End user serializers (camelCase JSON via serialization_alias).
 
 from datetime import time
 from typing import Optional
+from uuid import UUID
 
 from pydantic import BaseModel, Field, field_validator
 
@@ -48,3 +49,45 @@ class UpdateMemberPreferences(BaseModel):
         if value is None:
             raise ValueError("week_start must be sunday or monday")
         return value
+
+
+class OwnedFellowshipResponse(BaseModel):
+    id: UUID
+    name: str
+
+
+class GroupAwaitingLeaderResponse(BaseModel):
+    fellowship_id: UUID = Field(..., serialization_alias="fellowshipId")
+    fellowship_name: str = Field(..., serialization_alias="fellowshipName")
+    group_id: UUID = Field(..., serialization_alias="groupId")
+    group_name: str = Field(..., serialization_alias="groupName")
+
+
+class RemovedContributionsResponse(BaseModel):
+    """Personal contributions deletion removes, counted where other people can still read them."""
+
+    posts: int
+    shares: int
+    prayer_requests: int = Field(..., serialization_alias="prayerRequests")
+    comments: int
+
+
+class RetainedContributionsResponse(BaseModel):
+    """Community records that stay, with their audiences unchanged and the author shown as a deleted account."""
+
+    announcements: int
+    gatherings: int
+
+
+class AccountDeletionImpactResponse(BaseModel):
+    can_delete: bool = Field(..., serialization_alias="canDelete", description="False while the caller owns an operating Fellowship")
+    owned_fellowships: list[OwnedFellowshipResponse] = Field(
+        ..., serialization_alias="ownedFellowships", description="Transfer ownership or dissolve each one before deleting"
+    )
+    groups_awaiting_leader: list[GroupAwaitingLeaderResponse] = Field(
+        ...,
+        serialization_alias="groupsAwaitingLeader",
+        description="Operating Groups the caller is the last Group Leader of; they stay, Awaiting Group Leader. Not a blocker",
+    )
+    removed: RemovedContributionsResponse
+    retained: RetainedContributionsResponse

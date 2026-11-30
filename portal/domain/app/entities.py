@@ -8,7 +8,7 @@ from datetime import time
 from typing import Optional
 from uuid import UUID
 
-from pydantic import Field
+from pydantic import BaseModel, Field
 
 from portal.domain.app.constants import WeekStart
 from portal.domain.common.mixins import UUIDBaseModel
@@ -36,3 +36,30 @@ class UserPreferences(UUIDBaseModel):
     primary_fellowship_id: Optional[UUID] = Field(
         default=None, description="Account-synced Primary Fellowship; browsing another Fellowship does not change this"
     )
+
+
+class OwnedFellowship(BaseModel):
+    """An operating Fellowship the End user owns; its ownership must be transferred or the Fellowship dissolved before deletion."""
+
+    id: UUID
+    name: str
+
+
+class GroupAwaitingLeader(BaseModel):
+    """An operating Group the End user is the last Group Leader of; deletion leaves it Awaiting Group Leader."""
+
+    fellowship_id: UUID
+    fellowship_name: str
+    group_id: UUID
+    group_name: str
+
+
+class ContributionCounts(BaseModel):
+    """The End user's readable Fellowship contributions: the personal ones deletion removes, the community ones it keeps."""
+
+    posts: int = 0
+    shares: int = 0
+    prayer_requests: int = 0
+    comments: int = 0
+    announcements: int = 0
+    gatherings: int = 0
