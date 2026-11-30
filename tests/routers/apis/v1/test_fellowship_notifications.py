@@ -331,7 +331,7 @@ async def test_announcements_reach_their_audience_and_ordinary_posts_and_shares_
 
     published = await world.publish(people["leader_a"], kind="announcement", body="Bring a friend", groups=[group_a])
     pushes = await world.deliver()
-    assert recipients(pushes) == {"owner", "admin", "member_a"}
+    assert recipients(pushes) == {"member_a"}  # Owners/Admins outside Group A are not its audience
     assert pushes[0].data == {**base(world, "announcement.published", "publication"), "publicationId": published["id"]}
     assert {push.title for push in pushes} == {"Northside"}
     assert all("Bring a friend" not in push.body for push in pushes)
@@ -367,7 +367,7 @@ async def test_regular_gathering_cancellations_name_the_occurrence_and_a_retry_s
 
     await apply_occurrence(world, people["leader_a"], gathering["id"], original_date="2026-12-04", action="cancel")
     pushes = await world.deliver()
-    assert recipients(pushes) == {"owner", "admin", "member_a"}
+    assert recipients(pushes) == {"member_a"}
     assert pushes[0].data == {**base(world, "gathering.cancelled", "gathering"), "publicationId": gathering["id"], "occurrenceDate": "2026-12-04"}
     assert pushes[0].body == "A gathering has been cancelled."
 

@@ -103,6 +103,7 @@ Delivery resolves recipients from current state after the change commits, then a
 - `group.awaiting_leader` is sent when account deletion (ROO-148) leaves a Group without a leader.
 - `gathering.published` is for One-time gatherings/activities only. A new Regular gathering, a Post, or a Share sends nothing.
 - Nobody is notified about their own action (for example their own comment).
+- **Audience** means the people the content is addressed to. Fellowship-wide content reaches every current member. Group-addressed content reaches only current members of those operating Groups. Owners and Admins can read every Group's content, but they get the push only when they belong to an addressed Group.
 
 ### Push data
 

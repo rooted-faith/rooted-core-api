@@ -13,7 +13,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict
 
-from portal.domain.fellowship.constants import FELLOWSHIP_MANAGER_ROLES, GroupStatus, NotificationCategory, PublicationStatus
+from portal.domain.fellowship.constants import FELLOWSHIP_MANAGER_ROLES, AudienceScope, GroupStatus, NotificationCategory, PublicationStatus
 from portal.domain.fellowship.entities import FellowshipGroup, FellowshipMember, FellowshipNotificationPreference, Publication
 from portal.domain.fellowship.policies import holds_care_authority
 from portal.domain.fellowship.publication_policies import can_read_responses, is_author
@@ -235,7 +235,14 @@ def notification_recipients(
             return []
         audience_groups = [group for group in groups if group.id in set(publication.audience_group_ids)]
         if audience == NotificationAudience.CONTENT_AUDIENCE:
-            addressed = [member for member in members if can_read_responses(member, publication, audience_groups)]
+            # Group-addressed content pushes only to people in those Groups: Owners/Admins can read every
+            # Group's content, but they are not its audience unless they belong to an addressed Group.
+            addressed = [
+                member
+                for member in members
+                if can_read_responses(member, publication, audience_groups)
+                and (publication.audience_scope == AudienceScope.FELLOWSHIP or member.group_id in set(publication.audience_group_ids))
+            ]
         else:
             addressed = [member for member in members if is_author(member, publication)]
     else:

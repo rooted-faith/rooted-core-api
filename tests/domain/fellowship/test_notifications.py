@@ -193,15 +193,24 @@ def test_group_and_role_changes_reach_only_the_affected_current_member() -> None
 
 def test_content_audience_follows_the_publication_audience_and_skips_the_author() -> None:
     group, other = _group(), _group()
-    owner = member(FellowshipRole.OWNER)
+    owner, admin_in_group = member(FellowshipRole.OWNER), member(FellowshipRole.ADMIN, group_id=group.id)
     leader, in_group = member(FellowshipRole.GROUP_LEADER, group_id=group.id), member(FellowshipRole.MEMBER, group_id=group.id)
     outsider = member(FellowshipRole.MEMBER, group_id=other.id)
-    publication = _publication(leader, groups=[group])
-    event = _event(NotificationType.ANNOUNCEMENT_PUBLISHED, actor_user_id=leader.user_id, publication_id=publication.id)
+    members = [owner, admin_in_group, leader, in_group, outsider]
 
-    recipients = notification_recipients(event, [owner, leader, in_group, outsider], groups=[group, other], publication=publication)
+    group_only = _publication(leader, groups=[group])
+    event = _event(NotificationType.ANNOUNCEMENT_PUBLISHED, actor_user_id=leader.user_id, publication_id=group_only.id)
+    # The Owner reads every Group's content but is not this Group's audience.
+    assert _users(notification_recipients(event, members, groups=[group, other], publication=group_only)) == {admin_in_group.user_id, in_group.user_id}
 
-    assert _users(recipients) == {owner.user_id, in_group.user_id}
+    everyone = _publication(leader)
+    event = _event(NotificationType.ANNOUNCEMENT_PUBLISHED, actor_user_id=leader.user_id, publication_id=everyone.id)
+    assert _users(notification_recipients(event, members, groups=[group, other], publication=everyone)) == {
+        owner.user_id,
+        admin_in_group.user_id,
+        in_group.user_id,
+        outsider.user_id,
+    }
 
 
 @pytest.mark.parametrize("status", [PublicationStatus.HIDDEN, PublicationStatus.WITHDRAWN])
