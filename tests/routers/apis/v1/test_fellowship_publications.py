@@ -13,7 +13,15 @@ from pydantic import ValidationError
 from portal.application.fellowship.fellowship_publication_service import FellowshipPublicationService
 from portal.domain.app.entities import EndUser
 from portal.domain.fellowship.constants import AudienceScope, CommentStatus, FellowshipErrorCode, FellowshipRole, PublicationKind, PublicationStatus, RsvpAnswer
-from portal.domain.fellowship.entities import Gathering, Publication, PublicationComment, PublicationReader, RsvpCounts
+from portal.domain.fellowship.entities import (
+    Gathering,
+    GatheringOccurrenceException,
+    GatheringRuleVersion,
+    Publication,
+    PublicationComment,
+    PublicationReader,
+    RsvpCounts,
+)
 from portal.libs.contexts.user_context import UserContext
 from portal.routers.apis.v1 import fellowship_publications as publications_router_module
 from portal.routers.apis.v1.fellowship_publications import (
@@ -45,6 +53,8 @@ class StubPublications:
         self.prayers: set[tuple[UUID, UUID]] = set()
         self.comments: dict[UUID, PublicationComment] = {}
         self.rsvps: dict[tuple[UUID, UUID], tuple[UUID, RsvpAnswer]] = {}
+        self.rule_versions: dict[UUID, list[GatheringRuleVersion]] = {}
+        self.occurrence_exceptions: dict[UUID, dict[date, GatheringOccurrenceException]] = {}
 
     async def insert_publication(self, publication: Publication) -> None:
         self.rows[publication.id] = publication
@@ -107,6 +117,21 @@ class StubPublications:
     async def update_gathering(self, *, publication_id: UUID, gathering: Gathering) -> None:
         assert self.rows[publication_id].kind == PublicationKind.GATHERING
         self.rows[publication_id] = self.rows[publication_id].model_copy(update={"gathering": gathering})
+
+    async def list_rule_versions(self, publication_id: UUID) -> list[GatheringRuleVersion]:
+        return sorted(self.rule_versions.get(publication_id, []), key=lambda item: item.effective_from)
+
+    async def list_occurrence_exceptions(self, publication_id: UUID) -> list[GatheringOccurrenceException]:
+        return [self.occurrence_exceptions[publication_id][key] for key in sorted(self.occurrence_exceptions.get(publication_id, {}))]
+
+    async def insert_rule_version(self, *, publication_id: UUID, fellowship_id: UUID, version: GatheringRuleVersion) -> None:
+        self.rule_versions.setdefault(publication_id, []).append(version)
+
+    async def upsert_occurrence_exception(self, *, publication_id: UUID, fellowship_id: UUID, exception: GatheringOccurrenceException) -> None:
+        self.occurrence_exceptions.setdefault(publication_id, {})[exception.original_date] = exception
+
+    async def delete_occurrence_exception(self, *, publication_id: UUID, original_date: date) -> None:
+        self.occurrence_exceptions.get(publication_id, {}).pop(original_date, None)
 
     async def set_rsvp(self, *, publication_id: UUID, user_id: UUID, membership_id: UUID, answer: RsvpAnswer, answered_at) -> None:
         self.rsvps[(publication_id, user_id)] = (membership_id, answer)

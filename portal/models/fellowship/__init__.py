@@ -11,7 +11,9 @@ from .fellowship import (
     FellowshipReentryRestriction,
 )
 from .publication import (
+    FellowshipGatheringOccurrenceException,
     FellowshipGatheringRsvp,
+    FellowshipGatheringRuleVersion,
     FellowshipPublication,
     FellowshipPublicationAudienceGroup,
     FellowshipPublicationComment,
@@ -24,7 +26,9 @@ __all__ = [
     "FellowshipCareRequest",
     "FellowshipCareTracking",
     "FellowshipFellowship",
+    "FellowshipGatheringOccurrenceException",
     "FellowshipGatheringRsvp",
+    "FellowshipGatheringRuleVersion",
     "FellowshipGroup",
     "FellowshipInvitation",
     "FellowshipMembership",

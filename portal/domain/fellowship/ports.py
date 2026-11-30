@@ -27,6 +27,8 @@ from portal.domain.fellowship.entities import (
     FellowshipMembershipSummary,
     FellowshipReentryRestriction,
     Gathering,
+    GatheringOccurrenceException,
+    GatheringRuleVersion,
     Publication,
     PublicationComment,
     PublicationReader,
@@ -196,6 +198,26 @@ class PublicationRepositoryPort(Protocol):
 
     async def update_gathering(self, *, publication_id: UUID, gathering: Gathering) -> None:
         """Replace an active Gathering's arrangement; its schedule kind never changes."""
+        ...
+
+    async def list_rule_versions(self, publication_id: UUID) -> list[GatheringRuleVersion]:
+        """Dated Regular-gathering rule versions, earliest effective date first (ROO-137). Empty for a gathering with none."""
+        ...
+
+    async def list_occurrence_exceptions(self, publication_id: UUID) -> list[GatheringOccurrenceException]:
+        """Explicit occurrence exceptions keyed by original local date (ROO-137)."""
+        ...
+
+    async def insert_rule_version(self, *, publication_id: UUID, fellowship_id: UUID, version: GatheringRuleVersion) -> None:
+        """Add one dated rule version; earlier dates keep earlier arrangements. A conflicting effective date is caught before this."""
+        ...
+
+    async def upsert_occurrence_exception(self, *, publication_id: UUID, fellowship_id: UUID, exception: GatheringOccurrenceException) -> None:
+        """Insert or replace the exception for its original date (unique per publication and original date)."""
+        ...
+
+    async def delete_occurrence_exception(self, *, publication_id: UUID, original_date: date) -> None:
+        """Remove an exception, restoring the original occurrence; absent is harmless."""
         ...
 
     async def set_rsvp(self, *, publication_id: UUID, user_id: UUID, membership_id: UUID, answer: RsvpAnswer, answered_at: datetime) -> None:

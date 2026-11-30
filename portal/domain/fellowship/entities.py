@@ -21,6 +21,7 @@ from portal.domain.fellowship.constants import (
     InvitationAdmissionPolicy,
     InvitationStatus,
     InvitationValidity,
+    OccurrenceExceptionKind,
     PrayerOutcome,
     PublicationKind,
     PublicationStatus,
@@ -195,6 +196,60 @@ class Gathering(BaseModel):
     def starts_at(self) -> Optional[datetime]:
         """The One-time gathering's start instant; a Regular gathering has no single one."""
         if self.schedule != GatheringSchedule.ONE_TIME or self.start_date is None:
+            return None
+        return datetime.combine(self.start_date, self.start_time, tzinfo=ZoneInfo(self.time_zone)).astimezone(UTC)
+
+
+class GatheringRuleVersion(BaseModel):
+    """A Regular gathering's fixed arrangement from an inclusive local effective date onward (ROO-137).
+
+    Earlier dates keep earlier arrangements. The series-starting row on `publication_gathering` is the
+    arrangement before the earliest version.
+    """
+
+    model_config = ConfigDict(from_attributes=True)
+
+    effective_from: date
+    time_zone: str
+    weekday: Weekday
+    start_time: time
+    format: GatheringFormat
+    destination: Optional[GatheringDestination] = None
+    online_url: Optional[str] = None
+
+
+class GatheringOccurrenceException(BaseModel):
+    """One explicit exception keyed by the occurrence's original local date (stable identity)."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    original_date: date
+    kind: OccurrenceExceptionKind
+    start_date: Optional[date] = Field(default=None, description="override only: moved local date; null means the original date")
+    start_time: Optional[time] = None
+    format: Optional[GatheringFormat] = None
+    destination: Optional[GatheringDestination] = None
+    online_url: Optional[str] = None
+
+
+class EffectiveOccurrence(BaseModel):
+    """One Regular gathering occurrence after applying dated rules and exceptions. Never carries RSVP."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    original_date: date = Field(description="Stable identity: the local calendar date under the rule that produced it")
+    start_date: date = Field(description="Effective local date (may differ after reschedule)")
+    start_time: time
+    time_zone: str
+    format: GatheringFormat
+    destination: Optional[GatheringDestination] = None
+    online_url: Optional[str] = None
+    is_cancelled: bool = False
+    has_exception: bool = False
+
+    def starts_at(self) -> Optional[datetime]:
+        """Start instant when not cancelled; None when cancelled."""
+        if self.is_cancelled:
             return None
         return datetime.combine(self.start_date, self.start_time, tzinfo=ZoneInfo(self.time_zone)).astimezone(UTC)
 

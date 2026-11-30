@@ -383,8 +383,20 @@ async def test_editing_keeps_the_schedule_kind_and_needs_the_arrangement(monkeyp
     await expect_error(world.edit(people["leader_a"], regular["id"], gathering=weekly()), 400, FellowshipErrorCode.INVALID_GATHERING)
     await expect_error(world.edit(people["member_a"], post["id"], gathering=weekly()), 400, FellowshipErrorCode.GATHERING_DETAILS_NOT_ALLOWED)
     await expect_error(world.edit(world.owner, regular["id"], title="Friday", gathering=weekly()), 403, FellowshipErrorCode.PERMISSION_DENIED)
-    changed = await world.edit(people["leader_a"], regular["id"], title="Friday", gathering=weekly(weekday="saturday", time_zone="Asia/Tokyo"))
-    assert (changed["gathering"]["weekday"], changed["gathering"]["timeZone"], changed["rsvp"]) == ("saturday", "Asia/Tokyo", None)
+    # A Regular gathering's weekly rule is owned by rule-changes and occurrence-changes, never a plain edit.
+    await expect_error(
+        world.edit(people["leader_a"], regular["id"], title="Friday", gathering=weekly(weekday="saturday", time_zone="Asia/Tokyo")),
+        400,
+        FellowshipErrorCode.USE_GATHERING_CHANGE,
+    )
+    # The same arrangement with a new title and body is still a plain edit.
+    renamed = await world.edit(people["leader_a"], regular["id"], title="Friday night", body="Bring a friend", gathering=weekly())
+    assert (renamed["title"], renamed["gathering"]["weekday"], renamed["gathering"]["timeZone"], renamed["rsvp"]) == (
+        "Friday night",
+        "friday",
+        "Asia/Taipei",
+        None,
+    )
 
 
 # --- Comments -----------------------------------------------------------------------------

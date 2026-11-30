@@ -11,6 +11,7 @@ from portal.domain.fellowship.constants import (
     COMMENT_BODY_MAX_LENGTH,
     GATHERING_ADDRESS_MAX_LENGTH,
     GATHERING_DESTINATION_NAME_MAX_LENGTH,
+    GATHERING_OCCURRENCE_PREVIEW_WEEKS_MAX,
     GATHERING_ONLINE_URL_MAX_LENGTH,
     GATHERING_TIME_ZONE_MAX_LENGTH,
     PRAYER_ANSWER_NOTE_MAX_LENGTH,
@@ -159,6 +160,66 @@ class GatheringResponse(BaseModel):
     @field_serializer("start_time")
     def _minutes(self, value: time) -> str:
         return value.strftime("%H:%M")
+
+
+class EffectiveOccurrenceResponse(BaseModel):
+    """One Regular-gathering occurrence after dated rules and exceptions. Identity is `originalDate`; never carries RSVP."""
+
+    original_date: date = Field(..., serialization_alias="originalDate", description="Stable identity: the local date under the rule that produced it")
+    start_date: date = Field(..., serialization_alias="startDate", description="Effective local date (may differ after a reschedule)")
+    start_time: time = Field(..., serialization_alias="startTime", description="Local HH:MM in timeZone")
+    starts_at: Optional[datetime] = Field(default=None, serialization_alias="startsAt", description="Start instant (UTC); null when cancelled")
+    time_zone: str = Field(..., serialization_alias="timeZone")
+    format: str = Field(..., description="in_person | online | hybrid")
+    destination: Optional[DestinationResponse] = None
+    online: Optional[OnlineResponse] = None
+    is_cancelled: bool = Field(..., serialization_alias="isCancelled")
+    has_exception: bool = Field(..., serialization_alias="hasException", description="Whether an explicit exception shaped this occurrence")
+
+    @field_serializer("start_time")
+    def _minutes(self, value: time) -> str:
+        return value.strftime("%H:%M")
+
+
+class OccurrenceListResponse(BaseModel):
+    items: list[EffectiveOccurrenceResponse] = Field(default_factory=list)
+
+
+class GatheringChangePreviewResponse(BaseModel):
+    """Occurrences before and after a proposed change, plus the exceptions it preserves. `apply` returns the same shape."""
+
+    before: list[EffectiveOccurrenceResponse] = Field(default_factory=list)
+    after: list[EffectiveOccurrenceResponse] = Field(default_factory=list)
+    preserved_exceptions: list[EffectiveOccurrenceResponse] = Field(default_factory=list, serialization_alias="preservedExceptions")
+
+
+class OccurrenceChangeRequest(BaseModel):
+    """Reschedule, update, cancel, or restore one occurrence, identified by its original local date."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    original_date: date = Field(..., description="The occurrence's original local date (its stable identity)")
+    action: str = Field(..., description="reschedule | update | cancel | restore")
+    start_date: Optional[date] = Field(default=None, description="reschedule only: the moved local date")
+    start_time: Optional[time] = Field(default=None, description="reschedule and update: a new local HH:MM")
+    format: Optional[str] = Field(default=None, description="update and reschedule: in_person | online | hybrid")
+    destination: Optional[DestinationRequest] = Field(default=None, description="in_person and hybrid only")
+    online: Optional[OnlineRequest] = Field(default=None, description="online and hybrid only")
+
+
+class RuleChangeRequest(BaseModel):
+    """A dated weekly arrangement for a Regular gathering, in force from `effectiveFrom` onward."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    effective_from: date = Field(..., description="Inclusive local date the new weekly rule takes effect")
+    time_zone: str = Field(..., min_length=1, max_length=GATHERING_TIME_ZONE_MAX_LENGTH, description="IANA name, such as Asia/Taipei")
+    weekday: str = Field(..., description="monday … sunday, in timeZone")
+    start_time: time = Field(..., description="Local wall-clock time in whole minutes, HH:MM")
+    format: str = Field(..., description="in_person | online | hybrid")
+    destination: Optional[DestinationRequest] = Field(default=None, description="in_person and hybrid only")
+    online: Optional[OnlineRequest] = Field(default=None, description="online and hybrid only")
+    preview_weeks: Optional[int] = Field(default=None, ge=1, le=GATHERING_OCCURRENCE_PREVIEW_WEEKS_MAX, description="Weeks of preview from effectiveFrom")
 
 
 class RsvpCountsResponse(BaseModel):

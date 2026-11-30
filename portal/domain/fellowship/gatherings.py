@@ -22,16 +22,38 @@ class GatheringRuleError(ValueError):
     """A gathering arrangement that cannot be saved; the message says which part is wrong."""
 
 
+# System zoneinfo trees (common on Linux CI) may list these; they are not IANA Area/Location names.
+_NON_IANA_ZONE_NAMES = frozenset({"localtime", "posixrules"})
+
+
 @cache
 def _iana_time_zones() -> frozenset[str]:
-    return frozenset(available_timezones())
+    return frozenset(available_timezones()) - _NON_IANA_ZONE_NAMES
+
+
+def resolve_time_zone(name: str) -> ZoneInfo:
+    """Only names from the IANA database: ZoneInfo alone also opens paths such as "localtime"."""
+    if (
+        not name
+        or name in _NON_IANA_ZONE_NAMES
+        or "\\" in name
+        or name.startswith("/")
+        or any(part in ("", ".", "..") for part in name.split("/"))
+        or name not in _iana_time_zones()
+    ):
+        raise GatheringRuleError("time_zone must be an IANA time zone name, such as Asia/Taipei")
+    return ZoneInfo(name)
 
 
 def _time_zone(name: str) -> ZoneInfo:
-    # Only names from the IANA database: ZoneInfo alone also opens paths such as "localtime".
-    if name not in _iana_time_zones():
-        raise GatheringRuleError("time_zone must be an IANA time zone name, such as Asia/Taipei")
-    return ZoneInfo(name)
+    return resolve_time_zone(name)
+
+
+def require_existing_local_time(start_date: date, start_time: time, zone: ZoneInfo) -> None:
+    """Refuse a wall-clock time that daylight saving skips; a repeated one means its first occurrence (fold 0)."""
+    local = datetime.combine(start_date, start_time, tzinfo=zone)
+    if local.astimezone(UTC).astimezone(zone).replace(tzinfo=None) != local.replace(tzinfo=None):
+        raise GatheringRuleError(f"{start_date.isoformat()} {start_time.strftime('%H:%M')} does not exist in {zone.key} (daylight saving skips it)")
 
 
 def _enum[E](enum: type[E], value: str, field: str) -> E:
@@ -43,10 +65,7 @@ def _enum[E](enum: type[E], value: str, field: str) -> E:
 
 
 def _require_existing_local_time(start_date: date, start_time: time, zone: ZoneInfo) -> None:
-    """Refuse a wall-clock time that daylight saving skips; a repeated one means its first occurrence (fold 0)."""
-    local = datetime.combine(start_date, start_time, tzinfo=zone)
-    if local.astimezone(UTC).astimezone(zone).replace(tzinfo=None) != local.replace(tzinfo=None):
-        raise GatheringRuleError(f"{start_date.isoformat()} {start_time.strftime('%H:%M')} does not exist in {zone.key} (daylight saving skips it)")
+    require_existing_local_time(start_date, start_time, zone)
 
 
 def _clean(text: Optional[str]) -> Optional[str]:

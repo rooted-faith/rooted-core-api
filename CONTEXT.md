@@ -158,16 +158,28 @@ _Avoid_: treating each recurrence as a separate attendance invitation
 A fellowship or group event scheduled for a particular date and time, with attendance responses available to members.
 _Avoid_: applying its attendance-response flow to every Regular gathering
 
+**Gathering occurrence (聚會場次)**:
+One week of a Regular gathering, identified by its **original** local calendar date under the rule that produced it. Moving that week to another date keeps the same original-date identity.
+_Avoid_: treating a rescheduled week as a new publication or a new identity
+
+**Occurrence exception (場次例外)**:
+An explicit one-off change to a single Regular gathering occurrence: reschedule, format/location change, or cancellation. Explicit **restore** removes the exception. Later dated rule changes must not silently overwrite exceptions; previews list them.
+_Avoid_: silently dropping exceptions when the weekly rule changes
+
+**Dated rule version (生效日規則)**:
+A new fixed weekly arrangement for a Regular gathering from an inclusive local **effective date** onward. Earlier dates keep earlier arrangements. Conflicting future effective dates are refused.
+_Avoid_: rewriting the series-starting weekday/time in place once dated versions exist
+
 **Gathering format (聚會形式)**:
 Whether a gathering takes place in person, online, or as a hybrid of both. A hybrid gathering offers both a physical location and an online meeting link.
 _Avoid_: making a physical address and an online meeting link mutually exclusive for hybrid gatherings
 
 **Attendance response (RSVP, 出席回覆)**:
 A member's answer to a One-time gathering or activity: attending, uncertain, or unavailable. Each person has one current answer, and a new answer replaces it. It belongs to the membership it was given under, so leaving and rejoining does not bring it back. In code and the API it is called an RSVP.
-_Avoid_: offering RSVPs for Regular gatherings, listing who answered
+_Avoid_: offering RSVPs for Regular gatherings or their occurrence exceptions, listing who answered
 
 **Gathering destination (聚會地點)**:
-The physical place of an in-person or hybrid gathering: a readable address, an optional venue name, and coordinates only when something actually resolved them. Map previews and navigation on every platform use the same destination.
+The physical place of an in-person or hybrid gathering: a readable address, an optional venue name, and coordinates only when something actually resolved them. Map previews and navigation on every platform use the same destination. An occurrence may expose an effective destination/link after an exception.
 _Avoid_: fabricating coordinates when an address cannot be resolved, mixing the online meeting link into the destination
 
 **Covenant**:

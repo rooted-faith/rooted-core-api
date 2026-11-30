@@ -254,6 +254,38 @@ class GatheringResult(BaseModel):
     online: Optional[GatheringOnlineResult] = None
 
 
+class EffectiveOccurrenceResult(BaseModel):
+    """One Regular-gathering occurrence after dated rules and exceptions. Identity is `original_date`; never carries RSVP."""
+
+    original_date: date
+    start_date: date
+    start_time: time
+    starts_at: Optional[datetime] = None
+    time_zone: str
+    format: GatheringFormat
+    destination: Optional[GatheringDestinationResult] = None
+    online: Optional[GatheringOnlineResult] = None
+    is_cancelled: bool = False
+    has_exception: bool = False
+
+
+class OccurrenceListResult(BaseModel):
+    """Expanded occurrences of one Regular gathering, by original date."""
+
+    items: list[EffectiveOccurrenceResult] = Field(default_factory=list)
+
+
+class GatheringChangePreviewResult(BaseModel):
+    """Before and after occurrences of a proposed occurrence or rule change, plus the exceptions that survive it.
+
+    `apply` returns the same shape as `preview`, so a client can confirm what it saw is what persisted.
+    """
+
+    before: list[EffectiveOccurrenceResult] = Field(default_factory=list)
+    after: list[EffectiveOccurrenceResult] = Field(default_factory=list)
+    preserved_exceptions: list[EffectiveOccurrenceResult] = Field(default_factory=list)
+
+
 class RsvpCountsResult(BaseModel):
     attending: int
     uncertain: int
