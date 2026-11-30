@@ -1,10 +1,10 @@
 # Human Alembic checklist — Gathering occurrence exceptions and dated rule changes (ROO-137)
 
-Agents must **not** add, modify, or delete files under `alembic/versions/`. The ORM is on the feature branch; this delta needs a human-authored revision on top of `a0a00cb52025` (ROO-135, the current head).
+Agents must **not** add, modify, or delete files under `alembic/versions/`. The ORM is on the feature branch; this delta needs a human-authored revision on top of `a0a00cb52025` (ROO-135).
 
 ## Status
 
-**Revision not generated yet.** The ORM (`portal/models/fellowship/publication.py`), service, serializers, routes, and tests are on the branch. On a database without this revision, the two new tables are absent: `GET …/gathering/occurrences`, the occurrence-change routes, and the rule-change routes fail, and the infrastructure round-trip test (if added) skips. Publishing, reading, editing, and RSVP for existing Gatherings keep working — they never touch the new tables.
+**Revision generated:** `alembic/versions/2026_11_29_1902-e3fe501edc90.py` (revises `a0a00cb52025`). Autogenerate created both tables with CHECKs (short names so `ck_{table}_{name}` stays ≤ 63 characters), composite FKs, uniques, and indexes, plus the `publication_gathering` comment update. Local round-trip (`upgrade` / `downgrade -1` / `upgrade`) succeeded; `alembic check` reported no new upgrade operations. Fellowship infrastructure tests: 98 passed with none skipped. On a database without this revision, the occurrence and rule routes fail (missing tables); publishing, reading, editing, and RSVP for existing Gatherings keep working.
 
 ## Goal
 
@@ -27,7 +27,7 @@ No change to existing tables. `fellowship.publication_gathering` remains the ser
    - Index `ix_gathering_occurrence_exception_publication_id_original_date`.
    - `original_date` (DATE, stable identity), `kind` (`cancelled | override`).
    - Override columns, all nullable: `start_date` (moved local date; null means the original date), `start_time`, `format`, `destination_name`, `destination_address`, `latitude`, `longitude`, `online_url`.
-   - CHECKs: `kind` enum; `format` enum when present; `ck_gathering_occurrence_exception_cancelled_has_no_override_fields` (a cancelled row carries no override fields); name-needs-address, coordinates paired/need-address, latitude/longitude ranges.
+   - CHECKs: `kind` enum; `format` enum when present; `ck_gathering_occurrence_exception_cancelled_no_overrides` (a cancelled row carries no override fields); `dest_name_needs_address` (short so `ck_{table}_{name}` stays ≤ 63 chars), coordinates paired/need-address, latitude/longitude ranges.
 
 No new system settings. No data backfill: no rule version or exception exists before this revision.
 
@@ -93,8 +93,8 @@ CREATE TABLE fellowship.gathering_occurrence_exception (
     CONSTRAINT pk_gathering_occurrence_exception PRIMARY KEY (id),
     CONSTRAINT ck_gathering_occurrence_exception_kind CHECK (kind IN ('cancelled', 'override')),
     CONSTRAINT ck_gathering_occurrence_exception_format CHECK (format IS NULL OR format IN ('in_person', 'online', 'hybrid')),
-    CONSTRAINT ck_gathering_occurrence_exception_cancelled_has_no_override_fields CHECK ((kind = 'cancelled') = (start_date IS NULL AND start_time IS NULL AND format IS NULL AND destination_address IS NULL AND online_url IS NULL)),
-    CONSTRAINT ck_gathering_occurrence_exception_destination_name_needs_address CHECK (destination_name IS NULL OR destination_address IS NOT NULL),
+    CONSTRAINT ck_gathering_occurrence_exception_cancelled_no_overrides CHECK ((kind = 'cancelled') = (start_date IS NULL AND start_time IS NULL AND format IS NULL AND destination_address IS NULL AND online_url IS NULL)),
+    CONSTRAINT ck_gathering_occurrence_exception_dest_name_needs_address CHECK (destination_name IS NULL OR destination_address IS NOT NULL),
     CONSTRAINT ck_gathering_occurrence_exception_coordinates_paired CHECK ((latitude IS NULL) = (longitude IS NULL)),
     CONSTRAINT ck_gathering_occurrence_exception_coordinates_need_address CHECK (latitude IS NULL OR destination_address IS NOT NULL),
     CONSTRAINT ck_gathering_occurrence_exception_latitude_range CHECK (latitude IS NULL OR abs(latitude) <= 90),

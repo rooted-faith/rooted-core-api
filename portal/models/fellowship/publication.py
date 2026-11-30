@@ -227,11 +227,12 @@ class FellowshipGatheringOccurrenceException(ModelBase, AuditMixin):
         sa.UniqueConstraint("publication_id", "original_date"),
         sa.CheckConstraint("kind IN ('cancelled', 'override')", name="kind"),
         sa.CheckConstraint("format IS NULL OR format IN ('in_person', 'online', 'hybrid')", name="format"),
+        # Short names: ck_{table}_{name} must stay ≤ 63 chars (PostgreSQL).
         sa.CheckConstraint(
             "(kind = 'cancelled') = (start_date IS NULL AND start_time IS NULL AND format IS NULL AND destination_address IS NULL AND online_url IS NULL)",
-            name="cancelled_has_no_override_fields",
+            name="cancelled_no_overrides",
         ),
-        sa.CheckConstraint("destination_name IS NULL OR destination_address IS NOT NULL", name="destination_name_needs_address"),
+        sa.CheckConstraint("destination_name IS NULL OR destination_address IS NOT NULL", name="dest_name_needs_address"),
         sa.CheckConstraint("(latitude IS NULL) = (longitude IS NULL)", name="coordinates_paired"),
         sa.CheckConstraint("latitude IS NULL OR destination_address IS NOT NULL", name="coordinates_need_address"),
         sa.CheckConstraint("latitude IS NULL OR abs(latitude) <= 90", name="latitude_range"),
