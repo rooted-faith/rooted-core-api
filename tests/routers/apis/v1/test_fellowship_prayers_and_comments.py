@@ -89,6 +89,7 @@ async def test_member_publishes_a_prayer_request_with_its_outcome_and_count(monk
         "canEdit": True,
         "canWithdraw": True,
         "canHide": False,
+        "canReport": False,
         "canPin": False,
         "canComment": True,
         "canPray": True,

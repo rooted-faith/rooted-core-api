@@ -43,6 +43,7 @@ from .fellowship import (
     FellowshipPublicationGathering,
     FellowshipPublicationPrayer,
     FellowshipReentryRestriction,
+    FellowshipReport,
 )
 from .push import PushDevice, PushNotification, PushNotificationDelivery
 from .system_locale import SystemLocale
@@ -77,6 +78,7 @@ __all__ = [
     "FellowshipPublicationGathering",
     "FellowshipPublicationPrayer",
     "FellowshipReentryRestriction",
+    "FellowshipReport",
     # rbac
     "AuthRole",
     "AuthRoleTranslation",

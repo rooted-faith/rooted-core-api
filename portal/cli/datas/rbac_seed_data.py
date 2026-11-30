@@ -227,6 +227,21 @@ resources = [
         "pid": SUPPORT_PARENT_ID,
     },
     {
+        "code": "support:fellowship_report",
+        "name": "Fellowship Reports",
+        "key": "SUPPORT_FELLOWSHIP_REPORT",
+        "icon": "MdReport",
+        "path": "/support/fellowship-reports",
+        "type": ResourceType.GENERAL.value,
+        "sequence": 14,
+        "translations": _with_locale_values({"zh-TW": "團契檢舉", "zh-CN": "团契举报", "en": "Fellowship Reports"}),
+        "description": "Review reports on Fellowship content",
+        "description_translations": _with_locale_descriptions(
+            {"zh-TW": "審核團契內容的檢舉", "zh-CN": "审核团契内容的举报", "en": "Review reports on Fellowship content"}
+        ),
+        "pid": SUPPORT_PARENT_ID,
+    },
+    {
         "code": "support:faq",
         "name": "FAQ",
         "key": "SUPPORT_FAQ",

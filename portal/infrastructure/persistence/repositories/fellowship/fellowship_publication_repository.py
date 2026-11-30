@@ -370,7 +370,7 @@ class FellowshipPublicationRepository:
             .execute()
         )
 
-    async def set_status(self, *, publication_id: UUID, status: PublicationStatus, changed_at: datetime, changed_by_user_id: UUID) -> None:
+    async def set_status(self, *, publication_id: UUID, status: PublicationStatus, changed_at: datetime, changed_by_user_id: Optional[UUID]) -> None:
         await (
             self._session.update(FellowshipPublication)
             .values(status=status.value, status_changed_at=changed_at, status_changed_by_user_id=changed_by_user_id, pinned_at=None, pinned_by_user_id=None)

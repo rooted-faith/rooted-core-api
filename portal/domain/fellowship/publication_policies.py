@@ -1,4 +1,4 @@
-"""Publication authorization: who may publish, read, edit, withdraw, hide, pin, comment, pray, and RSVP (ADR 0017, ROO-131, ROO-133, ROO-135, ROO-139).
+"""Publication authorization: who may publish, read, edit, withdraw, hide, report, pin, comment, pray, and RSVP (ADR 0017, ROO-131-ROO-145).
 
 Every rule takes the caller's *current* membership (None after departure or removal, which ends all
 internal-content access) and the publication's audience Groups as loaded from the same Fellowship.
@@ -133,6 +133,14 @@ def can_hide_publication(member: Optional[FellowshipMember], publication: Public
         return False
     (group,) = groups
     return member.is_group_leader and member.group_id == group.id and group.status == GroupStatus.ACTIVE
+
+
+def can_report_publication(member: Optional[FellowshipMember], publication: Publication, groups: Sequence[FellowshipGroup]) -> bool:
+    """Any current member who reads a publication reports it, except its author. Reporting grants no further access.
+
+    A Group Leader who may not hide a multi-Group or Fellowship-wide publication reports it instead.
+    """
+    return can_read_publication(member, publication, groups) and not is_author(member, publication)
 
 
 def can_pin_publication(member: Optional[FellowshipMember], publication: Publication, groups: Sequence[FellowshipGroup]) -> bool:

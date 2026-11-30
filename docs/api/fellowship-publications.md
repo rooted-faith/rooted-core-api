@@ -1,6 +1,6 @@
 # Fellowship publications: HTTP contract
 
-Contract for Posts, Shares, Announcements, Prayer requests, and Gatherings with explicit audiences, and for prayer, RSVPs, and comments on them ([ADR 0017](../adr/0017-fellowship-and-group-boundaries.md), ROO-131, ROO-133, ROO-135, ROO-137), and for public publishing with anonymous reduced reads (ROO-139). The Flutter lists, composers, and homepage summaries (ROO-132), the Prayer wall and comment journeys (ROO-134), the gathering journeys (ROO-136), the public publishing and anonymous reading journeys (ROO-140), and the API specification in `rooted-docs` depend on this page. Persistence rollout steps are in [docs/migrations/roo-131-fellowship-publications-checklist.md](../migrations/roo-131-fellowship-publications-checklist.md), [docs/migrations/roo-133-fellowship-prayer-comments-checklist.md](../migrations/roo-133-fellowship-prayer-comments-checklist.md), [docs/migrations/roo-135-fellowship-gatherings-checklist.md](../migrations/roo-135-fellowship-gatherings-checklist.md), [docs/migrations/roo-137-gathering-occurrence-changes-checklist.md](../migrations/roo-137-gathering-occurrence-changes-checklist.md), and [docs/migrations/roo-139-public-publications-checklist.md](../migrations/roo-139-public-publications-checklist.md). Group membership, transfer, and archive are in [fellowship-groups.md](fellowship-groups.md); leaving and removal are in [fellowship-departure.md](fellowship-departure.md).
+Contract for Posts, Shares, Announcements, Prayer requests, and Gatherings with explicit audiences, and for prayer, RSVPs, and comments on them ([ADR 0017](../adr/0017-fellowship-and-group-boundaries.md), ROO-131, ROO-133, ROO-135, ROO-137), and for public publishing with anonymous reduced reads (ROO-139). Reporting and platform moderation are in [fellowship-reports.md](fellowship-reports.md) (ROO-145). The Flutter lists, composers, and homepage summaries (ROO-132), the Prayer wall and comment journeys (ROO-134), the gathering journeys (ROO-136), the public publishing and anonymous reading journeys (ROO-140), and the API specification in `rooted-docs` depend on this page. Persistence rollout steps are in [docs/migrations/roo-131-fellowship-publications-checklist.md](../migrations/roo-131-fellowship-publications-checklist.md), [docs/migrations/roo-133-fellowship-prayer-comments-checklist.md](../migrations/roo-133-fellowship-prayer-comments-checklist.md), [docs/migrations/roo-135-fellowship-gatherings-checklist.md](../migrations/roo-135-fellowship-gatherings-checklist.md), [docs/migrations/roo-137-gathering-occurrence-changes-checklist.md](../migrations/roo-137-gathering-occurrence-changes-checklist.md), and [docs/migrations/roo-139-public-publications-checklist.md](../migrations/roo-139-public-publications-checklist.md). Group membership, transfer, and archive are in [fellowship-groups.md](fellowship-groups.md); leaving and removal are in [fellowship-departure.md](fellowship-departure.md).
 
 Every route needs a signed-in End user (`Authorization: Bearer …`), except the [public reads](#public-reads-no-sign-in), which need none. Responses are camelCase JSON with no `data` wrapper. Requests may use snake_case. The author is always the caller; no request carries an author, role, or actor.
 
@@ -28,7 +28,7 @@ Every route needs a signed-in End user (`Authorization: Bearer …`), except the
   - A publication the caller may not read is `404 FELLOWSHIP_PUBLICATION_NOT_FOUND`, the same as one that does not exist.
 - **Editing** changes `title`, `body`, and `lessonDate` only (plus a Gathering's arrangement; see [Gatherings](#gatherings)). Only the author edits, and only while the publication is active and they could still publish it to the same audience: not after a transfer out of the Group, a demotion that removes Announcement rights, or an archive. The audience never changes. To reach a wider audience, publish a new publication; existing comments stay with the old one.
 - **Withdrawal** is the author's own removal, allowed while they remain a member, even after transfer, archive, or hiding. Nobody reads a withdrawn publication. Withdrawing again succeeds and changes nothing.
-- **Hiding** is moderation without rewriting. Owners and Admins hide any publication in their Fellowship. A Group Leader hides only publications addressed solely to the operating Group they lead; Fellowship-wide and multi-Group publications need an Owner or Admin (reporting: ROO-145). Hiding again succeeds and changes nothing. A hidden publication cannot be edited or pinned. There is no un-hide route yet. A Group Leader who hides a publication stops seeing it (only Owners, Admins, and the author read hidden content).
+- **Hiding** is moderation without rewriting. Owners and Admins hide any publication in their Fellowship. A Group Leader hides only publications addressed solely to the operating Group they lead; Fellowship-wide and multi-Group publications need an Owner or Admin; a Group Leader reports them instead ([fellowship-reports.md](fellowship-reports.md)). A platform Admin User may also hide a reported publication from the moderation queue; the result is the same `hidden` status. Hiding again succeeds and changes nothing. A hidden publication cannot be edited or pinned. There is no un-hide route yet. A Group Leader who hides a publication stops seeing it (only Owners, Admins, and the author read hidden content).
 - **Pinning** applies to active Announcements only, by anyone who may publish an Announcement to that audience. Lists show pinned items first (most recently pinned first), then newest first. Withdrawing or hiding unpins.
 - **Shares and Daily lessons.** A Share may carry `lesson_date`, the calendar date of the Daily lesson it responds to ([ADR 0010](../adr/0010-calendar-daily-lesson-remove-series-and-plans.md)). Other kinds refuse it. The server stores the date only; it never copies Lesson note text, journals, or personal prayers. A Share is always written explicitly by its author.
 - **Archive.** An archived Group accepts no new publications, edits, pins, comments, prayer, or outcome changes. A publication with **any** archived audience Group counts as archived for these, even if its other Groups still operate. Its history (text, comments, prayer count) stays with it and is never copied to replacement Groups.
@@ -128,7 +128,7 @@ Every route needs a signed-in End user (`Authorization: Bearer …`), except the
   "editedAt": null,
   "prayer": null,
   "commentCount": 0,
-  "viewer": {"canEdit": true, "canWithdraw": true, "canHide": false, "canPin": false, "canComment": true, "canPray": false, "hasPrayed": false, "canUpdatePrayerOutcome": false, "canRsvp": false}
+  "viewer": {"canEdit": true, "canWithdraw": true, "canHide": false, "canReport": false, "canPin": false, "canComment": true, "canPray": false, "hasPrayed": false, "canUpdatePrayerOutcome": false, "canRsvp": false}
 }
 ```
 
@@ -138,7 +138,7 @@ Every route needs a signed-in End user (`Authorization: Bearer …`), except the
 - `author` is `null` once the author's account is deleted (retained Announcements, ROO-148). `displayName` may be `null`.
 - `prayer` is `null` for every kind but `prayer`. `gathering` is `null` for every kind but `gathering`. `rsvp` is `null` for every kind but a One-time gathering.
 - `commentCount` counts comments not withdrawn. It and `prayer.prayerCount` are `null` when the caller reads the publication only through the own-content path (see Comments).
-- `viewer` comes from the same rules the server enforces. Use it to show or hide actions; the server still checks every request. `canPray` is `false` once `hasPrayed` is `true`. `canRsvp` is `true` only for a One-time gathering the caller may answer (it stays `true` after answering, since a new answer replaces the old one).
+- `viewer` comes from the same rules the server enforces. Use it to show or hide actions; the server still checks every request. `canPray` is `false` once `hasPrayed` is `true`. `canRsvp` is `true` only for a One-time gathering the caller may answer (it stays `true` after answering, since a new answer replaces the old one). `canReport` is `true` for every reader except the author ([fellowship-reports.md](fellowship-reports.md)); it stays `true` after reporting, since a repeat returns the same report.
 
 A Prayer request:
 
@@ -149,7 +149,7 @@ A Prayer request:
   "body": "Please pray for my mother.",
   "prayer": {"outcome": "answered", "answeredAt": "2026-11-30T09:00:00Z", "answerNote": "She is home.", "prayerCount": 4},
   "commentCount": 2,
-  "viewer": {"canEdit": true, "canWithdraw": true, "canHide": false, "canPin": false, "canComment": true, "canPray": false, "hasPrayed": false, "canUpdatePrayerOutcome": true, "canRsvp": false}
+  "viewer": {"canEdit": true, "canWithdraw": true, "canHide": false, "canReport": false, "canPin": false, "canComment": true, "canPray": false, "hasPrayed": false, "canUpdatePrayerOutcome": true, "canRsvp": false}
 }
 ```
 
@@ -175,7 +175,7 @@ A One-time gathering (hybrid, with coordinates):
   },
   "rsvp": {"counts": {"attending": 5, "uncertain": 1, "unavailable": 2}, "viewerAnswer": "attending"},
   "commentCount": 0,
-  "viewer": {"canEdit": false, "canWithdraw": false, "canHide": false, "canPin": false, "canComment": true, "canPray": false, "hasPrayed": false, "canUpdatePrayerOutcome": false, "canRsvp": true}
+  "viewer": {"canEdit": false, "canWithdraw": false, "canHide": false, "canReport": true, "canPin": false, "canComment": true, "canPray": false, "hasPrayed": false, "canUpdatePrayerOutcome": false, "canRsvp": true}
 }
 ```
 
@@ -537,7 +537,7 @@ The usual error envelope: `{"detail": "…", "error_code": "…"}`. Every refusa
 - Server-side address resolution (geocoding) and map credentials. Coordinates come only from clients today.
 - Changing a publication's visibility after publishing (in either direction), public search, and Fellowship discovery (deferred; discoverability only marks eligibility).
 - Public Fellowship profile pages and public comment threads. Public reads never include responses.
-- Reports, the platform moderation queue, un-hiding, and hiding single comments (ROO-145).
+- Un-hiding, and reporting or hiding single comments. Reports and the platform moderation queue are in [fellowship-reports.md](fellowship-reports.md) (ROO-145).
 - Editing a comment, replies, and listing who prayed.
 - Notifications for new Announcements, One-time gatherings, and gathering changes (ROO-143, ROO-150), and the author's comment and prayer notifications. Posts and Shares never push.
 - Account deletion and the "此帳號已刪除" author label (ROO-148).

@@ -19,6 +19,9 @@ from portal.application.fellowship.commands import (
     OccurrenceChangeCommand,
     OccurrenceListQuery,
     PublishCommand,
+    ReportListQuery,
+    ReportPublicationCommand,
+    ReviewReportCommand,
     RsvpCommand,
     RuleChangeCommand,
     SetPrimaryFellowshipCommand,
@@ -57,6 +60,15 @@ from portal.application.fellowship.results import (
     PublicPublicationPageResult,
     PublicPublicationResult,
     ReentryRestrictionListResult,
+    ReportDetailResult,
+    ReportPageResult,
+    ReportReceiptResult,
+)
+from portal.serializers.admin.v1.fellowship_report import (
+    AdminFellowshipReportDetail,
+    AdminFellowshipReportPages,
+    AdminFellowshipReportQuery,
+    AdminFellowshipReportReview,
 )
 from portal.serializers.apis.v1.fellowship import CreateFellowshipRequest, FellowshipListResponse, FellowshipResponse, SetPrimaryFellowshipRequest
 from portal.serializers.apis.v1.fellowship_admission import (
@@ -109,6 +121,7 @@ from portal.serializers.apis.v1.fellowship_publications import (
     RuleChangeRequest,
     UpdatePrayerOutcomeRequest,
 )
+from portal.serializers.apis.v1.fellowship_reports import ReportPublicationRequest, ReportReceiptResponse
 
 
 def create_fellowship_to_command(request: CreateFellowshipRequest) -> CreateFellowshipCommand:
@@ -370,3 +383,27 @@ def comment_to_api(result: CommentResult) -> CommentResponse:
 
 def comment_page_to_api(result: CommentPageResult) -> CommentPageResponse:
     return CommentPageResponse.model_validate(result.model_dump())
+
+
+def report_publication_to_command(fellowship_id: UUID, publication_id: UUID, request: ReportPublicationRequest) -> ReportPublicationCommand:
+    return ReportPublicationCommand(fellowship_id=fellowship_id, publication_id=publication_id, reason=request.reason, details=request.details)
+
+
+def report_receipt_to_api(result: ReportReceiptResult) -> ReportReceiptResponse:
+    return ReportReceiptResponse.model_validate(result.model_dump())
+
+
+def report_query_to_command(query: AdminFellowshipReportQuery) -> ReportListQuery:
+    return ReportListQuery(status=query.status, page=query.page, page_size=query.page_size)
+
+
+def report_review_to_command(report_id: UUID, request: AdminFellowshipReportReview) -> ReviewReportCommand:
+    return ReviewReportCommand(report_id=report_id, decision=request.decision, note=request.note)
+
+
+def report_page_to_api(result: ReportPageResult) -> AdminFellowshipReportPages:
+    return AdminFellowshipReportPages.model_validate(result.model_dump())
+
+
+def report_detail_to_api(result: ReportDetailResult) -> AdminFellowshipReportDetail:
+    return AdminFellowshipReportDetail.model_validate(result.model_dump())

@@ -108,6 +108,7 @@ from portal.domain.fellowship.publication_policies import (
     can_read_publication,
     can_read_publicly,
     can_read_responses,
+    can_report_publication,
     can_rsvp,
     can_update_prayer_outcome,
     can_withdraw_comment,
@@ -121,6 +122,31 @@ from portal.domain.fellowship.publication_policies import (
 )
 from portal.exceptions.responses import BadRequestException, ConflictErrorException, ForbiddenException, NotFoundException, UnauthorizedException
 from portal.libs.tracing.distributed_trace import distributed_trace
+
+
+def gathering_to_result(gathering: Optional[Gathering]) -> Optional[GatheringResult]:
+    """The arrangement as members read it, join link included; public reads drop the link."""
+    if gathering is None:
+        return None
+    destination = None
+    if gathering.destination is not None:
+        coordinates = gathering.destination.coordinates
+        destination = GatheringDestinationResult(
+            name=gathering.destination.name,
+            address=gathering.destination.address,
+            coordinates=None if coordinates is None else GatheringCoordinatesResult(latitude=coordinates.latitude, longitude=coordinates.longitude),
+        )
+    return GatheringResult(
+        schedule=gathering.schedule,
+        time_zone=gathering.time_zone,
+        weekday=gathering.weekday,
+        start_date=gathering.start_date,
+        start_time=gathering.start_time,
+        starts_at=gathering.starts_at(),
+        format=gathering.format,
+        destination=destination,
+        online=None if gathering.online_url is None else GatheringOnlineResult(url=gathering.online_url),
+    )
 
 
 class FellowshipPublicationService:
@@ -181,30 +207,6 @@ class FellowshipPublicationService:
     # --- Results ---------------------------------------------------------------------------
 
     @staticmethod
-    def _gathering_result(gathering: Optional[Gathering]) -> Optional[GatheringResult]:
-        if gathering is None:
-            return None
-        destination = None
-        if gathering.destination is not None:
-            coordinates = gathering.destination.coordinates
-            destination = GatheringDestinationResult(
-                name=gathering.destination.name,
-                address=gathering.destination.address,
-                coordinates=None if coordinates is None else GatheringCoordinatesResult(latitude=coordinates.latitude, longitude=coordinates.longitude),
-            )
-        return GatheringResult(
-            schedule=gathering.schedule,
-            time_zone=gathering.time_zone,
-            weekday=gathering.weekday,
-            start_date=gathering.start_date,
-            start_time=gathering.start_time,
-            starts_at=gathering.starts_at(),
-            format=gathering.format,
-            destination=destination,
-            online=None if gathering.online_url is None else GatheringOnlineResult(url=gathering.online_url),
-        )
-
-    @staticmethod
     def _rsvp_result(publication: Publication, *, reads_thread: bool, answer: Optional[RsvpAnswer]) -> Optional[RsvpResult]:
         """Regular gatherings (and every other kind) carry no RSVP data at all."""
         if not publication.is_one_time_gathering:
@@ -250,7 +252,7 @@ class FellowshipPublicationService:
                 answer_note=publication.answer_note,
                 prayer_count=publication.prayer_count if reads_thread else None,
             ),
-            gathering=cls._gathering_result(publication.gathering),
+            gathering=gathering_to_result(publication.gathering),
             rsvp=cls._rsvp_result(publication, reads_thread=reads_thread, answer=rsvp_answer),
             # The own-content path (after a transfer, or while hidden) shows the publication but not its responses.
             comment_count=publication.comment_count if reads_thread else None,
@@ -258,6 +260,7 @@ class FellowshipPublicationService:
                 can_edit=can_edit_publication(caller, publication, groups),
                 can_withdraw=can_withdraw_publication(caller, publication),
                 can_hide=can_hide_publication(caller, publication, groups) and publication.status == PublicationStatus.ACTIVE,
+                can_report=can_report_publication(caller, publication, groups),
                 can_pin=can_pin_publication(caller, publication, groups),
                 can_comment=can_comment(caller, publication, groups),
                 can_pray=can_pray(caller, publication, groups) and not has_prayed,
@@ -1004,7 +1007,7 @@ class FellowshipPublicationService:
     @classmethod
     def _public_gathering(cls, gathering: Optional[Gathering]) -> Optional[GatheringResult]:
         """The arrangement without its join link: a meeting link (often with a passcode) is for members only."""
-        result = cls._gathering_result(gathering)
+        result = gathering_to_result(gathering)
         return None if result is None else result.model_copy(update={"online": None})
 
     @classmethod
