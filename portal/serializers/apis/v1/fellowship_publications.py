@@ -346,7 +346,9 @@ class PublicPublicationResponse(BaseModel):
     is_pinned: bool = Field(..., serialization_alias="isPinned")
     created_at: datetime = Field(..., serialization_alias="createdAt")
     edited_at: Optional[datetime] = Field(default=None, serialization_alias="editedAt")
-    gathering: Optional[GatheringResponse] = Field(default=None, description="Gatherings only: the arrangement, never attendance")
+    gathering: Optional[GatheringResponse] = Field(
+        default=None, description="Gatherings only: the arrangement without the join link (online is always null), never attendance"
+    )
 
 
 class PublicPublicationPageResponse(PaginationBaseResponseModel):

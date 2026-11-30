@@ -27,7 +27,7 @@ from portal.routers.apis.v1.fellowship_publications import (
 )
 from portal.routers.apis.v1.public_fellowship_publications import get_public_publication, list_public_gathering_occurrences, list_public_publications
 from portal.serializers.apis.v1.fellowship_publications import AddCommentRequest, EditPublicationRequest, RsvpRequest
-from tests.routers.apis.v1.test_fellowship_gathering_changes import apply_occurrence
+from tests.routers.apis.v1.test_fellowship_gathering_changes import apply_occurrence, occurrences
 from tests.routers.apis.v1.test_fellowship_gatherings import MEET, dated, weekly
 from tests.routers.apis.v1.test_fellowship_gatherings import World as GatheringWorld
 from tests.routers.apis.v1.test_fellowship_groups import expect_error
@@ -221,17 +221,18 @@ async def test_public_gatherings_omit_attendance_and_comments_but_keep_the_arran
     payload = await world.public_read(one_time["id"])
 
     assert set(payload) == PUBLIC_KEYS
-    assert payload["gathering"] == one_time["gathering"]
-    assert payload["gathering"]["online"] == MEET
+    assert one_time["gathering"]["online"] == MEET
+    assert payload["gathering"] == {**one_time["gathering"], "online": None}
+    assert payload["gathering"]["format"] == "hybrid"
     serialized = str(payload)
-    for leaked in ("rsvp", "attending", "unavailable", "commentCount", "Bringing cookies", "viewer", "audience", "userId", "status"):
+    for leaked in ("rsvp", "attending", "unavailable", "commentCount", "Bringing cookies", "viewer", "audience", "userId", "status", MEET["url"]):
         assert leaked not in serialized
 
 
 @pytest.mark.asyncio
 async def test_public_regular_gathering_occurrences_follow_exceptions_without_rsvp(monkeypatch) -> None:
     world, people, _, _ = await public_world(monkeypatch)
-    friday = await world.gathering(people["owner"], weekly(), visibility="public")
+    friday = await world.gathering(people["owner"], weekly(format="hybrid", online=MEET), visibility="public")
     await apply_occurrence(world, people["owner"], friday["id"], original_date="2026-12-04", action="cancel")
     one_time = await world.gathering(people["owner"], dated(), visibility="public")
     internal = await world.gathering(people["owner"], weekly())
@@ -240,6 +241,8 @@ async def test_public_regular_gathering_occurrences_follow_exceptions_without_rs
 
     assert [(item["originalDate"], item["isCancelled"]) for item in items] == [("2026-12-04", True), ("2026-12-11", False)]
     assert all("rsvp" not in item for item in items)
+    assert [item["online"] for item in items] == [None, None] and items[1]["format"] == "hybrid"
+    assert (await occurrences(world, people["owner"], friday["id"], range_from="2026-12-08", range_to="2026-12-14"))[0]["online"] == MEET
     await expect_error(
         world.public_occurrences(one_time["id"], range_from="2026-12-01", range_to="2026-12-31"), 400, FellowshipErrorCode.NOT_A_REGULAR_GATHERING
     )

@@ -1,7 +1,7 @@
 """Anonymous reduced reads of public Fellowship publications (ADR 0017 / ROO-139).
 
 Mounted under `/public/fellowships`. No sign-in is needed and none is used: these routes are read-only,
-return a reduced copy without comments, prayer, attendance, audience, or End user ids, and grant no
+return a reduced copy without comments, prayer, attendance, audience, online join links, or End user ids, and grant no
 interaction. Commenting, prayer, RSVPs, and every change stay on the member routes, which require a
 current membership. Fellowship discoverability never grants or revokes a publication's public reading.
 """
@@ -66,7 +66,7 @@ async def get_public_publication(
     response_model_by_alias=True,
     dependencies=[*READ_RATE_LIMITERS],
     operation_id="list_public_fellowship_gathering_occurrences",
-    summary="Expand a public Regular gathering's occurrences in a local-date range (no sign-in, never RSVP)",
+    summary="Expand a public Regular gathering's occurrences in a local-date range (no sign-in, no join link, never RSVP)",
 )
 @inject
 async def list_public_gathering_occurrences(

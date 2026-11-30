@@ -383,7 +383,8 @@ class PublicPublicationResult(BaseModel):
     """The reduced copy anyone may read (ROO-139).
 
     Never carries the audience, status, comments or their count, prayer data, RSVP counts or answers,
-    viewer actions, or any identity beyond the author's display name. A Gathering keeps its arrangement.
+    viewer actions, or any identity beyond the author's display name. A Gathering keeps its arrangement
+    except the online join link (`online` is always None); `format` still says whether it is online or hybrid.
     """
 
     id: UUID

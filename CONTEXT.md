@@ -195,7 +195,7 @@ The intended readers of a published fellowship item: the whole **Fellowship**, o
 _Avoid_: treating a multi-group audience as public publication, automatically sharing private writing
 
 **Public publication (公開發布)**:
-A Fellowship-wide Post, Announcement, or Gathering that an Owner or Admin chose, when publishing it, to make readable by anyone, signed in or not. Anonymous readers get a **reduced representation**: the text, author display name, and a Gathering's arrangement, without comments, prayer, attendance, audience, or member data. Reading publicly grants no interaction. Visibility is fixed at publication: reaching the public with existing content means publishing anew.
+A Fellowship-wide Post, Announcement, or Gathering that an Owner or Admin chose, when publishing it, to make readable by anyone, signed in or not. Anonymous readers get a **reduced representation**: the text, author display name, and a Gathering's arrangement (but not its online join link), without comments, prayer, attendance, audience, or member data. Reading publicly grants no interaction. Visibility is fixed at publication: reaching the public with existing content means publishing anew.
 _Avoid_: treating "public" as a Content audience, converting an existing or Group-restricted publication to public, public Prayer requests or Shares
 
 **Fellowship discoverability**:

@@ -88,7 +88,7 @@ Every route needs a signed-in End user (`Authorization: Bearer …`), except the
   - Who may answer: anyone who may comment (below). Hidden: `409 FELLOWSHIP_PUBLICATION_HIDDEN`. Any archived audience Group: `409 FELLOWSHIP_GROUP_ARCHIVED`. The own-content path: `403 FELLOWSHIP_PERMISSION_DENIED`.
   - An answer belongs to the membership it was given under, like authorship. `rsvp.counts` counts answers whose membership is still active: someone who leaves stops counting, and rejoining does **not** bring their old answer back (`viewerAnswer` is `null` until they answer again). Someone transferred to another Group keeps their answer in the count, though they can no longer read the gathering. `counts` is `null` on the own-content path. `rsvp.viewerAnswer` is the caller's own answer. **No route lists who answered.**
 - **Lists.** `GET …/publications?kind=gathering` lists Gatherings; `gathering_schedule=regular` or `one_time` narrows to one schedule (and implies Gatherings). Order is the shared one (pinned first, then newest).
-- **Public representation.** A public Gathering's public copy carries `gathering` (schedule, time zone, destination, join link) exactly as members see it, plus its occurrences for a Regular gathering. `rsvp`, comments, and every count are omitted (see [Public reads](#public-reads-no-sign-in)).
+- **Public representation.** A public Gathering's public copy carries `gathering` (schedule, time zone, format, destination) as members see it, plus its occurrences for a Regular gathering, but **never the online join link**: `online` is always `null` there, while `format` still says `online` or `hybrid`. A join link (often with a passcode) is for members only. `rsvp`, comments, and every count are omitted too (see [Public reads](#public-reads-no-sign-in)).
 
 ### Comments and Encouragements
 
@@ -451,7 +451,7 @@ The body replaces all three fields. Unknown fields are refused (`422`), includin
 All under `/api/v1/public/fellowships/{fellowship_id}`. No `Authorization` header is needed, and none is used: the response is the same for everyone, signed in or not, member or not. These routes are **GET only** and rate-limited per client. Like every `/api` route (Bible reading included), they sit behind the App support gate, so the App still sends its usual platform and build headers ([app-support-policy.md](app-support-policy.md)).
 
 - **What is public.** Only active publications published `public`: hidden, withdrawn, internal, Group-restricted, Prayer requests, and Shares are `404 FELLOWSHIP_PUBLICATION_NOT_FOUND`, the same as an id that never existed or belongs to another Fellowship. A dissolved or unknown Fellowship is `404 FELLOWSHIP_NOT_FOUND`. Discoverability plays no part.
-- **What is omitted.** Comments and their count, prayer data, RSVP counts and answers, the audience, `status`, `visibility`, `viewer` actions, and every End user id. Membership, attendance, care, and invitation data never appear. The author shows as a display name only.
+- **What is omitted.** Comments and their count, prayer data, RSVP counts and answers, a Gathering's online join link, the audience, `status`, `visibility`, `viewer` actions, and every End user id. Membership, attendance, care, and invitation data never appear. The author shows as a display name only.
 - **No interaction.** Reading publicly grants nothing else. Commenting, prayer, RSVPs, and every change use the member routes above, which need a signed-in, current member: anonymous calls get `401`; signed-in non-members, including former members, get `403 FELLOWSHIP_NOT_MEMBER`.
 
 **Public publication**:
@@ -467,11 +467,11 @@ All under `/api/v1/public/fellowships/{fellowship_id}`. No `Authorization` heade
   "isPinned": false,
   "createdAt": "2026-11-28T12:00:00Z",
   "editedAt": null,
-  "gathering": {/* same as the member Publication's gathering */}
+  "gathering": {/* the member Publication's gathering, with "online": null */}
 }
 ```
 
-- `kind` is `post`, `announcement`, or `gathering`. `gathering` is `null` for every kind but `gathering`.
+- `kind` is `post`, `announcement`, or `gathering`. `gathering` is `null` for every kind but `gathering`. Its `online` is always `null`, even for `online` and `hybrid` gatherings; show "online — ask the organizer" or similar instead of a link.
 - `author` is `null` once the author's account is deleted (ROO-148); `displayName` may be `null`.
 
 **Public publication page**: `{"items": [/* Public publication */], "page": 0, "pageSize": 20, "total": 1, "totalPages": 1}`, pinned first, then newest.
@@ -489,7 +489,7 @@ All under `/api/v1/public/fellowships/{fellowship_id}`. No `Authorization` heade
 
 ### List a public Regular gathering's occurrences
 
-`GET /publications/{publication_id}/gathering/occurrences?from=2026-03-01&to=2026-03-31` → Occurrence list (the same shape members get; never RSVP).
+`GET /publications/{publication_id}/gathering/occurrences?from=2026-03-01&to=2026-03-31` → Occurrence list (the same shape members get, with `online` always `null`; never RSVP).
 
 `from` and `to` are inclusive local dates covering at most 366 days (`to` at most 365 days after `from`) (`400 FELLOWSHIP_INVALID_OCCURRENCE_RANGE` otherwise, including `from` after `to`). A One-time gathering, or any other kind, is `400 FELLOWSHIP_NOT_A_REGULAR_GATHERING`.
 

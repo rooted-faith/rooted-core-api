@@ -1002,6 +1002,12 @@ class FellowshipPublicationService:
         return fellowship, publication
 
     @classmethod
+    def _public_gathering(cls, gathering: Optional[Gathering]) -> Optional[GatheringResult]:
+        """The arrangement without its join link: a meeting link (often with a passcode) is for members only."""
+        result = cls._gathering_result(gathering)
+        return None if result is None else result.model_copy(update={"online": None})
+
+    @classmethod
     def _public_result(cls, fellowship: Fellowship, publication: Publication) -> PublicPublicationResult:
         """Built field by field from what is safe to show anyone, so nothing internal can slip through by default."""
         return PublicPublicationResult(
@@ -1014,7 +1020,7 @@ class FellowshipPublicationService:
             is_pinned=publication.pinned_at is not None,
             created_at=publication.created_at,
             edited_at=publication.edited_at,
-            gathering=cls._gathering_result(publication.gathering),
+            gathering=cls._public_gathering(publication.gathering),
         )
 
     @classmethod
@@ -1055,4 +1061,6 @@ class FellowshipPublicationService:
                 error_code=FellowshipErrorCode.INVALID_OCCURRENCE_RANGE.value,
             )
         _, publication = await self._require_public(query.fellowship_id, query.publication_id)
-        return await self._expand_occurrences(publication, query)
+        occurrences = await self._expand_occurrences(publication, query)
+        # Like the arrangement, public occurrences never carry the join link.
+        return OccurrenceListResult(items=[item.model_copy(update={"online": None}) for item in occurrences.items])
