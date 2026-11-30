@@ -165,7 +165,9 @@ The usual error envelope: `{"detail": "…", "error_code": "…"}`.
 
 ## Admin console setup (permissions and menu)
 
-`uv run python -m portal.cli.main init-rbac` adds (insert-if-missing, safe to repeat):
+In staging, production, or any database with real Admin Users, run `uv run python -m portal.cli.main sync-rbac` (insert-only, safe to repeat). `init-rbac` is for empty / development databases only: it deletes every role and user-role assignment. See [docs/operations/rbac-sync.md](../operations/rbac-sync.md).
+
+Either command adds:
 
 | Field | Value |
 | --- | --- |
@@ -178,7 +180,7 @@ The usual error envelope: `{"detail": "…", "error_code": "…"}`.
 | Names | zh-TW 團契檢舉 · zh-CN 团契举报 · en Fellowship Reports |
 | Permissions | `support:fellowship_report:read` (queue, detail), `support:fellowship_report:update` (review) |
 
-The seeded `admin` role receives every permission. Give other roles `read` alone for a view-only reviewer.
+The `admin` role receives every permission. Give other roles `read` alone for a view-only reviewer, in the Admin console (`sync-rbac` grants only `admin`).
 
 ## Not in this contract
 

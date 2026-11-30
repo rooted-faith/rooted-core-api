@@ -67,6 +67,9 @@ uv run python -m portal.cli.main refill-bible-chapters --bible-id 1392 --chapter
 # Daily devotion CSV import (content ops; --dry-run first, --replace-schedule to replace conflicts)
 uv run python -m portal.cli.main import-daily-devotions --dry-run [--csv-path PATH] [--start-date YYYY-MM-DD] [--replace-schedule]
 
+# RBAC seed data (docs/operations/rbac-sync.md): sync-rbac for shared environments (insert-only); init-rbac for empty / dev databases only
+uv run python -m portal.cli.main sync-rbac
+
 # Format (layout, then import sort — I only)
 uv run ruff format
 uv run ruff check --fix

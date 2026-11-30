@@ -3,10 +3,11 @@ RBAC initialization CLI commands.
 """
 
 import asyncio
+from dataclasses import asdict
 
 import click
 
-from portal.application.cli.rbac_seed_service import run_rbac_reset, run_rbac_seed
+from portal.application.cli.rbac_seed_service import RbacSyncResult, run_rbac_reset, run_rbac_seed, run_rbac_sync
 from portal.config import settings
 from portal.container import Container
 
@@ -31,6 +32,18 @@ async def reset_rbac():
     session = container.db_session()
     try:
         await run_rbac_reset(session)
+    finally:
+        await session.close()
+
+
+async def sync_rbac() -> RbacSyncResult:
+    """
+    Insert missing seed RBAC rows and grant `admin` the seed permissions it lacks.
+    """
+    container = Container()
+    session = container.db_session()
+    try:
+        return await run_rbac_sync(session)
     finally:
         await session.close()
 
@@ -64,3 +77,15 @@ def reset_rbac_process(*, force: bool = False):
     click.echo(click.style("Resetting RBAC (clear + re-seed)...", fg="cyan"))
     asyncio.run(reset_rbac())
     click.echo(click.style("Done.", fg="green"))
+
+
+def sync_rbac_process():
+    """Synchronous entry to sync seed RBAC entries without deleting anything."""
+    click.echo(click.style("Syncing RBAC from seed data (insert-only)...", fg="cyan"))
+    result = asyncio.run(sync_rbac())
+    for kind, count in asdict(result).items():
+        click.echo(f"  {kind}: {count} inserted")
+    if result.total == 0:
+        click.echo(click.style("Already up to date; nothing written.", fg="green"))
+    else:
+        click.echo(click.style(f"Done. {result.total} rows inserted.", fg="green"))
