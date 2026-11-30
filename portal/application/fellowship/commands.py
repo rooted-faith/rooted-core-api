@@ -239,6 +239,14 @@ class CommentListQuery(BaseModel):
     page_size: int = Field(default=50, ge=1, le=100)
 
 
+class UpdateNotificationPreferencesCommand(BaseModel):
+    """The caller changes some of their own switches for one Fellowship; omitted ones stay as they are."""
+
+    fellowship_id: UUID
+    paused: Optional[bool] = None
+    categories: dict[str, bool] = Field(default_factory=dict)
+
+
 class UpdateCareTrackingCommand(BaseModel):
     """A care manager sets the follow-up state of another member's care."""
 

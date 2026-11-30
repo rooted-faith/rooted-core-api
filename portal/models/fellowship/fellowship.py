@@ -148,3 +148,25 @@ class FellowshipCareTracking(ModelBase, AuditMixin, DeletedMixin):
     identified_by_user_id = Column(UUID, sa.ForeignKey(AppUser.id, ondelete="SET NULL"), nullable=True, comment="Care manager who identified the need")
     status_updated_at = Column(sa.DateTime(timezone=True), nullable=False, comment="When the status last changed")
     status_updated_by_user_id = Column(UUID, sa.ForeignKey(AppUser.id, ondelete="SET NULL"), nullable=True, comment="Care manager who last changed the status")
+
+
+class FellowshipNotificationPreference(ModelBase, AuditMixin, DeletedMixin):
+    """One member's push switches for one Fellowship (ROO-143). No row means every switch is on."""
+
+    __extra_table_args__ = (
+        sa.Index("uq_notification_preference_membership", "membership_id", unique=True, postgresql_where=sa.text("is_deleted = false")),
+        {"comment": "Per-Fellowship notification preferences (ROO-143). Separate from OS permission, Devices, and the daily reminder"},
+    )
+
+    membership_id = Column(
+        UUID, sa.ForeignKey(FellowshipMembership.id, ondelete="CASCADE"), nullable=False, index=True, comment="FK to fellowship.membership (whose switches)"
+    )
+    paused = Column(sa.Boolean, nullable=False, server_default=sa.text("false"), comment="Pause every push from this Fellowship; access is unchanged")
+    announcements = Column(sa.Boolean, nullable=False, server_default=sa.text("true"), comment="New Announcements and One-time gatherings/activities")
+    schedule_changes = Column(sa.Boolean, nullable=False, server_default=sa.text("true"), comment="Gathering schedule changes and cancellations")
+    comments = Column(sa.Boolean, nullable=False, server_default=sa.text("true"), comment="Comments on my publications")
+    prayers = Column(sa.Boolean, nullable=False, server_default=sa.text("true"), comment="Prayers for my Prayer requests")
+    group_and_role_changes = Column(sa.Boolean, nullable=False, server_default=sa.text("true"), comment="My Group assignment and role changes")
+    applications = Column(sa.Boolean, nullable=False, server_default=sa.text("true"), comment="New membership applications (Owners/Admins)")
+    awaiting_group_leader = Column(sa.Boolean, nullable=False, server_default=sa.text("true"), comment="A Group left without a Group Leader (Owners/Admins)")
+    care_requests = Column(sa.Boolean, nullable=False, server_default=sa.text("true"), comment="Care requests (Owners/Admins/Group Leaders)")

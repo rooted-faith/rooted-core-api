@@ -79,6 +79,7 @@ class FellowshipErrorCode(str, Enum):
     INVALID_VISIBILITY = "FELLOWSHIP_INVALID_VISIBILITY"
     PUBLIC_PUBLICATION_NOT_ALLOWED = "FELLOWSHIP_PUBLIC_PUBLICATION_NOT_ALLOWED"
     INVALID_OCCURRENCE_RANGE = "FELLOWSHIP_INVALID_OCCURRENCE_RANGE"
+    INVALID_NOTIFICATION_CATEGORY = "FELLOWSHIP_INVALID_NOTIFICATION_CATEGORY"
 
 
 FELLOWSHIP_MANAGER_ROLES = frozenset({FellowshipRole.OWNER, FellowshipRole.ADMIN})
@@ -90,6 +91,19 @@ GROUP_LEADING_ROLES = frozenset({FellowshipRole.OWNER, FellowshipRole.ADMIN, Fel
 def leads_group(role: FellowshipRole, group_id: Optional[UUID]) -> bool:
     """Whether a membership with this role and Group carries Group Leader responsibility."""
     return group_id is not None and role in GROUP_LEADING_ROLES
+
+
+class NotificationCategory(str, Enum):
+    """One preference switch. Declaration order is the order clients show."""
+
+    ANNOUNCEMENTS = "announcements"
+    SCHEDULE_CHANGES = "schedule_changes"
+    COMMENTS = "comments"
+    PRAYERS = "prayers"
+    GROUP_AND_ROLE_CHANGES = "group_and_role_changes"
+    APPLICATIONS = "applications"
+    AWAITING_GROUP_LEADER = "awaiting_group_leader"
+    CARE_REQUESTS = "care_requests"
 
 
 class GroupStatus(str, Enum):

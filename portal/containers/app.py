@@ -19,6 +19,7 @@ from portal.application.fellowship.fellowship_admission_service import Fellowshi
 from portal.application.fellowship.fellowship_care_service import FellowshipCareService
 from portal.application.fellowship.fellowship_departure_service import FellowshipDepartureService
 from portal.application.fellowship.fellowship_group_service import FellowshipGroupService
+from portal.application.fellowship.fellowship_notification_preference_service import FellowshipNotificationPreferenceService
 from portal.application.fellowship.fellowship_publication_service import FellowshipPublicationService
 from portal.application.fellowship.fellowship_service import FellowshipService
 from portal.application.push.push_service import PushService
@@ -36,6 +37,7 @@ from portal.infrastructure.persistence.repositories.devotion.devotion_repository
 from portal.infrastructure.persistence.repositories.fellowship.fellowship_admission_repository import FellowshipAdmissionRepository
 from portal.infrastructure.persistence.repositories.fellowship.fellowship_care_repository import FellowshipCareRepository
 from portal.infrastructure.persistence.repositories.fellowship.fellowship_group_repository import FellowshipGroupRepository
+from portal.infrastructure.persistence.repositories.fellowship.fellowship_notification_preference_repository import FellowshipNotificationPreferenceRepository
 from portal.infrastructure.persistence.repositories.fellowship.fellowship_publication_repository import FellowshipPublicationRepository
 from portal.infrastructure.persistence.repositories.fellowship.fellowship_repository import FellowshipRepository
 from portal.infrastructure.persistence.repositories.push.device_repository import DeviceRepository
@@ -148,6 +150,14 @@ class AppContainer(containers.DeclarativeContainer):
         fellowship_repository=fellowship_repository,
         group_repository=fellowship_group_repository,
         care_repository=fellowship_care_repository,
+    )
+    fellowship_notification_preference_repository = providers.Factory(FellowshipNotificationPreferenceRepository, session=core.request_session)
+    fellowship_notification_preference_service = providers.Factory(
+        FellowshipNotificationPreferenceService,
+        end_user_repository=end_user_repository,
+        fellowship_repository=fellowship_repository,
+        group_repository=fellowship_group_repository,
+        preference_repository=fellowship_notification_preference_repository,
     )
 
     member_web_app_registry = providers.Singleton(lambda: MemberWebAppRegistry(parse_member_web_apps(app_settings.MEMBER_WEB_APPS)))
