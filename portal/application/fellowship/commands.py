@@ -167,6 +167,9 @@ class PublicationListQuery(BaseModel):
     kind: Optional[str] = None
     pinned: Optional[bool] = None
     gathering_schedule: Optional[str] = Field(default=None, description="regular | one_time: Gatherings of that schedule only")
+    scope: Optional[str] = Field(default=None, description="fellowship | groups")
+    group_id: Optional[UUID] = None
+    own: Optional[bool] = None
     page: int = Field(default=0, ge=0)
     page_size: int = Field(default=20, ge=1, le=100)
 

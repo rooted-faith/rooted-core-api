@@ -279,16 +279,17 @@ All under `/api/v1/fellowships/{fellowship_id}`.
 
 ### List publications
 
-`GET /publications?kind=&pinned=&gathering_schedule=&page=0&page_size=20` → Publication page.
+`GET /publications?kind=&pinned=&gathering_schedule=&scope=&group_id=&own=&page=0&page_size=20` → Publication page.
 
 - `kind`: `post`, `share`, `announcement`, `prayer`, or `gathering`. Omit for every kind.
 - `pinned`: `true` for pinned Announcements only, `false` for unpinned only.
 - `gathering_schedule`: `regular` or `one_time`: Gatherings of that schedule only.
+- `scope`: `fellowship` (Fellowship-wide audience only) or `groups` (any Group audience).
+- `group_id`: audience includes this Group. Implies `scope=groups`. Unknown Group: `404 FELLOWSHIP_GROUP_NOT_FOUND`.
+- `own`: `true` returns only what the caller wrote under their **current** membership and has not withdrawn (includes hidden and transferred-away items via the own-content path; excludes withdrawn). After leave and rejoin, earlier publications belong to the old membership, so `own=true` is empty. `own=false` is the same as omitting `own`.
 - `page_size`: 1–100.
 
-Filters only narrow what the caller may read.
-
-**Planned (ROO-193):** `scope`, `group_id`, and `own` filters. See [fellowship-prototype-gaps.md](fellowship-prototype-gaps.md#publication-scope-group-and-own-filters-roo-193).
+Every filter combines with AND with the others. The server applies them to what the caller may already read, **then** counts and pages: `total` and `totalPages` describe the filtered list. Filters only narrow. A `group_id` outside the caller's reach (another Group for a Member, or a former Group after transfer) answers `200` with an empty page. Owners and Admins may pass any Group of the Fellowship, archived ones included, to read its history. `scope=fellowship` with `group_id`, or an unknown `scope` (including `public`, which is a visibility), is `400 FELLOWSHIP_INVALID_PUBLICATION_FILTER`.
 
 ### Audience options
 
@@ -511,6 +512,7 @@ The usual error envelope: `{"detail": "…", "error_code": "…"}`. Every refusa
 | 400 | `FELLOWSHIP_NOT_A_ONE_TIME_GATHERING` | RSVP to a Regular gathering or to any other kind |
 | 400 | `FELLOWSHIP_INVALID_RSVP_ANSWER` | `answer` is not `attending`, `uncertain`, or `unavailable` |
 | 400 | `FELLOWSHIP_INVALID_AUDIENCE` | Unknown scope (including `public`, which is a visibility); `fellowship` with Groups; `groups` with none or with duplicates |
+| 400 | `FELLOWSHIP_INVALID_PUBLICATION_FILTER` | List `scope` is not `fellowship` or `groups` (including `public`); `scope=fellowship` with `group_id` |
 | 400 | `FELLOWSHIP_INVALID_VISIBILITY` | `visibility` is not `internal` or `public` |
 | 400 | `FELLOWSHIP_PUBLIC_PUBLICATION_NOT_ALLOWED` | `visibility: "public"` on a Prayer request or Share, or with a Group audience |
 | 400 | `FELLOWSHIP_INVALID_OCCURRENCE_RANGE` | Public occurrence list with `from` after `to`, or covering more than 366 days |

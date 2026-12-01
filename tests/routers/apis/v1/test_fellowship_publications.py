@@ -92,7 +92,22 @@ class StubPublications:
         publication = self.rows.get(publication_id)
         return None if publication is None or publication.fellowship_id != fellowship_id else self._with_author(publication)
 
-    async def list_readable(self, *, reader: PublicationReader, kind, pinned, page: int, page_size: int, gathering_schedule=None):
+    async def list_readable(
+        self,
+        *,
+        reader: PublicationReader,
+        kind,
+        pinned,
+        page: int,
+        page_size: int,
+        gathering_schedule=None,
+        audience_scope=None,
+        audience_group_id=None,
+        own: bool = False,
+    ):
+        if audience_group_id is not None and not reader.reads_everything and audience_group_id not in reader.group_ids and not own:
+            return [], 0
+
         def visible(item: Publication) -> bool:
             if item.fellowship_id != reader.fellowship_id or item.status == PublicationStatus.WITHDRAWN:
                 return False
@@ -105,6 +120,9 @@ class StubPublications:
         items = [item for item in items if kind is None or item.kind == kind]
         items = [item for item in items if pinned is None or (item.pinned_at is not None) == pinned]
         items = [item for item in items if gathering_schedule is None or (item.gathering is not None and item.gathering.schedule == gathering_schedule)]
+        items = [item for item in items if audience_scope is None or item.audience_scope == audience_scope]
+        items = [item for item in items if audience_group_id is None or audience_group_id in item.audience_group_ids]
+        items = [item for item in items if not own or item.author_membership_id == reader.membership_id]
         items.sort(key=lambda item: (item.pinned_at is None, -(item.pinned_at or START).timestamp(), -item.created_at.timestamp()))
         return [self._with_author(item) for item in items[page * page_size : (page + 1) * page_size]], len(items)
 
@@ -250,13 +268,16 @@ class World(LifecycleWorld):
         response = await get_publication(fellowship_id=self.fellowship_id, publication_id=UUID(publication_id), publication_service=self.publication_service)
         return response.model_dump(mode="json", by_alias=True)
 
-    async def feed(self, actor: EndUser, *, kind=None, pinned=None, gathering_schedule=None, page=0, page_size=20) -> dict:
+    async def feed(self, actor: EndUser, *, kind=None, pinned=None, gathering_schedule=None, scope=None, group_id=None, own=None, page=0, page_size=20) -> dict:
         self.act_as(actor)
         response = await list_publications(
             fellowship_id=self.fellowship_id,
             kind=kind,
             pinned=pinned,
             gathering_schedule=gathering_schedule,
+            scope=scope,
+            group_id=None if group_id is None else UUID(str(group_id)),
+            own=own,
             page=page,
             page_size=page_size,
             publication_service=self.publication_service,
@@ -621,6 +642,83 @@ async def test_lists_paginate_with_the_shared_page_shape(monkeypatch) -> None:
     assert {key: page[key] for key in ("page", "pageSize", "total", "totalPages")} == {"page": 1, "pageSize": 2, "total": 5, "totalPages": 3}
     assert [item["id"] for item in page["items"]] == list(reversed(ids))[2:4]
     await expect_error(world.feed(people["member_b"], kind="event"), 400, FellowshipErrorCode.INVALID_PUBLICATION_KIND)
+
+
+# --- Scope, Group, and own filters (ROO-193) -----------------------------------------------
+
+
+WEEKLY_GATHERING = {
+    "schedule": "regular",
+    "time_zone": "Asia/Taipei",
+    "weekday": "friday",
+    "start_time": "19:30",
+    "format": "in_person",
+    "destination": {"address": "1 Main St, Taipei"},
+}
+
+
+@pytest.mark.asyncio
+async def test_scope_group_and_own_filters_apply_before_paging(monkeypatch) -> None:
+    world, people, group_a, group_b = await setup(monkeypatch)
+    fellowship_post = await world.publish(people["member_a"], body="wide")
+    group_a_post = await world.publish(people["leader_a"], groups=[group_a], body="A")
+    group_b_post = await world.publish(people["leader_b"], groups=[group_b], body="B")
+    mine = await world.publish(people["member_a"], groups=[group_a], body="mine")
+    prayer = await world.publish(people["member_a"], kind="prayer", groups=[group_a], body="pray")
+    notice = await world.publish(people["leader_a"], kind="announcement", groups=[group_a], body="pin me")
+    gathering = await world.publish(people["leader_a"], kind="gathering", groups=[group_a], title="Friday", body="meet", gathering=WEEKLY_GATHERING)
+    await world.pin(people["leader_a"], notice["id"])
+
+    assert await world.feed_ids(people["member_a"], scope="fellowship") == [fellowship_post["id"]]
+    assert set(await world.feed_ids(people["member_a"], scope="groups")) == {group_a_post["id"], mine["id"], prayer["id"], notice["id"], gathering["id"]}
+    assert set(await world.feed_ids(people["member_a"], group_id=group_a)) == {group_a_post["id"], mine["id"], prayer["id"], notice["id"], gathering["id"]}
+    assert await world.feed_ids(people["member_a"], group_id=group_b) == []
+    assert set(await world.feed_ids(people["member_a"], own=True)) == {fellowship_post["id"], mine["id"], prayer["id"]}
+    assert await world.feed_ids(people["member_a"], own=True, kind="prayer") == [prayer["id"]]
+    assert await world.feed_ids(people["member_a"], scope="groups", pinned=True) == [notice["id"]]
+    assert await world.feed_ids(people["member_a"], group_id=group_a, gathering_schedule="regular") == [gathering["id"]]
+
+    filtered = await world.feed(world.owner, scope="groups", page=1, page_size=1)
+    assert filtered["total"] == 6 and filtered["totalPages"] == 6
+    assert len(filtered["items"]) == 1
+    assert group_b_post["id"] in await world.feed_ids(world.owner, group_id=group_b)
+
+    await world.hide(world.owner, prayer["id"])
+    await world.withdraw(people["member_a"], mine["id"])
+    assert set(await world.feed_ids(people["member_a"], own=True)) == {fellowship_post["id"], prayer["id"]}
+    hidden_own = (await world.feed(people["member_a"], own=True, kind="prayer"))["items"][0]
+    assert hidden_own["status"] == "hidden"
+    assert hidden_own["prayer"]["prayerCount"] is None
+    assert hidden_own["commentCount"] is None
+
+    await expect_error(world.feed(people["member_a"], scope="public"), 400, FellowshipErrorCode.INVALID_PUBLICATION_FILTER)
+    await expect_error(world.feed(people["member_a"], scope="fellowship", group_id=group_a), 400, FellowshipErrorCode.INVALID_PUBLICATION_FILTER)
+    await expect_error(world.feed(world.owner, group_id=uuid4()), 404, FellowshipErrorCode.GROUP_NOT_FOUND)
+
+
+@pytest.mark.asyncio
+async def test_own_and_group_filters_respect_transfer_and_rejoin(monkeypatch) -> None:
+    world, people, group_a, group_b = await setup(monkeypatch)
+    mine = await world.publish(people["member_a"], kind="prayer", groups=[group_a], body="old group")
+    theirs = await world.publish(people["leader_a"], groups=[group_a], body="stays")
+    await world.move(world.owner, people["member_a"], group_b)
+
+    assert await world.feed_ids(people["member_a"], own=True) == [mine["id"]]
+    own_item = (await world.feed(people["member_a"], own=True))["items"][0]
+    assert own_item["commentCount"] is None
+    assert own_item["prayer"]["prayerCount"] is None
+    assert own_item["viewer"]["canWithdraw"] is True
+    assert own_item["viewer"]["canComment"] is False
+    assert await world.feed_ids(people["member_a"], group_id=group_a) == []
+    assert theirs["id"] not in await world.feed_ids(people["member_a"], own=True)
+
+    token = await world.invite(world.owner)
+    await world.leave(people["member_a"])
+    await world.join(people["member_a"], token)
+    assert await world.feed_ids(people["member_a"], own=True) == []
+
+    await world.archive_group(world.owner, group_a)
+    assert theirs["id"] in await world.feed_ids(world.owner, group_id=group_a)
 
 
 # --- Transfer, archive, departure ---------------------------------------------------------

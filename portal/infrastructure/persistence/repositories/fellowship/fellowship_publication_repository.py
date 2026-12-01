@@ -292,7 +292,12 @@ class FellowshipPublicationRepository:
         page: int,
         page_size: int,
         gathering_schedule: Optional[GatheringSchedule] = None,
+        audience_scope: Optional[AudienceScope] = None,
+        audience_group_id: Optional[UUID] = None,
+        own: bool = False,
     ) -> tuple[list[Publication], int]:
+        if audience_group_id is not None and not reader.reads_everything and audience_group_id not in reader.group_ids and not own:
+            return [], 0
         query = (
             self._select()
             .where(FellowshipPublication.fellowship_id == reader.fellowship_id)
@@ -318,6 +323,17 @@ class FellowshipPublicationRepository:
             query = query.where(FellowshipPublication.kind == kind.value)
         if pinned is not None:
             query = query.where(FellowshipPublication.pinned_at.isnot(None) if pinned else FellowshipPublication.pinned_at.is_(None))
+        if audience_scope is not None:
+            query = query.where(FellowshipPublication.audience_scope == audience_scope.value)
+        if audience_group_id is not None:
+            query = query.where(
+                sa.select(sa.literal_column("1"))
+                .where(FellowshipPublicationAudienceGroup.publication_id == FellowshipPublication.id)
+                .where(FellowshipPublicationAudienceGroup.group_id == audience_group_id)
+                .exists()
+            )
+        if own:
+            query = query.where(FellowshipPublication.author_membership_id == reader.membership_id)
         return await self._page(query, gathering_schedule=gathering_schedule, page=page, page_size=page_size)
 
     async def list_public(

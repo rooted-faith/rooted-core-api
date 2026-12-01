@@ -75,11 +75,24 @@ async def list_publications(
     kind: Optional[str] = Query(default=None, description="post | share | announcement | prayer | gathering"),
     pinned: Optional[bool] = Query(default=None, description="true: pinned Announcements only; false: unpinned only"),
     gathering_schedule: Optional[str] = Query(default=None, description="regular | one_time: Gatherings of that schedule only"),
+    scope: Optional[str] = Query(default=None, description="fellowship | groups"),
+    group_id: Optional[UUID] = Query(default=None, description="Audience includes this Group; implies scope=groups"),
+    own: Optional[bool] = Query(default=None, description="true: caller's publications under the current membership only"),
     page: int = Query(default=0, ge=0),
     page_size: int = Query(default=20, ge=1, le=100),
     publication_service: FellowshipPublicationService = Depends(Provide[Container.fellowship_publication_service]),
 ) -> PublicationPageResponse:
-    query = PublicationListQuery(fellowship_id=fellowship_id, kind=kind, pinned=pinned, gathering_schedule=gathering_schedule, page=page, page_size=page_size)
+    query = PublicationListQuery(
+        fellowship_id=fellowship_id,
+        kind=kind,
+        pinned=pinned,
+        gathering_schedule=gathering_schedule,
+        scope=scope,
+        group_id=group_id,
+        own=own,
+        page=page,
+        page_size=page_size,
+    )
     return publication_page_to_api(await publication_service.list_publications(auth_user_id=_auth_user_id(), query=query))
 
 

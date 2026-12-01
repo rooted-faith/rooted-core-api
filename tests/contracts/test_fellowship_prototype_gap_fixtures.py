@@ -26,7 +26,7 @@ REQUIRED_KINDS = {"success", "empty", "denied", "stale"}
 KINDS = REQUIRED_KINDS | {"invalid"}
 CONTRACT_STATUSES = {"planned", "implemented"}
 # Codes the planned contracts introduce. Move a code into FellowshipErrorCode when its ticket ships.
-PLANNED_ERROR_CODES = {"FELLOWSHIP_INVALID_PUBLICATION_FILTER"}
+PLANNED_ERROR_CODES: set[str] = set()
 KNOWN_ERROR_CODES = {code.value for code in FellowshipErrorCode}
 CAMEL_CASE = re.compile(r"^[a-z][a-zA-Z0-9]*$")
 SNAKE_CASE = re.compile(r"^[a-z][a-z0-9_]*$")

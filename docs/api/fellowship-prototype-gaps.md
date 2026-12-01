@@ -20,7 +20,7 @@ Every rule from the existing pages still holds: signed-in End user (`Authorizati
 | [Directory visibility](fellowship-groups.md#rules) | [ROO-190](https://linear.app/jayhsia/issue/ROO-190) | **Shipped.** Group Leaders and Members see their own Group only. Unassigned Members see none. `visibleScope` on both lists | Contract now in [fellowship-groups.md](fellowship-groups.md) |
 | [Fellowship settings and description](fellowship.md) | [ROO-191](https://linear.app/jayhsia/issue/ROO-191) | **Shipped.** Optional `description`; Owner/Admin `PATCH` for name, description, discoverability | Contract now in [fellowship.md](fellowship.md) |
 | [Invitation names](fellowship-admission.md#invitation-routes-owneradmin) | [ROO-192](https://linear.app/jayhsia/issue/ROO-192) | **Shipped.** Required `name` on issue; returned on issue, list, and revoke | Contract now in [fellowship-admission.md](fellowship-admission.md) |
-| [Publication filters](#publication-scope-group-and-own-filters-roo-193) | [ROO-193](https://linear.app/jayhsia/issue/ROO-193) | `kind`, `pinned`, `gathering_schedule` | Adds `scope`, `group_id`, `own`, applied before paging and counting |
+| [Publication filters](fellowship-publications.md#list-publications) | [ROO-193](https://linear.app/jayhsia/issue/ROO-193) | **Shipped.** `scope`, `group_id`, `own` before paging/counting | Contract now in [fellowship-publications.md](fellowship-publications.md) |
 | [Clear care tracking](#clear-care-tracking-roo-194) | [ROO-194](https://linear.app/jayhsia/issue/ROO-194) | Tracking can move between states, never back to none | `DELETE …/care/members/{userId}/tracking` |
 | [Homepage metadata](#homepage-metadata-roo-195) | [ROO-195](https://linear.app/jayhsia/issue/ROO-195) | Fellowship has no counts or capacity | `activeMemberCount`, `operatingGroupCount`, `capacity`, `myGroup` on every Fellowship object |
 | [Privacy report reason](#privacy-disclosure-report-reason-roo-196) | [ROO-196](https://linear.app/jayhsia/issue/ROO-196) | Six reasons | Adds `privacy_disclosure` |
@@ -40,37 +40,9 @@ Every rule from the existing pages still holds: signed-in End user (`Authorizati
 
 "Unassigned Member" means a `member` with no Group. An Owner or Admin with no Group keeps the whole-Fellowship column. A Group Leader always has a Group. Roles and Group come from the server on every call. A transfer, role change, archive, departure, or removal applies to the next request.
 
-## Publication scope, Group, and own filters (ROO-193)
+## Occurrence paging (ROO-185)
 
-`GET /api/v1/fellowships/{fellowshipId}/publications` adds three optional filters. They combine with AND with each other and with `kind`, `pinned`, and `gathering_schedule`:
-
-| Query | Values | Meaning |
-| --- | --- | --- |
-| `scope` | `fellowship` or `groups` | `fellowship`: Fellowship-wide audience only. `groups`: any Group audience |
-| `group_id` | Group id | Audience includes this Group. Implies `scope=groups`. |
-| `own` | `true` or `false` | `true`: only the caller's own publications, as defined below |
-
-- **Before paging.** The server applies every filter to what the caller may read, then counts and pages. `total` and `totalPages` describe the filtered list, so every page is full except the last.
-- **Filters only narrow.** A `group_id` the caller cannot read (another Group for a Member, or the former Group after a transfer) answers `200` with an empty page. Owners and Admins may pass any Group of the Fellowship, archived ones included, to read its history.
-- **Own means this membership.** `own=true` returns what the caller wrote under their current membership and has not withdrawn. It includes:
-  - hidden ones. The author reads them through the own-content path below.
-  - ones in an archived Group,
-  - ones addressed to a Group the caller has since left by transfer.
-
-  Hidden and transferred-away items come through the own-content path ([fellowship-publications.md](fellowship-publications.md#comments-and-encouragements)): `commentCount` and `prayer.prayerCount` are `null`, `viewer.canComment` is `false`, and only `canWithdraw` stays `true`.
-- After leaving and rejoining, earlier publications belong to the old membership: `own=true` does not return them.
-- Withdrawn publications are never returned. `own=false` is the same as leaving `own` out.
-
-| Status | `error_code` | When |
-| --- | --- | --- |
-| 400 | `FELLOWSHIP_INVALID_PUBLICATION_FILTER` (new) | Unknown `scope` (`public` is a visibility, not a scope); `scope=fellowship` with `group_id` |
-| 403 | `FELLOWSHIP_NOT_MEMBER` | Caller is not (or no longer) in this Fellowship |
-| 404 | `FELLOWSHIP_GROUP_NOT_FOUND` | `group_id` is not a Group of this Fellowship |
-| 422 | — | `group_id` not a UUID, `own` not a boolean |
-
-### Occurrence paging (ROO-185)
-
-Regular-gathering occurrences move to cursor paging under [ROO-185](https://linear.app/jayhsia/issue/ROO-185): `GET …/gathering/occurrences?after=YYYY-MM-DD&limit=10` → `{"items": [...], "nextAfter": "YYYY-MM-DD"}`. That ticket owns the contract, its fixtures, and its errors in [fellowship-publications.md](fellowship-publications.md). This page adds nothing to it, and the publication filters above never page occurrences.
+Regular-gathering occurrences move to cursor paging under [ROO-185](https://linear.app/jayhsia/issue/ROO-185): `GET …/gathering/occurrences?after=YYYY-MM-DD&limit=10` → `{"items": [...], "nextAfter": "YYYY-MM-DD"}`. That ticket owns the contract, its fixtures, and its errors in [fellowship-publications.md](fellowship-publications.md). This page adds nothing to it.
 
 ## Clear care tracking (ROO-194)
 
@@ -157,7 +129,7 @@ Representative JSON for each gap lives in [`docs/api/fixtures/fellowship-prototy
 | `directory.json` | ROO-190 |
 | `settings.json` | ROO-191 (shipped; fixtures stay as the client fake-repository source) |
 | `invitations.json` | ROO-192 (shipped; fixtures stay as the client fake-repository source) |
-| `publications.json` | ROO-193 |
+| `publications.json` | ROO-193 (shipped; fixtures stay as the client fake-repository source) |
 | `care.json` | ROO-194 |
 | `homepage.json` | ROO-195 |
 | `reports.json` | ROO-196 |
@@ -187,11 +159,7 @@ Representative JSON for each gap lives in [`docs/api/fixtures/fellowship-prototy
 
 ## New error codes
 
-| Code | Status | Ticket |
-| --- | --- | --- |
-| `FELLOWSHIP_INVALID_PUBLICATION_FILTER` | 400 | ROO-193 |
-
-All other refusals reuse existing codes.
+None remaining. Shipped gap codes live on their owning contract pages (`FELLOWSHIP_INVALID_PUBLICATION_FILTER` in [fellowship-publications.md](fellowship-publications.md)).
 
 ## Not in this contract
 

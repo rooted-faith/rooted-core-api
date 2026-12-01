@@ -17,20 +17,28 @@ from portal.application.fellowship.commands import (
     EditPublicationCommand,
     GatheringCommand,
     GatheringDestinationCommand,
+    IssueInvitationCommand,
+    JoinByInvitationCommand,
     PublicationListQuery,
     PublicPublicationListQuery,
     PublishCommand,
+    TransferGroupMemberCommand,
 )
+from portal.application.fellowship.fellowship_admission_service import FellowshipAdmissionService
+from portal.application.fellowship.fellowship_departure_service import FellowshipDepartureService
 from portal.application.fellowship.fellowship_group_service import FellowshipGroupService
 from portal.application.fellowship.fellowship_publication_service import FellowshipPublicationService
 from portal.domain.app.entities import EndUser
 from portal.domain.fellowship.constants import FellowshipErrorCode
 from portal.exceptions.responses import ApiBaseException
+from portal.infrastructure.fellowship.primary_fellowship_store import PrimaryFellowshipStore
+from portal.infrastructure.persistence.repositories.app.end_user_repository import PreferencesRepository
+from portal.infrastructure.persistence.repositories.fellowship.fellowship_admission_repository import FellowshipAdmissionRepository
 from portal.infrastructure.persistence.repositories.fellowship.fellowship_group_repository import FellowshipGroupRepository
 from portal.infrastructure.persistence.repositories.fellowship.fellowship_publication_repository import FellowshipPublicationRepository
 from portal.infrastructure.persistence.repositories.fellowship.fellowship_repository import FellowshipRepository
 from tests.application.fellowship.test_fellowship_service import StubCapacitySettings
-from tests.infrastructure.persistence.db import open_session_or_skip, skip_unless_fellowship_description
+from tests.infrastructure.persistence.db import open_session_or_skip, skip_unless_fellowship_description, skip_unless_invitation_name
 from tests.infrastructure.persistence.repositories.fellowship.test_fellowship_admission_concurrency import Committed, EndUsers
 from tests.infrastructure.persistence.repositories.fellowship.test_fellowship_group_concurrency import add_member
 
@@ -63,15 +71,25 @@ async def as_request(committed: Committed, call):
     session = await open_session_or_skip()
     end_users = EndUsers(committed.end_users)
     fellowships, groups = FellowshipRepository(session), FellowshipGroupRepository(session)
+    admission = FellowshipAdmissionRepository(session)
+    capacity = StubCapacitySettings()
     services = SimpleNamespace(
-        groups=FellowshipGroupService(
-            end_user_repository=end_users, fellowship_repository=fellowships, group_repository=groups, capacity_settings=StubCapacitySettings()
-        ),
+        groups=FellowshipGroupService(end_user_repository=end_users, fellowship_repository=fellowships, group_repository=groups, capacity_settings=capacity),
         publications=FellowshipPublicationService(
             end_user_repository=end_users,
             fellowship_repository=fellowships,
             group_repository=groups,
             publication_repository=FellowshipPublicationRepository(session),
+        ),
+        departures=FellowshipDepartureService(
+            end_user_repository=end_users,
+            fellowship_repository=fellowships,
+            group_repository=groups,
+            admission_repository=admission,
+            primary_fellowship_store=PrimaryFellowshipStore(PreferencesRepository(session)),
+        ),
+        admission=FellowshipAdmissionService(
+            end_user_repository=end_users, fellowship_repository=fellowships, admission_repository=admission, capacity_settings=capacity
         ),
     )
     try:
@@ -141,6 +159,145 @@ async def visible_to(committed: Committed, reader: EndUser) -> set[UUID]:
         return {item.id for item in page.items}
 
     return await as_request(committed, call)
+
+
+async def feed_ids(committed: Committed, reader: EndUser, **filters) -> list[UUID]:
+    async def call(services):
+        page = await services.publications.list_publications(
+            auth_user_id=reader.auth_user_id, query=PublicationListQuery(fellowship_id=committed.fellowship_id, page_size=100, **filters)
+        )
+        assert page.total == len(page.items)
+        return [item.id for item in page.items]
+
+    return await as_request(committed, call)
+
+
+@pytest.mark.asyncio
+async def test_scope_group_and_own_filters_apply_before_paging_on_postgres(committed) -> None:
+    owner = await committed.fellowship_with_owner()
+    leader_a, member_a, leader_b, member_b = [await add_member(committed) for _ in range(4)]
+    group_a = await grouped(committed, owner, leader_a, member_a, name="A")
+    group_b = await grouped(committed, owner, leader_b, member_b, name="B")
+
+    fellowship_post = await as_request(committed, publish(committed, member_a))
+    group_a_post = await as_request(committed, publish(committed, leader_a, groups=[group_a]))
+    group_b_post = await as_request(committed, publish(committed, leader_b, groups=[group_b]))
+    mine = await as_request(committed, publish(committed, member_a, groups=[group_a]))
+    prayer = await as_request(committed, publish(committed, member_a, kind="prayer", groups=[group_a]))
+    notice = await as_request(committed, publish(committed, leader_a, kind="announcement", groups=[group_a]))
+    gathering = await as_request(committed, publish(committed, leader_a, kind="gathering", groups=[group_a]))
+
+    async def pin_notice(services):
+        await services.publications.pin(auth_user_id=leader_a.auth_user_id, fellowship_id=committed.fellowship_id, publication_id=notice)
+        return "pinned"
+
+    assert await as_request(committed, pin_notice) == "pinned"
+
+    assert await feed_ids(committed, member_a, scope="fellowship") == [fellowship_post]
+    assert set(await feed_ids(committed, member_a, scope="groups")) == {group_a_post, mine, prayer, notice, gathering}
+    assert set(await feed_ids(committed, member_a, group_id=group_a)) == {group_a_post, mine, prayer, notice, gathering}
+    assert await feed_ids(committed, member_a, group_id=group_b) == []
+    assert set(await feed_ids(committed, member_a, own=True)) == {fellowship_post, mine, prayer}
+    assert await feed_ids(committed, member_a, own=True, kind="prayer") == [prayer]
+    assert await feed_ids(committed, member_a, scope="groups", pinned=True) == [notice]
+    assert await feed_ids(committed, member_a, group_id=group_a, gathering_schedule="regular") == [gathering]
+
+    async def paged(services):
+        return await services.publications.list_publications(
+            auth_user_id=owner.auth_user_id, query=PublicationListQuery(fellowship_id=committed.fellowship_id, scope="groups", page=1, page_size=1)
+        )
+
+    page = await as_request(committed, paged)
+    assert page.total == 6 and page.total_pages == 6 and len(page.items) == 1
+    assert group_b_post in await feed_ids(committed, owner, group_id=group_b)
+
+    async def hide_and_withdraw(services):
+        await services.publications.hide(auth_user_id=owner.auth_user_id, fellowship_id=committed.fellowship_id, publication_id=prayer)
+        await services.publications.withdraw(auth_user_id=member_a.auth_user_id, fellowship_id=committed.fellowship_id, publication_id=mine)
+        return "done"
+
+    assert await as_request(committed, hide_and_withdraw) == "done"
+    assert set(await feed_ids(committed, member_a, own=True)) == {fellowship_post, prayer}
+
+    async def bad_scope(services):
+        return await services.publications.list_publications(
+            auth_user_id=member_a.auth_user_id, query=PublicationListQuery(fellowship_id=committed.fellowship_id, scope="public")
+        )
+
+    assert await as_request(committed, bad_scope) == FellowshipErrorCode.INVALID_PUBLICATION_FILTER.value
+
+    async def fellowship_with_group(services):
+        return await services.publications.list_publications(
+            auth_user_id=member_a.auth_user_id, query=PublicationListQuery(fellowship_id=committed.fellowship_id, scope="fellowship", group_id=group_a)
+        )
+
+    assert await as_request(committed, fellowship_with_group) == FellowshipErrorCode.INVALID_PUBLICATION_FILTER.value
+
+    async def unknown_group(services):
+        return await services.publications.list_publications(
+            auth_user_id=owner.auth_user_id, query=PublicationListQuery(fellowship_id=committed.fellowship_id, group_id=uuid4())
+        )
+
+    assert await as_request(committed, unknown_group) == FellowshipErrorCode.GROUP_NOT_FOUND.value
+
+
+@pytest.mark.asyncio
+async def test_own_and_group_filters_respect_transfer_and_rejoin_on_postgres(committed) -> None:
+    await skip_unless_invitation_name(committed.session)
+    owner = await committed.fellowship_with_owner()
+    leader_a, member_a, leader_b, member_b = [await add_member(committed) for _ in range(4)]
+    group_a = await grouped(committed, owner, leader_a, member_a, name="A")
+    group_b = await grouped(committed, owner, leader_b, member_b, name="B")
+
+    mine = await as_request(committed, publish(committed, member_a, kind="prayer", groups=[group_a]))
+    theirs = await as_request(committed, publish(committed, leader_a, groups=[group_a]))
+
+    async def transfer(services):
+        command = TransferGroupMemberCommand(fellowship_id=committed.fellowship_id, user_id=member_a.id, group_id=group_b)
+        return (await services.groups.transfer_member(auth_user_id=owner.auth_user_id, command=command)).group_id
+
+    assert await as_request(committed, transfer) == group_b
+
+    assert await feed_ids(committed, member_a, own=True) == [mine]
+    assert await feed_ids(committed, member_a, group_id=group_a) == []
+    assert theirs not in await feed_ids(committed, member_a, own=True)
+
+    async def own_item(services):
+        page = await services.publications.list_publications(
+            auth_user_id=member_a.auth_user_id, query=PublicationListQuery(fellowship_id=committed.fellowship_id, own=True)
+        )
+        return page.items[0]
+
+    item = await as_request(committed, own_item)
+    assert item.comment_count is None
+    assert item.prayer is not None and item.prayer.prayer_count is None
+    assert item.viewer.can_withdraw is True
+    assert item.viewer.can_comment is False
+
+    async def invite(services):
+        command = IssueInvitationCommand(fellowship_id=committed.fellowship_id, admission_policy="direct", name="rejoin")
+        return (await services.admission.issue_invitation(auth_user_id=owner.auth_user_id, command=command)).token
+
+    token = await as_request(committed, invite)
+
+    async def leave(services):
+        await services.departures.leave_fellowship(auth_user_id=member_a.auth_user_id, fellowship_id=committed.fellowship_id)
+        return "left"
+
+    assert await as_request(committed, leave) == "left"
+
+    async def join(services):
+        command = JoinByInvitationCommand(token=token, covenant_accepted=True)
+        return (await services.admission.join_by_invitation(auth_user_id=member_a.auth_user_id, command=command)).outcome.value
+
+    assert await as_request(committed, join) == "admitted"
+    assert await feed_ids(committed, member_a, own=True) == []
+
+    async def archive(services):
+        return (await services.groups.archive_group(auth_user_id=owner.auth_user_id, fellowship_id=committed.fellowship_id, group_id=group_a)).status.value
+
+    assert await as_request(committed, archive) == "archived"
+    assert theirs in await feed_ids(committed, owner, group_id=group_a)
 
 
 @pytest.mark.asyncio
