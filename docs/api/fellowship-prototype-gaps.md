@@ -23,7 +23,7 @@ Every rule from the existing pages still holds: signed-in End user (`Authorizati
 | [Publication filters](fellowship-publications.md#list-publications) | [ROO-193](https://linear.app/jayhsia/issue/ROO-193) | **Shipped.** `scope`, `group_id`, `own` before paging/counting | Contract now in [fellowship-publications.md](fellowship-publications.md) |
 | [Clear care tracking](fellowship-care.md#clear-tracking) | [ROO-194](https://linear.app/jayhsia/issue/ROO-194) | **Shipped.** `DELETE …/care/members/{userId}/tracking` | Contract now in [fellowship-care.md](fellowship-care.md) |
 | [Homepage metadata](fellowship.md#fellowship-object) | [ROO-195](https://linear.app/jayhsia/issue/ROO-195) | **Shipped.** `activeMemberCount`, `operatingGroupCount`, `capacity`, `myGroup` on every Fellowship object | Contract now in [fellowship.md](fellowship.md) |
-| [Privacy report reason](#privacy-disclosure-report-reason-roo-196) | [ROO-196](https://linear.app/jayhsia/issue/ROO-196) | Six reasons | Adds `privacy_disclosure` |
+| [Privacy report reason](fellowship-reports.md#report-a-publication) | [ROO-196](https://linear.app/jayhsia/issue/ROO-196) | **Shipped.** Adds `privacy_disclosure` before `other` | Contract now in [fellowship-reports.md](fellowship-reports.md) |
 | Occurrence paging | [ROO-185](https://linear.app/jayhsia/issue/ROO-185) | `from`/`to` date range | Owned by ROO-185, not repeated here. See [below](#occurrence-paging-roo-185) |
 
 ## Role matrix
@@ -43,22 +43,6 @@ Every rule from the existing pages still holds: signed-in End user (`Authorizati
 
 Regular-gathering occurrences move to cursor paging under [ROO-185](https://linear.app/jayhsia/issue/ROO-185): `GET …/gathering/occurrences?after=YYYY-MM-DD&limit=10` → `{"items": [...], "nextAfter": "YYYY-MM-DD"}`. That ticket owns the contract, its fixtures, and its errors in [fellowship-publications.md](fellowship-publications.md). This page adds nothing to it.
 
-## Privacy disclosure report reason (ROO-196)
-
-`reason` adds `privacy_disclosure`: the publication discloses another person's private information. The full list, in the order the App and admin console show it:
-
-`spam` · `harassment` · `hate` · `sexual_content` · `violence_or_harm` · `privacy_disclosure` · `other`
-
-| Value | zh-TW | en |
-| --- | --- | --- |
-| `privacy_disclosure` | 洩露他人隱私 | Shares someone's private information |
-
-- Accepted on `POST …/publications/{publicationId}/reports`, returned in the receipt, and in the platform queue and detail (`/admin/api/v1/support/fellowship-reports`).
-- Everything else is as in [fellowship-reports.md](fellowship-reports.md): confidential reporter, one open report per person (a repeat returns the same report, whatever the reason), no automatic hiding or punishment, platform RBAC.
-- Older reports and clients are unaffected. The admin console must render an unknown future reason as its raw value, not fail.
-
-Schema handoff: the report reason CHECK constraint gains `privacy_disclosure`. The Alembic hook from ROO-133 detects changed value lists, but a human still authors and applies the migration (ROO-153).
-
 ## Fixtures
 
 Representative JSON for each gap lives in [`docs/api/fixtures/fellowship-prototype-gaps/`](fixtures/fellowship-prototype-gaps/):
@@ -72,7 +56,7 @@ Representative JSON for each gap lives in [`docs/api/fixtures/fellowship-prototy
 | `publications.json` | ROO-193 (shipped; fixtures stay as the client fake-repository source) |
 | `care.json` | ROO-194 (shipped; fixtures stay as the client fake-repository source) |
 | `homepage.json` | ROO-195 (shipped; fixtures stay as the client fake-repository source) |
-| `reports.json` | ROO-196 |
+| `reports.json` | ROO-196 (shipped; fixtures stay as the client fake-repository source) |
 
 **The cast.** Northside has 7 members: Joy (Owner, no Group), Tim (Admin, no Group), Lydia (Group Leader) and Mark in Young adults, Paul (Group Leader) and Anna in Couples, and Grace (unassigned). Students 2025 is archived. Ruth is not a member. Capacity is 50 per Fellowship and 15 per Group. Ids are fixed, so fixtures can refer to each other.
 

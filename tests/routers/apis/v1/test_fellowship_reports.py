@@ -18,15 +18,15 @@ from portal.application.fellowship.fellowship_report_service import FellowshipRe
 from portal.apps import get_public_application
 from portal.container import Container
 from portal.domain.app.entities import EndUser
-from portal.domain.fellowship.constants import FellowshipErrorCode, FellowshipRole, PublicationStatus, ReportStatus
+from portal.domain.fellowship.constants import FellowshipErrorCode, FellowshipRole, PublicationStatus, ReportReason, ReportStatus
 from portal.domain.fellowship.entities import FellowshipReport, FellowshipReportRecord
 from portal.libs.contexts.user_context import UserContext
 from portal.routers.admin.v1.support import fellowship_report as admin_router_module
 from portal.routers.admin.v1.support.fellowship_report import get_fellowship_report, list_fellowship_reports, review_fellowship_report
 from portal.routers.apis.v1 import fellowship_reports as reports_router_module
 from portal.routers.apis.v1.fellowship_reports import report_publication
-from portal.serializers.admin.v1.fellowship_report import AdminFellowshipReportQuery, AdminFellowshipReportReview
-from portal.serializers.apis.v1.fellowship_reports import ReportPublicationRequest
+from portal.serializers.admin.v1.fellowship_report import AdminFellowshipReportItem, AdminFellowshipReportQuery, AdminFellowshipReportReview
+from portal.serializers.apis.v1.fellowship_reports import ReportPublicationRequest, ReportReceiptResponse
 from tests.routers.apis.v1.test_app_support import (
     ADMIN,
     ADMIN_ID,
@@ -497,3 +497,52 @@ async def test_review_never_reads_withdrawn_text_and_never_hides_in_a_dissolved_
     await expect_error(world.review(receipt["id"], "hide"), 404, FellowshipErrorCode.NOT_FOUND)
     assert (world.status_of(post), (await world.detail(receipt["id"]))["status"]) == (PublicationStatus.ACTIVE, "open")
     assert (await world.review(receipt["id"], "dismiss"))["status"] == "dismissed"
+
+
+@pytest.mark.asyncio
+async def test_privacy_disclosure_reason_submits_reads_in_platform_and_retains_all_existing_reasons(monkeypatch) -> None:
+    world, people, _, _ = await report_world(monkeypatch)
+    post = (await world.publish(people["member_a"], title="Picnic photos", body="Picnic photos body."))["id"]
+
+    # "privacy" is not a valid reason; "privacy_disclosure" is.
+    await expect_error(world.report(people["member_b"], post, reason="privacy"), 400, FellowshipErrorCode.INVALID_REPORT_REASON)
+
+    receipt = await world.report(people["member_b"], post, reason="privacy_disclosure", details="  Shares my phone number  ")
+    assert set(receipt) == {"id", "publicationId", "reason", "status", "createdAt"}
+    assert (receipt["publicationId"], receipt["reason"], receipt["status"]) == (post, "privacy_disclosure", "open")
+
+    # Idempotent open-report behavior: retrying with another reason returns the same open report.
+    assert await world.report(people["member_b"], post, reason="harassment") == receipt
+    # No automatic hiding or punishment.
+    assert world.status_of(post) == PublicationStatus.ACTIVE
+    assert world.in_fellowship(people["member_a"])
+
+    # Reporter and reason stay confidential from the author and Fellowship managers.
+    for name in ("member_a", "owner", "admin"):
+        seen = str(await world.read(people[name], post)) + str(await world.feed(people[name]))
+        for leak in (str(people["member_b"].id), "privacy_disclosure", "phone number", "reporter"):
+            assert leak not in seen, (name, leak)
+
+    # Platform moderation queue and detail expose the distinct reason (and reporter only in detail).
+    queue = await world.queue()
+    assert queue["total"] == 1
+    assert queue["items"][0]["reason"] == "privacy_disclosure"
+    assert "reporter" not in queue["items"][0]
+
+    detail = await world.detail(receipt["id"])
+    assert (detail["reason"], detail["details"], detail["status"]) == ("privacy_disclosure", "Shares my phone number", "open")
+    assert detail["reporter"]["userId"] == str(people["member_b"].id)
+
+    # Every existing reason remains accepted alongside privacy_disclosure.
+    expected_order = ["spam", "harassment", "hate", "sexual_content", "violence_or_harm", "privacy_disclosure", "other"]
+    assert [reason.value for reason in ReportReason] == expected_order
+    for reason in expected_order:
+        other_post = (await world.publish(people["member_a"], body=f"Post for {reason}"))["id"]
+        submitted = await world.report(people["member_b"], other_post, reason=reason)
+        assert submitted["reason"] == reason
+
+    # OpenAPI serializer descriptions advertise privacy_disclosure before other.
+    for model in (ReportPublicationRequest, ReportReceiptResponse, AdminFellowshipReportItem):
+        description = model.model_fields["reason"].description or ""
+        assert "privacy_disclosure" in description
+        assert description.index("privacy_disclosure") < description.index("other")

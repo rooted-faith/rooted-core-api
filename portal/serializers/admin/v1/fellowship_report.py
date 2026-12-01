@@ -29,7 +29,7 @@ class AdminFellowshipReportTarget(BaseModel):
 
 class AdminFellowshipReportItem(BaseModel):
     id: UUID
-    reason: str = Field(..., description="spam | harassment | hate | sexual_content | violence_or_harm | other")
+    reason: str = Field(..., description="spam | harassment | hate | sexual_content | violence_or_harm | privacy_disclosure | other")
     status: str = Field(..., description="open | dismissed | content_hidden")
     created_at: datetime = Field(..., serialization_alias="createdAt")
     reviewed_at: Optional[datetime] = Field(default=None, serialization_alias="reviewedAt")

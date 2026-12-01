@@ -8,7 +8,7 @@
     {
       "name": "submit.privacy_disclosure",
       "kind": "success",
-      "contractStatus": "planned",
+      "contractStatus": "implemented",
       "caller": "mark",
       "summary": "The new reason, shown before other.",
       "request": {
@@ -61,7 +61,7 @@
     {
       "name": "admin.queue_with_privacy",
       "kind": "success",
-      "contractStatus": "planned",
+      "contractStatus": "implemented",
       "caller": "moderator",
       "summary": "Platform queue item with the new reason.",
       "request": {
@@ -107,7 +107,7 @@
     {
       "name": "admin.detail_with_privacy",
       "kind": "success",
-      "contractStatus": "planned",
+      "contractStatus": "implemented",
       "caller": "moderator",
       "summary": "Detail keeps the reporter visible to platform reviewers only.",
       "request": {
