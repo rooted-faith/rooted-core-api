@@ -149,19 +149,19 @@ POST /api/v1/fellowships/{fellowshipId}/invitations
 
 - `name`: required. Trimmed, then 1–40 characters. Missing, `null`, blank, or longer is `422`. No released App issues invitations yet, so no older client has to be kept working.
 
-**Invitation** (issue, list, revoke) adds `name`, a string or `null`:
+**Invitation** (issue, list, revoke) adds `name`, always a string:
 
 ```json
 {"id": "0193…", "fellowshipId": "0193…", "name": "Sunday newcomers", "token": "q3V…", "admissionPolicy": "approval", "validity": "30d", "status": "active", "expiresAt": "2026-12-30T09:00:00Z", "revokedAt": null, "createdAt": "2026-11-30T09:00:00Z"}
 ```
 
-- **Legacy fallback.** Invitations issued before ROO-192 (development and staging data only) have `name: null`. New ones never do. The server never makes one up. The App shows a local label from the invitation itself, for example "邀請 · 2026/11/30" (created date), and never saves that label back.
+- **No unnamed invitations.** The unnamed development and staging invitations were deleted (product decision, 2026-11-30). No fallback label is needed.
 - Revoking or expiring keeps the name, so the list still says which link stopped working.
 - **Only managers see the name.** The invitee preview never carries it. It is an internal label, not a greeting.
 - Nothing else changes: direct/approval, validity, token, QR, revocation, capacity, Covenant, and reentry rules are as in [fellowship-admission.md](fellowship-admission.md).
 - No rename route yet.
 
-Schema handoff: `fellowship_invitation.name` `String(40)`, nullable only for the rows that exist before ROO-192, no default. No backfill.
+Schema handoff: `fellowship_invitation.name` `String(40)` NOT NULL, no default. The table has no unnamed rows to backfill. If one appears, the migration should fail instead of inventing a name.
 
 ## Publication scope, Group, and own filters (ROO-193)
 

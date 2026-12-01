@@ -38,11 +38,11 @@
       }
     },
     {
-      "name": "list.named_and_legacy",
+      "name": "list.named",
       "kind": "success",
       "contractStatus": "planned",
       "caller": "tim",
-      "summary": "Newest first. A legacy invitation has name: null; the App shows its fallback label.",
+      "summary": "Newest first. Every invitation has a name.",
       "request": {
         "method": "GET",
         "path": "/api/v1/fellowships/0193f0a0-0000-7000-8000-f00000000001/invitations",
@@ -69,8 +69,8 @@
             {
               "id": "0193f0a0-0000-7000-8000-c00000000002",
               "fellowshipId": "0193f0a0-0000-7000-8000-f00000000001",
-              "name": null,
-              "token": "Zk1-legacy-token",
+              "name": "Church website",
+              "token": "Zk1-permanent-token",
               "admissionPolicy": "direct",
               "validity": "permanent",
               "status": "active",
