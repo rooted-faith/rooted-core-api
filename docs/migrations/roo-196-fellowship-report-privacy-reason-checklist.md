@@ -4,7 +4,9 @@ Agents must **not** add, modify, or delete files under `alembic/versions/`. The 
 
 ## Status
 
-**Pending human revision.** On a database without this revision, `POST /api/v1/fellowships/{id}/publications/{id}/reports` with `reason: "privacy_disclosure"` passes application validation and fails PostgreSQL's `ck_report_reason` CHECK constraint; existing reasons continue to work, and the real-PostgreSQL `privacy_disclosure` round-trip test skips with a pointer to this file.
+**Revision generated:** `alembic/versions/2026_12_01_1812-51694b1d64c9.py` (`51694b1d64c9`, revises `71673debb762`).
+
+Validated locally: `upgrade head` → `downgrade -1` → `upgrade head` succeeded. `alembic check` reported no new upgrade operations. Fellowship report, schema, and contract tests: 257 passed, 74 skipped (all 5 real-PostgreSQL report repository tests passed, none skipped).
 
 Staging apply remains with [ROO-153](https://linear.app/jayhsia/issue/ROO-153/author-and-apply-fellowship-database-migrations-in-staging).
 
