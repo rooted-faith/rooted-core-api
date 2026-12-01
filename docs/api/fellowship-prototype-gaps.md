@@ -19,7 +19,7 @@ Every rule from the existing pages still holds: signed-in End user (`Authorizati
 | --- | --- | --- | --- |
 | [Directory visibility](#directory-visibility-roo-190) | [ROO-190](https://linear.app/jayhsia/issue/ROO-190) | Every member reads every Member, Group, and Group detail | Group Leaders and Members see their own Group only. Unassigned Members see none. New `visibleScope` |
 | [Fellowship settings and description](#fellowship-settings-and-description-roo-191) | [ROO-191](https://linear.app/jayhsia/issue/ROO-191) | Name and discoverability set at creation only. No description | `PATCH /fellowships/{id}`. `description` on the Fellowship and on the invitation preview |
-| [Invitation names](#invitation-names-roo-192) | [ROO-192](https://linear.app/jayhsia/issue/ROO-192) | Invitations have no name | Optional `name` on issue. Returned on issue, list, and revoke |
+| [Invitation names](#invitation-names-roo-192) | [ROO-192](https://linear.app/jayhsia/issue/ROO-192) | Invitations have no name | Required `name` on issue. Returned on issue, list, and revoke |
 | [Publication filters](#publication-scope-group-and-own-filters-roo-193) | [ROO-193](https://linear.app/jayhsia/issue/ROO-193) | `kind`, `pinned`, `gathering_schedule` | Adds `scope`, `group_id`, `own`, applied before paging and counting |
 | [Clear care tracking](#clear-care-tracking-roo-194) | [ROO-194](https://linear.app/jayhsia/issue/ROO-194) | Tracking can move between states, never back to none | `DELETE …/care/members/{userId}/tracking` |
 | [Homepage metadata](#homepage-metadata-roo-195) | [ROO-195](https://linear.app/jayhsia/issue/ROO-195) | Fellowship has no counts or capacity | `activeMemberCount`, `operatingGroupCount`, `capacity`, `myGroup` on every Fellowship object |
@@ -99,6 +99,8 @@ POST /api/v1/fellowships
 {"name": "Hillside", "description": "A new plant.", "discoverability": "private", "covenant_accepted": true}
 ```
 
+Create also tightens `name` to 1–30 characters after trimming (today 1–100), the same rule as an update.
+
 **Update settings** (new):
 
 ```
@@ -108,7 +110,7 @@ PATCH /api/v1/fellowships/{fellowshipId}
 
 - Owner or Admin only. Response `200`: the caller's Fellowship object.
 - Every field is optional. A field left out does not change. `{}` changes nothing and answers `200`.
-- `name`: trimmed, then 1–100 characters. `null` or blank is `422`.
+- `name`: trimmed, then 1–30 characters. `null`, blank, or longer is `422`. A name saved before ROO-191 that is longer still reads fine. It only has to be shortened when an update sends `name`.
 - `description`: trimmed, at most 300 characters. `null` or blank after trimming clears it to `null`.
 - `discoverability`: `public` or `private`. It marks future search eligibility only. It never changes which publications anyone reads, and there is still no search.
 - Takes the Fellowship lock, like every other change.
@@ -138,15 +140,14 @@ Schema handoff (ROO-153 / ROO-199): `fellowship.description` nullable text, no d
 
 ## Invitation names (ROO-192)
 
-**Issue** accepts an optional `name`:
+**Issue** requires a `name`:
 
 ```
 POST /api/v1/fellowships/{fellowshipId}/invitations
 {"admission_policy": "approval", "validity": "30d", "name": "Sunday newcomers"}
 ```
 
-- `name`: trimmed, at most 40 characters. Left out, `null`, or blank stores `null`. Optional so that the App built before ROO-192 keeps working. The new App form requires it.
-- Too long: `422`.
+- `name`: required. Trimmed, then 1–40 characters. Missing, `null`, blank, or longer is `422`. No released App issues invitations yet, so no older client has to be kept working.
 
 **Invitation** (issue, list, revoke) adds `name`, a string or `null`:
 
@@ -154,13 +155,13 @@ POST /api/v1/fellowships/{fellowshipId}/invitations
 {"id": "0193…", "fellowshipId": "0193…", "name": "Sunday newcomers", "token": "q3V…", "admissionPolicy": "approval", "validity": "30d", "status": "active", "expiresAt": "2026-12-30T09:00:00Z", "revokedAt": null, "createdAt": "2026-11-30T09:00:00Z"}
 ```
 
-- **Legacy fallback.** Invitations issued before ROO-192 have `name: null`. The server never makes one up. The App shows a local label from the invitation itself, for example "邀請 · 2026/11/30" (created date), and never saves that label back.
+- **Legacy fallback.** Invitations issued before ROO-192 (development and staging data only) have `name: null`. New ones never do. The server never makes one up. The App shows a local label from the invitation itself, for example "邀請 · 2026/11/30" (created date), and never saves that label back.
 - Revoking or expiring keeps the name, so the list still says which link stopped working.
 - **Only managers see the name.** The invitee preview never carries it. It is an internal label, not a greeting.
 - Nothing else changes: direct/approval, validity, token, QR, revocation, capacity, Covenant, and reentry rules are as in [fellowship-admission.md](fellowship-admission.md).
 - No rename route yet.
 
-Schema handoff: `fellowship_invitation.name` nullable `String(40)`, no default. No backfill.
+Schema handoff: `fellowship_invitation.name` `String(40)`, nullable only for the rows that exist before ROO-192, no default. No backfill.
 
 ## Publication scope, Group, and own filters (ROO-193)
 
