@@ -4,7 +4,11 @@ Agents must **not** add, modify, or delete files under `alembic/versions/`. The 
 
 ## Status
 
-**Revision not generated yet.** Owned by [ROO-153](https://linear.app/jayhsia/issue/ROO-153/author-and-apply-fellowship-database-migrations-in-staging).
+**Revision generated:** `alembic/versions/2026_12_01_1252-71673debb762.py` (`71673debb762`, revises `fb7e0af41d3b`).
+
+Validated locally: `upgrade head` → `downgrade -1` → `upgrade head` succeeded. `alembic check` reported no new upgrade operations. Fellowship admission tests: 271 passed, 74 skipped (none skipped for missing `name`).
+
+Staging apply remains with [ROO-153](https://linear.app/jayhsia/issue/ROO-153/author-and-apply-fellowship-database-migrations-in-staging).
 
 ## Goal
 
