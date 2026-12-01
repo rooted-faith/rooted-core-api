@@ -1,4 +1,4 @@
-"""HTTP seam for Member care: own requests and manager acknowledgement/tracking (ROO-141).
+"""HTTP seam for Member care: own requests, manager acknowledgement/tracking, and clear (ROO-141 / ROO-194).
 
 Runs the real care service next to the real Group, departure, and admission services over shared
 in-memory persistence, so a transfer, departure, or archive made through one route changes who the
@@ -19,6 +19,7 @@ from portal.routers.apis.v1 import fellowship_care as care_router_module
 from portal.routers.apis.v1.fellowship_care import (
     acknowledge_care_request,
     cancel_care_request,
+    clear_care_tracking,
     get_care_record,
     get_my_care_request,
     list_care_records,
@@ -72,6 +73,11 @@ class StubCareRepository:
                     update={"status": status, "status_updated_at": updated_at, "status_updated_by_user_id": updated_by_user_id}
                 )
 
+    async def clear_tracking(self, *, tracking_id: UUID) -> None:
+        for membership_id, item in list(self.tracking.items()):
+            if item.id == tracking_id:
+                del self.tracking[membership_id]
+
     async def list_open_requests(self, fellowship_id: UUID):
         current = self._current()
         return [item for item in self.requests.values() if item.status == CareRequestStatus.OPEN and current.get(item.membership_id) == fellowship_id]
@@ -81,6 +87,16 @@ class StubCareRepository:
         return [item for item in self.tracking.values() if current.get(item.membership_id) == fellowship_id]
 
 
+class RecordingNotifications:
+    """Captures care notification publishes so clear-tracking can prove it sends nothing."""
+
+    def __init__(self):
+        self.events = []
+
+    def publish(self, event) -> None:
+        self.events.append(event)
+
+
 class World(LifecycleWorld):
     """Lifecycle world plus care routes; the clock moves only when a test calls `tick`."""
 
@@ -88,12 +104,14 @@ class World(LifecycleWorld):
         super().__init__(monkeypatch)
         self.now = START
         self.care_rows = StubCareRepository(self.fellowships)
+        self.notifications = RecordingNotifications()
         self.care = FellowshipCareService(
             end_user_repository=self.end_users,
             fellowship_repository=self.fellowships,
             group_repository=self.groups,
             care_repository=self.care_rows,
             clock=lambda: self.now,
+            notifications=self.notifications,
         )
 
     def tick(self, minutes: int = 5):
@@ -138,6 +156,11 @@ class World(LifecycleWorld):
         response = await update_care_tracking(
             fellowship_id=fellowship_id or self.fellowship_id, user_id=subject.id, request=UpdateCareTrackingRequest(status=status), care_service=self.care
         )
+        return response.model_dump(mode="json", by_alias=True)
+
+    async def clear_tracking(self, actor: EndUser, subject: EndUser, fellowship_id: UUID | None = None):
+        self.act_as(actor)
+        response = await clear_care_tracking(fellowship_id=fellowship_id or self.fellowship_id, user_id=subject.id, care_service=self.care)
         return response.model_dump(mode="json", by_alias=True)
 
 
@@ -316,6 +339,121 @@ async def test_the_member_never_sees_manager_tracking(monkeypatch) -> None:
     await world.request_care(member)
     assert set((await world.my_request(member))["request"]) == {"id", "status", "requestedAt", "acknowledgedAt", "acknowledgedByUserId"}
     await expect_error(world.care_of(member, member), 403, FellowshipErrorCode.PERMISSION_DENIED)
+
+
+@pytest.mark.asyncio
+async def test_clearing_tracking_leaves_request_and_acknowledgement_untouched(monkeypatch) -> None:
+    world = World(monkeypatch)
+    leader = world.member_with_role(FellowshipRole.MEMBER, name="Lydia")
+    member = world.member_with_role(FellowshipRole.MEMBER, name="Mark")
+    group_id = await world.grouped(leader, member)
+    await world.request_care(member)
+    acknowledged = await world.acknowledge(leader, member)
+    await world.track(leader, member, "following_up")
+    before_clear_events = len(world.notifications.events)
+
+    record = await world.clear_tracking(leader, member)
+
+    assert record["userId"] == str(member.id) and record["groupId"] == group_id
+    assert record["tracking"] is None
+    assert record["request"] == acknowledged["request"]
+    assert (await world.my_request(member))["request"] == record["request"]
+    assert len(world.notifications.events) == before_clear_events
+    assert world.fellowships.locks.count(world.fellowship_id) >= 1
+
+
+@pytest.mark.asyncio
+async def test_clearing_tracking_is_idempotent_and_completed_is_not_none(monkeypatch) -> None:
+    world = World(monkeypatch)
+    admin = world.member_with_role(FellowshipRole.ADMIN)
+    member = world.member_with_role(FellowshipRole.MEMBER)
+    completed = await world.track(admin, member, "completed")
+    assert completed["tracking"]["status"] == "completed"
+
+    cleared = await world.clear_tracking(admin, member)
+    again = await world.clear_tracking(world.owner, member)
+
+    assert cleared["tracking"] is None and again == cleared
+    assert again["request"] is None
+    assert user_ids(await world.care_list(admin)) == []
+
+
+@pytest.mark.asyncio
+async def test_tracking_again_after_clear_identifies_afresh(monkeypatch) -> None:
+    world = World(monkeypatch)
+    admin = world.member_with_role(FellowshipRole.ADMIN)
+    member = world.member_with_role(FellowshipRole.MEMBER)
+    first = await world.track(admin, member, "pending")
+    await world.clear_tracking(admin, member)
+
+    identified_at = world.tick()
+    second = await world.track(world.owner, member, "following_up")
+
+    assert second["tracking"]["status"] == "following_up"
+    assert second["tracking"]["identifiedByUserId"] == str(world.owner.id)
+    assert same_moment(second["tracking"]["identifiedAt"], identified_at)
+    assert second["tracking"]["identifiedAt"] != first["tracking"]["identifiedAt"]
+
+
+@pytest.mark.asyncio
+async def test_group_leader_cannot_clear_outside_their_group_or_self(monkeypatch) -> None:
+    world = World(monkeypatch)
+    leader_a, leader_b = world.member_with_role(FellowshipRole.MEMBER), world.member_with_role(FellowshipRole.MEMBER)
+    in_b, unassigned = world.member_with_role(FellowshipRole.MEMBER), world.member_with_role(FellowshipRole.MEMBER)
+    await world.grouped(leader_a, name="A")
+    await world.grouped(leader_b, in_b, name="B")
+    await world.track(world.owner, in_b, "pending")
+    await world.track(world.owner, unassigned, "pending")
+    await world.track(world.owner, leader_a, "pending")
+
+    await expect_error(world.clear_tracking(leader_a, in_b), 403, FellowshipErrorCode.PERMISSION_DENIED)
+    await expect_error(world.clear_tracking(leader_a, unassigned), 403, FellowshipErrorCode.PERMISSION_DENIED)
+    await expect_error(world.clear_tracking(leader_a, leader_a), 403, FellowshipErrorCode.PERMISSION_DENIED)
+    assert (await world.care_of(world.owner, in_b))["tracking"]["status"] == "pending"
+    assert (await world.care_of(world.owner, unassigned))["tracking"]["status"] == "pending"
+    assert (await world.care_of(world.owner, leader_a))["tracking"]["status"] == "pending"
+
+
+@pytest.mark.asyncio
+async def test_clear_authority_follows_transfer_like_other_care_writes(monkeypatch) -> None:
+    world = World(monkeypatch)
+    leader_a, leader_b, member = (world.member_with_role(FellowshipRole.MEMBER) for _ in range(3))
+    await world.grouped(leader_a, member, name="A")
+    group_b = await world.grouped(leader_b, name="B")
+    await world.track(leader_a, member, "following_up")
+
+    await world.move(world.owner, member, group_b)
+
+    await expect_error(world.clear_tracking(leader_a, member), 403, FellowshipErrorCode.PERMISSION_DENIED)
+    record = await world.clear_tracking(leader_b, member)
+    assert record["tracking"] is None and record["groupId"] == group_b
+
+
+@pytest.mark.asyncio
+async def test_clearing_after_cancel_leaves_the_cancelled_request_untouched(monkeypatch) -> None:
+    world = World(monkeypatch)
+    member = world.member_with_role(FellowshipRole.MEMBER)
+    request_id = (await world.request_care(member))["id"]
+    await world.acknowledge(world.owner, member)
+    await world.track(world.owner, member, "pending")
+    await world.cancel_care(member)
+    cancelled = world.care_rows.requests[UUID(request_id)]
+
+    record = await world.clear_tracking(world.owner, member)
+
+    assert record["request"] is None and record["tracking"] is None
+    assert world.care_rows.requests[UUID(request_id)] == cancelled
+    assert cancelled.status == CareRequestStatus.CANCELLED and cancelled.acknowledged_by_user_id == world.owner.id
+
+
+@pytest.mark.asyncio
+async def test_clearing_after_the_member_left_is_not_found(monkeypatch) -> None:
+    world = World(monkeypatch)
+    member = world.member_with_role(FellowshipRole.MEMBER)
+    await world.track(world.owner, member, "following_up")
+    await world.leave(member)
+
+    await expect_error(world.clear_tracking(world.owner, member), 404, FellowshipErrorCode.MEMBER_NOT_FOUND)
 
 
 # --- Who manages whom ---------------------------------------------------------------------

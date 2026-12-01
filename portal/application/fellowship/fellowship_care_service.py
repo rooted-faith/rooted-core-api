@@ -1,9 +1,10 @@
-"""Member care: own requests, manager acknowledgement, and manager tracking (ROO-141).
+"""Member care: own requests, manager acknowledgement, tracking, and clear (ROO-141, ROO-194).
 
 A member's request and the managers' tracking are separate records, and no action on one writes the
-other. Authority comes from the current membership on every call (`can_manage_care`), so transfer,
-departure, removal, and Group archival change it at once. Mutations lock the Fellowship row first,
-the lock every membership change takes, and check everything before writing.
+other. Clearing tracking returns follow-up to none without touching the request. Authority comes
+from the current membership on every call (`can_manage_care`), so transfer, departure, removal, and
+Group archival change it at once. Mutations lock the Fellowship row first, the lock every membership
+change takes, and check everything before writing.
 """
 
 from datetime import UTC, datetime
@@ -212,4 +213,14 @@ class FellowshipCareService:
             await self._care_repository.insert_tracking(tracking.model_dump())
         elif tracking.status != status:
             await self._care_repository.update_tracking(tracking_id=tracking.id, status=status, updated_at=now, updated_by_user_id=caller.user_id)
+        return await self._read_record(subject)
+
+    @distributed_trace()
+    async def clear_tracking(self, *, auth_user_id: UUID, fellowship_id: UUID, user_id: UUID) -> CareRecordResult:
+        """Return follow-up to none. The member's request and acknowledgement stay as they are; no notification."""
+        caller = await self._lock_and_require_member(auth_user_id=auth_user_id, fellowship_id=fellowship_id)
+        subject = await self._require_subject(caller, user_id)
+        tracking = await self._care_repository.get_tracking(subject.membership_id)
+        if tracking is not None:
+            await self._care_repository.clear_tracking(tracking_id=tracking.id)
         return await self._read_record(subject)
