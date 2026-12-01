@@ -25,7 +25,7 @@ from portal.infrastructure.persistence.repositories.fellowship.fellowship_care_r
 from portal.infrastructure.persistence.repositories.fellowship.fellowship_group_repository import FellowshipGroupRepository
 from portal.infrastructure.persistence.repositories.fellowship.fellowship_repository import FellowshipRepository
 from tests.application.fellowship.test_fellowship_service import StubCapacitySettings
-from tests.infrastructure.persistence.db import open_session_or_skip
+from tests.infrastructure.persistence.db import open_session_or_skip, skip_unless_fellowship_description
 from tests.infrastructure.persistence.repositories.fellowship.test_fellowship_admission_concurrency import Committed, EndUsers
 from tests.infrastructure.persistence.repositories.fellowship.test_fellowship_group_concurrency import add_member, assign, create_group
 from tests.infrastructure.persistence.repositories.fellowship.test_fellowship_group_concurrency import as_request as as_group_request
@@ -38,6 +38,7 @@ async def committed():
     if missing:
         await session.close()
         pytest.skip("ROO-141 tables are not migrated yet (docs/migrations/roo-141-fellowship-care-checklist.md)")
+    await skip_unless_fellowship_description(session, close_on_skip=True)
     rows = Committed(session)
     try:
         yield rows

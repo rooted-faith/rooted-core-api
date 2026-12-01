@@ -277,6 +277,7 @@ async def test_revoking_invalidates_the_token_shared_by_link_and_qr(monkeypatch)
     assert preview == {
         "fellowshipId": str(world.fellowship_id),
         "fellowshipName": "Northside",
+        "fellowshipDescription": None,
         "admissionPolicy": "approval",
         "expiresAt": issued["expiresAt"],
         "viewerState": "can_join",

@@ -12,13 +12,20 @@ from portal.application.fellowship.mappers import (
     fellowship_list_to_api,
     fellowship_result_to_api,
     set_primary_to_command,
+    update_fellowship_settings_to_command,
 )
 from portal.container import Container
 from portal.exceptions.responses import UnauthorizedException
 from portal.libs.contexts.user_context import get_user_context
 from portal.libs.depends.rate_limiters import WRITE_RATE_LIMITERS
 from portal.routers.auth_router import AuthRouter
-from portal.serializers.apis.v1.fellowship import CreateFellowshipRequest, FellowshipListResponse, FellowshipResponse, SetPrimaryFellowshipRequest
+from portal.serializers.apis.v1.fellowship import (
+    CreateFellowshipRequest,
+    FellowshipListResponse,
+    FellowshipResponse,
+    SetPrimaryFellowshipRequest,
+    UpdateFellowshipSettingsRequest,
+)
 
 router: AuthRouter = AuthRouter()
 
@@ -72,6 +79,24 @@ async def set_primary_fellowship(
 @inject
 async def get_fellowship(fellowship_id: UUID, fellowship_service: FellowshipService = Depends(Provide[Container.fellowship_service])) -> FellowshipResponse:
     result = await fellowship_service.get_fellowship(auth_user_id=_auth_user_id(), fellowship_id=fellowship_id)
+    return fellowship_result_to_api(result)
+
+
+@router.patch(
+    "/{fellowship_id}",
+    response_model=FellowshipResponse,
+    response_model_by_alias=True,
+    dependencies=[*WRITE_RATE_LIMITERS],
+    operation_id="update_fellowship_settings",
+    summary="Update Fellowship settings",
+)
+@inject
+async def update_fellowship_settings(
+    fellowship_id: UUID, request: UpdateFellowshipSettingsRequest, fellowship_service: FellowshipService = Depends(Provide[Container.fellowship_service])
+) -> FellowshipResponse:
+    result = await fellowship_service.update_fellowship_settings(
+        auth_user_id=_auth_user_id(), command=update_fellowship_settings_to_command(fellowship_id, request)
+    )
     return fellowship_result_to_api(result)
 
 

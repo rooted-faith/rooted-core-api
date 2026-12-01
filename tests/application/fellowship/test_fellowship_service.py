@@ -5,12 +5,19 @@ from uuid import UUID, uuid4
 
 import pytest
 
-from portal.application.fellowship.commands import AdmitMemberCommand, CreateFellowshipCommand, SetPrimaryFellowshipCommand
+from portal.application.fellowship.commands import AdmitMemberCommand, CreateFellowshipCommand, SetPrimaryFellowshipCommand, UpdateFellowshipSettingsCommand
 from portal.application.fellowship.fellowship_service import FellowshipService
 from portal.domain.app.entities import EndUser
 from portal.domain.fellowship.constants import FellowshipDiscoverability, FellowshipErrorCode, FellowshipRole
 from portal.domain.fellowship.entities import Fellowship, FellowshipMembership, FellowshipMembershipSummary
-from portal.exceptions.responses import BadRequestException, ConflictErrorException, ForbiddenException, UnauthorizedException
+from portal.exceptions.responses import (
+    ApiBaseException,
+    BadRequestException,
+    ConflictErrorException,
+    ForbiddenException,
+    NotFoundException,
+    UnauthorizedException,
+)
 
 FIXED_NOW = datetime(2026, 11, 28, 12, 0, tzinfo=UTC)
 
@@ -52,13 +59,24 @@ class StubFellowshipRepository:
     def __init__(self):
         self.fellowships: dict[UUID, Fellowship] = {}
         self.memberships: dict[tuple[UUID, UUID], FellowshipMembership] = {}
+        self.updates: list[tuple[UUID, dict]] = []
 
     async def insert_fellowship(self, payload: dict) -> None:
-        fellowship = Fellowship(id=payload["id"], name=payload["name"], discoverability=FellowshipDiscoverability(payload["discoverability"]))
+        fellowship = Fellowship(
+            id=payload["id"],
+            name=payload["name"],
+            description=payload.get("description"),
+            discoverability=FellowshipDiscoverability(payload["discoverability"]),
+        )
         self.fellowships[fellowship.id] = fellowship
 
     async def get_by_id(self, fellowship_id: UUID):
         return self.fellowships.get(fellowship_id)
+
+    async def update_fellowship(self, fellowship_id: UUID, values: dict) -> None:
+        self.updates.append((fellowship_id, values))
+        fellowship = self.fellowships[fellowship_id]
+        self.fellowships[fellowship_id] = fellowship.model_copy(update=values)
 
     async def insert_membership(self, payload: dict) -> None:
         membership = FellowshipMembership(
@@ -83,6 +101,7 @@ class StubFellowshipRepository:
                 FellowshipMembershipSummary(
                     fellowship_id=fellowship.id,
                     name=fellowship.name,
+                    description=fellowship.description,
                     discoverability=fellowship.discoverability,
                     role=membership.role,
                     covenant_accepted_at=membership.covenant_accepted_at,
@@ -215,3 +234,113 @@ async def test_create_fellowship_rejects_credential_without_end_user() -> None:
 
     with pytest.raises(UnauthorizedException):
         await service.create_fellowship(auth_user_id=uuid4(), command=CreateFellowshipCommand(name="X", covenant_accepted=True))
+
+
+@pytest.mark.asyncio
+async def test_create_and_read_persist_optional_description() -> None:
+    service, end_user, repository, _ = build_service()
+
+    created = await service.create_fellowship(
+        auth_user_id=end_user.auth_user_id, command=CreateFellowshipCommand(name="Hillside", description="  A new plant.  ", covenant_accepted=True)
+    )
+    listed = await service.list_fellowships(auth_user_id=end_user.auth_user_id)
+    detail = await service.get_fellowship(auth_user_id=end_user.auth_user_id, fellowship_id=created.id)
+
+    assert created.description == "A new plant."
+    assert repository.fellowships[created.id].description == "A new plant."
+    assert listed.items[0].description == "A new plant."
+    assert detail.description == "A new plant."
+
+
+@pytest.mark.asyncio
+async def test_update_settings_owner_changes_name_description_and_discoverability() -> None:
+    service, end_user, repository, _ = build_service()
+    created = await service.create_fellowship(auth_user_id=end_user.auth_user_id, command=CreateFellowshipCommand(name="Northside", covenant_accepted=True))
+
+    updated = await service.update_fellowship_settings(
+        auth_user_id=end_user.auth_user_id,
+        command=UpdateFellowshipSettingsCommand(
+            fellowship_id=created.id,
+            name="Northside Church",
+            description="Young families near the river.",
+            discoverability="public",
+            fields_set=frozenset({"name", "description", "discoverability"}),
+        ),
+    )
+
+    assert updated.name == "Northside Church"
+    assert updated.description == "Young families near the river."
+    assert updated.discoverability == FellowshipDiscoverability.PUBLIC
+    assert repository.updates == [(created.id, {"name": "Northside Church", "description": "Young families near the river.", "discoverability": "public"})]
+
+
+@pytest.mark.asyncio
+async def test_update_settings_clears_description_and_trims_partial_fields() -> None:
+    service, end_user, repository, _ = build_service()
+    created = await service.create_fellowship(
+        auth_user_id=end_user.auth_user_id, command=CreateFellowshipCommand(name="Northside", description="Keep me", covenant_accepted=True)
+    )
+
+    cleared = await service.update_fellowship_settings(
+        auth_user_id=end_user.auth_user_id,
+        command=UpdateFellowshipSettingsCommand(fellowship_id=created.id, description="   ", fields_set=frozenset({"description"})),
+    )
+    assert cleared.description is None
+    assert repository.fellowships[created.id].description is None
+    assert repository.fellowships[created.id].name == "Northside"
+
+    empty = await service.update_fellowship_settings(
+        auth_user_id=end_user.auth_user_id, command=UpdateFellowshipSettingsCommand(fellowship_id=created.id, fields_set=frozenset())
+    )
+    assert empty.name == "Northside"
+    assert empty.description is None
+
+
+@pytest.mark.asyncio
+async def test_update_settings_rejects_unauthorized_departed_and_invalid_values() -> None:
+    service, owner, repository, _ = build_service()
+    created = await service.create_fellowship(auth_user_id=owner.auth_user_id, command=CreateFellowshipCommand(name="Northside", covenant_accepted=True))
+    member = EndUser(id=uuid4(), auth_user_id=uuid4())
+    await repository.insert_membership(
+        {"id": uuid4(), "fellowship_id": created.id, "user_id": member.id, "role": FellowshipRole.GROUP_LEADER.value, "covenant_accepted_at": FIXED_NOW}
+    )
+    member_service = FellowshipService(
+        end_user_repository=StubEndUserRepository(member),
+        fellowship_repository=repository,
+        capacity_settings=StubCapacitySettings(),
+        primary_fellowship_store=StubPrimaryStore(),
+        clock=lambda: FIXED_NOW,
+    )
+
+    with pytest.raises(ForbiddenException) as denied:
+        await member_service.update_fellowship_settings(
+            auth_user_id=member.auth_user_id, command=UpdateFellowshipSettingsCommand(fellowship_id=created.id, name="Lydia's", fields_set=frozenset({"name"}))
+        )
+    assert denied.value.error_code == FellowshipErrorCode.PERMISSION_DENIED.value
+
+    del repository.memberships[(created.id, member.id)]
+    with pytest.raises(ForbiddenException) as departed:
+        await member_service.update_fellowship_settings(
+            auth_user_id=member.auth_user_id,
+            command=UpdateFellowshipSettingsCommand(fellowship_id=created.id, name="Northside", fields_set=frozenset({"name"})),
+        )
+    assert departed.value.error_code == FellowshipErrorCode.NOT_MEMBER.value
+
+    with pytest.raises(NotFoundException) as missing:
+        await service.update_fellowship_settings(
+            auth_user_id=owner.auth_user_id, command=UpdateFellowshipSettingsCommand(fellowship_id=uuid4(), name="Northside", fields_set=frozenset({"name"}))
+        )
+    assert missing.value.error_code == FellowshipErrorCode.NOT_FOUND.value
+
+    with pytest.raises(BadRequestException) as bad_discoverability:
+        await service.update_fellowship_settings(
+            auth_user_id=owner.auth_user_id,
+            command=UpdateFellowshipSettingsCommand(fellowship_id=created.id, discoverability="secret", fields_set=frozenset({"discoverability"})),
+        )
+    assert bad_discoverability.value.error_code == FellowshipErrorCode.INVALID_DISCOVERABILITY.value
+
+    with pytest.raises(ApiBaseException) as blank_name:
+        await service.update_fellowship_settings(
+            auth_user_id=owner.auth_user_id, command=UpdateFellowshipSettingsCommand(fellowship_id=created.id, name="   ", fields_set=frozenset({"name"}))
+        )
+    assert blank_name.value.status_code == 422

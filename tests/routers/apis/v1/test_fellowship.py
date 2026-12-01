@@ -10,8 +10,16 @@ from portal.application.fellowship.results import FellowshipListResult, Fellowsh
 from portal.domain.fellowship.constants import FellowshipDiscoverability, FellowshipRole
 from portal.libs.contexts.user_context import UserContext
 from portal.routers.apis.v1 import fellowship as fellowship_router_module
-from portal.routers.apis.v1.fellowship import accept_fellowship_covenant, create_fellowship, get_fellowship, list_fellowships, router, set_primary_fellowship
-from portal.serializers.apis.v1.fellowship import CreateFellowshipRequest, SetPrimaryFellowshipRequest
+from portal.routers.apis.v1.fellowship import (
+    accept_fellowship_covenant,
+    create_fellowship,
+    get_fellowship,
+    list_fellowships,
+    router,
+    set_primary_fellowship,
+    update_fellowship_settings,
+)
+from portal.serializers.apis.v1.fellowship import CreateFellowshipRequest, SetPrimaryFellowshipRequest, UpdateFellowshipSettingsRequest
 
 FIXED_NOW = datetime(2026, 11, 28, 12, 0, tzinfo=UTC)
 FELLOWSHIP_ID = uuid4()
@@ -21,12 +29,14 @@ class StubFellowshipService:
     def __init__(self):
         self.created_command = None
         self.primary_command = None
+        self.settings_command = None
 
     async def create_fellowship(self, *, auth_user_id, command):
         self.created_command = command
         return FellowshipResult(
             id=FELLOWSHIP_ID,
             name=command.name,
+            description=command.description,
             discoverability=FellowshipDiscoverability(command.discoverability),
             role=FellowshipRole.OWNER,
             covenant_accepted_at=FIXED_NOW,
@@ -39,6 +49,7 @@ class StubFellowshipService:
                 FellowshipResult(
                     id=FELLOWSHIP_ID,
                     name="Northside",
+                    description=None,
                     discoverability=FellowshipDiscoverability.PRIVATE,
                     role=FellowshipRole.OWNER,
                     covenant_accepted_at=FIXED_NOW,
@@ -52,7 +63,20 @@ class StubFellowshipService:
         return FellowshipResult(
             id=fellowship_id,
             name="Northside",
+            description=None,
             discoverability=FellowshipDiscoverability.PRIVATE,
+            role=FellowshipRole.OWNER,
+            covenant_accepted_at=FIXED_NOW,
+            is_primary=True,
+        )
+
+    async def update_fellowship_settings(self, *, auth_user_id, command):
+        self.settings_command = command
+        return FellowshipResult(
+            id=command.fellowship_id,
+            name=command.name or "Northside",
+            description=command.description,
+            discoverability=FellowshipDiscoverability(command.discoverability or "private"),
             role=FellowshipRole.OWNER,
             covenant_accepted_at=FIXED_NOW,
             is_primary=True,
@@ -121,3 +145,26 @@ async def test_get_and_covenant_routes_return_fellowship(monkeypatch):
 
     assert detail.id == FELLOWSHIP_ID
     assert accepted.id == FELLOWSHIP_ID
+    assert detail.description is None
+
+
+@pytest.mark.asyncio
+async def test_create_and_patch_settings_include_description(monkeypatch):
+    stub_auth(monkeypatch)
+    service = StubFellowshipService()
+
+    created = await create_fellowship(
+        request=CreateFellowshipRequest(name="Hillside", description="A new plant.", discoverability="private", covenant_accepted=True),
+        fellowship_service=service,
+    )
+    patched = await update_fellowship_settings(
+        fellowship_id=FELLOWSHIP_ID,
+        request=UpdateFellowshipSettingsRequest(description="Young families near the river.", discoverability="public"),
+        fellowship_service=service,
+    )
+
+    assert created.model_dump(mode="json", by_alias=True)["description"] == "A new plant."
+    assert patched.model_dump(mode="json", by_alias=True)["description"] == "Young families near the river."
+    assert patched.model_dump(mode="json", by_alias=True)["discoverability"] == "public"
+    assert service.settings_command.fields_set == frozenset({"description", "discoverability"})
+    assert "name" not in service.settings_command.fields_set

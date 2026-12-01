@@ -16,3 +16,24 @@ async def open_session_or_skip(use_pool: bool = False) -> Session:
         await session.close()
         pytest.skip(f"PostgreSQL not reachable: {error}")
     return session
+
+
+async def fellowship_description_column_present(session: Session) -> bool:
+    """Whether fellowship.fellowship.description exists (ROO-191 human migration)."""
+    return bool(
+        await session.fetchval(
+            "SELECT EXISTS ("
+            " SELECT 1 FROM information_schema.columns"
+            " WHERE table_schema = 'fellowship' AND table_name = 'fellowship' AND column_name = 'description'"
+            ")"
+        )
+    )
+
+
+async def skip_unless_fellowship_description(session: Session, *, close_on_skip: bool = False) -> None:
+    """ROO-191 selects fellowship.description; skip until the human migration checklist is applied."""
+    if await fellowship_description_column_present(session):
+        return
+    if close_on_skip:
+        await session.close()
+    pytest.skip("ROO-191 description column is not migrated yet (docs/migrations/roo-191-fellowship-description-checklist.md)")

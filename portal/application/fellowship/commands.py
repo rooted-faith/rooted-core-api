@@ -11,8 +11,19 @@ class CreateFellowshipCommand(BaseModel):
     """Create a Fellowship; Covenant must be accepted explicitly by the client."""
 
     name: str = Field(..., min_length=1, max_length=100)
+    description: Optional[str] = None
     discoverability: str = Field(default="private")
     covenant_accepted: bool = Field(...)
+
+
+class UpdateFellowshipSettingsCommand(BaseModel):
+    """Owner/Admin partial update of Fellowship name, description, and discoverability."""
+
+    fellowship_id: UUID
+    name: Optional[str] = None
+    description: Optional[str] = None
+    discoverability: Optional[str] = None
+    fields_set: frozenset[str] = Field(default_factory=frozenset)
 
 
 class AcceptCovenantCommand(BaseModel):

@@ -4,15 +4,32 @@ from datetime import datetime
 from typing import Optional
 from uuid import UUID
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 
 class CreateFellowshipRequest(BaseModel):
-    """Create a Fellowship; Covenant acceptance must be explicit."""
+    """Create a Fellowship; Covenant acceptance must be explicit.
+
+    Length limits are enforced after trimming in FellowshipService (1–30 name, ≤300 description).
+    Wire max lengths leave room for surrounding whitespace.
+    """
+
+    model_config = ConfigDict(extra="forbid")
 
     name: str = Field(..., min_length=1, max_length=100)
+    description: Optional[str] = Field(default=None, max_length=400)
     discoverability: str = Field(default="private")
     covenant_accepted: bool = Field(...)
+
+
+class UpdateFellowshipSettingsRequest(BaseModel):
+    """Owner/Admin partial update of Fellowship settings. Omitted fields stay unchanged."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    name: Optional[str] = Field(default=None, max_length=100)
+    description: Optional[str] = Field(default=None, max_length=400)
+    discoverability: Optional[str] = None
 
 
 class SetPrimaryFellowshipRequest(BaseModel):
@@ -26,6 +43,7 @@ class FellowshipResponse(BaseModel):
 
     id: UUID
     name: str
+    description: Optional[str] = None
     discoverability: str
     role: str
     covenant_accepted_at: Optional[datetime] = Field(default=None, serialization_alias="covenantAcceptedAt")

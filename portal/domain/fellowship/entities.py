@@ -41,6 +41,7 @@ class Fellowship(BaseModel):
 
     id: UUID
     name: str
+    description: Optional[str] = None
     discoverability: FellowshipDiscoverability
     is_deleted: bool = False
 
@@ -66,6 +67,7 @@ class FellowshipMembershipSummary(BaseModel):
 
     fellowship_id: UUID
     name: str
+    description: Optional[str] = None
     discoverability: FellowshipDiscoverability
     role: FellowshipRole
     covenant_accepted_at: Optional[datetime] = None

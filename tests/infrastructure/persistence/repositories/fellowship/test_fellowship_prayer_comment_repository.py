@@ -15,7 +15,7 @@ from portal.application.fellowship.commands import AddCommentCommand, CommentLis
 from portal.domain.app.entities import EndUser
 from portal.domain.fellowship.constants import FellowshipErrorCode, PrayerOutcome
 from portal.infrastructure.persistence.repositories.fellowship.fellowship_publication_repository import FellowshipPublicationRepository
-from tests.infrastructure.persistence.db import open_session_or_skip
+from tests.infrastructure.persistence.db import open_session_or_skip, skip_unless_fellowship_description
 from tests.infrastructure.persistence.repositories.fellowship.test_fellowship_admission_concurrency import Committed
 from tests.infrastructure.persistence.repositories.fellowship.test_fellowship_group_concurrency import add_member
 from tests.infrastructure.persistence.repositories.fellowship.test_fellowship_publication_repository import as_request, grouped, publish
@@ -32,6 +32,7 @@ async def committed():
     if missing:
         await session.close()
         pytest.skip("ROO-133 schema is not migrated yet (docs/migrations/roo-133-fellowship-prayer-comments-checklist.md)")
+    await skip_unless_fellowship_description(session, close_on_skip=True)
     rows = Committed(session)
     try:
         yield rows

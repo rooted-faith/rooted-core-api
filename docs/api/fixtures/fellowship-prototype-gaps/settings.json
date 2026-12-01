@@ -7,7 +7,7 @@
     {
       "name": "update.owner_changes_all",
       "kind": "success",
-      "contractStatus": "planned",
+      "contractStatus": "implemented",
       "caller": "joy",
       "summary": "Owner/Admin update name, description, and discoverability in one PATCH. Omitted fields stay as they are.",
       "request": {
@@ -30,21 +30,14 @@
           "discoverability": "public",
           "role": "owner",
           "covenantAcceptedAt": "2026-11-28T12:00:00Z",
-          "isPrimary": true,
-          "activeMemberCount": 7,
-          "operatingGroupCount": 2,
-          "capacity": {
-            "maxActiveMembers": 50,
-            "maxGroupMembers": 15
-          },
-          "myGroup": null
+          "isPrimary": true
         }
       }
     },
     {
       "name": "update.admin_changes_description_only",
       "kind": "success",
-      "contractStatus": "planned",
+      "contractStatus": "implemented",
       "caller": "tim",
       "summary": "Only description is sent; name and discoverability stay.",
       "request": {
@@ -65,21 +58,14 @@
           "discoverability": "private",
           "role": "admin",
           "covenantAcceptedAt": "2026-11-28T12:00:00Z",
-          "isPrimary": true,
-          "activeMemberCount": 7,
-          "operatingGroupCount": 2,
-          "capacity": {
-            "maxActiveMembers": 50,
-            "maxGroupMembers": 15
-          },
-          "myGroup": null
+          "isPrimary": true
         }
       }
     },
     {
       "name": "create.with_description",
       "kind": "success",
-      "contractStatus": "planned",
+      "contractStatus": "implemented",
       "caller": "joy",
       "summary": "Create accepts an optional description.",
       "request": {
@@ -103,21 +89,14 @@
           "discoverability": "private",
           "role": "owner",
           "covenantAcceptedAt": "2026-11-28T12:00:00Z",
-          "isPrimary": false,
-          "activeMemberCount": 1,
-          "operatingGroupCount": 0,
-          "capacity": {
-            "maxActiveMembers": 50,
-            "maxGroupMembers": 15
-          },
-          "myGroup": null
+          "isPrimary": false
         }
       }
     },
     {
       "name": "get.member_reads_description",
       "kind": "success",
-      "contractStatus": "planned",
+      "contractStatus": "implemented",
       "caller": "mark",
       "summary": "Every member reads the description.",
       "request": {
@@ -136,26 +115,14 @@
           "discoverability": "private",
           "role": "member",
           "covenantAcceptedAt": "2026-11-28T12:00:00Z",
-          "isPrimary": true,
-          "activeMemberCount": 7,
-          "operatingGroupCount": 2,
-          "capacity": {
-            "maxActiveMembers": 50,
-            "maxGroupMembers": 15
-          },
-          "myGroup": {
-            "id": "0193f0a0-0000-7000-8000-b00000000001",
-            "name": "Young adults",
-            "memberCount": 2,
-            "isGroupLeader": false
-          }
+          "isPrimary": true
         }
       }
     },
     {
       "name": "invitation_preview.shows_description",
       "kind": "success",
-      "contractStatus": "planned",
+      "contractStatus": "implemented",
       "caller": "ruth",
       "summary": "Invitees see the introduction before joining. The invitation's own name is never shown to them.",
       "request": {
@@ -180,7 +147,7 @@
     {
       "name": "update.clear_description",
       "kind": "empty",
-      "contractStatus": "planned",
+      "contractStatus": "implemented",
       "caller": "joy",
       "summary": "null, or a value blank after trimming, clears the description.",
       "request": {
@@ -201,21 +168,14 @@
           "discoverability": "private",
           "role": "owner",
           "covenantAcceptedAt": "2026-11-28T12:00:00Z",
-          "isPrimary": true,
-          "activeMemberCount": 7,
-          "operatingGroupCount": 2,
-          "capacity": {
-            "maxActiveMembers": 50,
-            "maxGroupMembers": 15
-          },
-          "myGroup": null
+          "isPrimary": true
         }
       }
     },
     {
       "name": "get.legacy_fellowship_without_description",
       "kind": "empty",
-      "contractStatus": "planned",
+      "contractStatus": "implemented",
       "caller": "mark",
       "summary": "Fellowships created before ROO-191 read description: null.",
       "request": {
@@ -234,26 +194,14 @@
           "discoverability": "private",
           "role": "member",
           "covenantAcceptedAt": "2026-11-28T12:00:00Z",
-          "isPrimary": true,
-          "activeMemberCount": 7,
-          "operatingGroupCount": 2,
-          "capacity": {
-            "maxActiveMembers": 50,
-            "maxGroupMembers": 15
-          },
-          "myGroup": {
-            "id": "0193f0a0-0000-7000-8000-b00000000001",
-            "name": "Young adults",
-            "memberCount": 2,
-            "isGroupLeader": false
-          }
+          "isPrimary": true
         }
       }
     },
     {
       "name": "invitation_preview.without_description",
       "kind": "empty",
-      "contractStatus": "planned",
+      "contractStatus": "implemented",
       "caller": "ruth",
       "summary": "No description: fellowshipDescription is null; show the name only.",
       "request": {
@@ -278,7 +226,7 @@
     {
       "name": "update.group_leader_denied",
       "kind": "denied",
-      "contractStatus": "planned",
+      "contractStatus": "implemented",
       "caller": "lydia",
       "summary": "Group Leaders and Members cannot change settings.",
       "request": {
@@ -300,7 +248,7 @@
     {
       "name": "update.after_demotion",
       "kind": "stale",
-      "contractStatus": "planned",
+      "contractStatus": "implemented",
       "caller": "tim",
       "summary": "Tim was demoted to member while the settings form was open; the save is refused.",
       "request": {
@@ -322,7 +270,7 @@
     {
       "name": "update.after_leaving",
       "kind": "stale",
-      "contractStatus": "planned",
+      "contractStatus": "implemented",
       "caller": "grace",
       "summary": "A departed user's save is refused as a non-member.",
       "request": {
@@ -344,7 +292,7 @@
     {
       "name": "update.after_dissolution",
       "kind": "stale",
-      "contractStatus": "planned",
+      "contractStatus": "implemented",
       "caller": "joy",
       "summary": "The Fellowship was dissolved on another device.",
       "request": {
@@ -366,7 +314,7 @@
     {
       "name": "update.invalid_discoverability",
       "kind": "invalid",
-      "contractStatus": "planned",
+      "contractStatus": "implemented",
       "caller": "joy",
       "summary": "Same code create already uses.",
       "request": {
