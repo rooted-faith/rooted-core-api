@@ -6,7 +6,7 @@ from uuid import uuid4
 import pytest
 from fastapi.routing import APIRoute
 
-from portal.application.fellowship.results import FellowshipListResult, FellowshipResult
+from portal.application.fellowship.results import FellowshipCapacityResult, FellowshipListResult, FellowshipResult
 from portal.domain.fellowship.constants import FellowshipDiscoverability, FellowshipRole
 from portal.libs.contexts.user_context import UserContext
 from portal.routers.apis.v1 import fellowship as fellowship_router_module
@@ -25,6 +25,9 @@ FIXED_NOW = datetime(2026, 11, 28, 12, 0, tzinfo=UTC)
 FELLOWSHIP_ID = uuid4()
 
 
+DEFAULT_CAPACITY = FellowshipCapacityResult(max_active_members=50, max_group_members=15)
+
+
 class StubFellowshipService:
     def __init__(self):
         self.created_command = None
@@ -41,6 +44,10 @@ class StubFellowshipService:
             role=FellowshipRole.OWNER,
             covenant_accepted_at=FIXED_NOW,
             is_primary=True,
+            active_member_count=1,
+            operating_group_count=0,
+            capacity=DEFAULT_CAPACITY,
+            my_group=None,
         )
 
     async def list_fellowships(self, *, auth_user_id):
@@ -54,6 +61,10 @@ class StubFellowshipService:
                     role=FellowshipRole.OWNER,
                     covenant_accepted_at=FIXED_NOW,
                     is_primary=True,
+                    active_member_count=1,
+                    operating_group_count=0,
+                    capacity=DEFAULT_CAPACITY,
+                    my_group=None,
                 )
             ],
             primary_fellowship_id=FELLOWSHIP_ID,
@@ -68,6 +79,10 @@ class StubFellowshipService:
             role=FellowshipRole.OWNER,
             covenant_accepted_at=FIXED_NOW,
             is_primary=True,
+            active_member_count=1,
+            operating_group_count=0,
+            capacity=DEFAULT_CAPACITY,
+            my_group=None,
         )
 
     async def update_fellowship_settings(self, *, auth_user_id, command):
@@ -80,6 +95,10 @@ class StubFellowshipService:
             role=FellowshipRole.OWNER,
             covenant_accepted_at=FIXED_NOW,
             is_primary=True,
+            active_member_count=1,
+            operating_group_count=0,
+            capacity=DEFAULT_CAPACITY,
+            my_group=None,
         )
 
     async def set_primary_fellowship(self, *, auth_user_id, command):

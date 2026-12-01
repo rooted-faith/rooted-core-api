@@ -11,10 +11,11 @@ from portal.application.fellowship.commands import (
     SetPrimaryFellowshipCommand,
     UpdateFellowshipSettingsCommand,
 )
-from portal.application.fellowship.results import FellowshipListResult, FellowshipResult
+from portal.application.fellowship.results import FellowshipCapacityResult, FellowshipListResult, FellowshipResult
 from portal.domain.app.ports import EndUserRepositoryPort
 from portal.domain.fellowship.constants import (
     DEFAULT_FELLOWSHIP_MAX_ACTIVE_MEMBERS,
+    DEFAULT_FELLOWSHIP_MAX_GROUP_MEMBERS,
     FELLOWSHIP_DESCRIPTION_MAX_LENGTH,
     FELLOWSHIP_MANAGER_ROLES,
     FELLOWSHIP_NAME_MAX_LENGTH,
@@ -32,6 +33,16 @@ from portal.exceptions.responses import (
     UnauthorizedException,
 )
 from portal.libs.tracing.distributed_trace import distributed_trace
+
+
+async def read_fellowship_capacity(capacity_settings: FellowshipCapacitySettingsPort) -> FellowshipCapacityResult:
+    """Read live Fellowship and Group capacity limits from system settings."""
+    max_active = await capacity_settings.get_max_active_members()
+    max_group = await capacity_settings.get_max_group_members()
+    return FellowshipCapacityResult(
+        max_active_members=max_active if max_active > 0 else DEFAULT_FELLOWSHIP_MAX_ACTIVE_MEMBERS,
+        max_group_members=max_group if max_group > 0 else DEFAULT_FELLOWSHIP_MAX_GROUP_MEMBERS,
+    )
 
 
 class FellowshipService:
@@ -82,27 +93,6 @@ class FellowshipService:
             raise ApiBaseException(status_code=422, detail=f"description must be at most {FELLOWSHIP_DESCRIPTION_MAX_LENGTH} characters")
         return stripped or None
 
-    def _to_result(
-        self,
-        *,
-        fellowship_id: UUID,
-        name: str,
-        description: Optional[str],
-        discoverability: FellowshipDiscoverability,
-        role: FellowshipRole,
-        covenant_accepted_at: Optional[datetime],
-        primary_fellowship_id: Optional[UUID],
-    ) -> FellowshipResult:
-        return FellowshipResult(
-            id=fellowship_id,
-            name=name,
-            description=description,
-            discoverability=discoverability,
-            role=role,
-            covenant_accepted_at=covenant_accepted_at,
-            is_primary=primary_fellowship_id is not None and fellowship_id == primary_fellowship_id,
-        )
-
     @distributed_trace()
     async def create_fellowship(self, *, auth_user_id: UUID, command: CreateFellowshipCommand) -> FellowshipResult:
         end_user = await self._require_end_user(auth_user_id)
@@ -129,14 +119,19 @@ class FellowshipService:
             }
         )
         primary_id = await self._primary_fellowship_store.get_primary_fellowship_id(end_user.id)
-        return self._to_result(
-            fellowship_id=fellowship_id,
+        capacity = await read_fellowship_capacity(self._capacity_settings)
+        return FellowshipResult(
+            id=fellowship_id,
             name=name,
             description=description,
             discoverability=discoverability,
             role=FellowshipRole.OWNER,
             covenant_accepted_at=accepted_at,
-            primary_fellowship_id=primary_id,
+            is_primary=primary_id is not None and fellowship_id == primary_id,
+            active_member_count=1,
+            operating_group_count=0,
+            capacity=capacity,
+            my_group=None,
         )
 
     @distributed_trace()
@@ -170,38 +165,20 @@ class FellowshipService:
     async def list_fellowships(self, *, auth_user_id: UUID) -> FellowshipListResult:
         end_user = await self._require_end_user(auth_user_id)
         primary_id = await self._primary_fellowship_store.get_primary_fellowship_id(end_user.id)
+        capacity = await read_fellowship_capacity(self._capacity_settings)
         rows = await self._fellowship_repository.list_for_user(end_user.id)
-        items = [
-            self._to_result(
-                fellowship_id=row.fellowship_id,
-                name=row.name,
-                description=row.description,
-                discoverability=row.discoverability,
-                role=row.role,
-                covenant_accepted_at=row.covenant_accepted_at,
-                primary_fellowship_id=primary_id,
-            )
-            for row in rows
-        ]
+        items = [FellowshipResult.from_summary(row, capacity=capacity, primary_fellowship_id=primary_id) for row in rows]
         return FellowshipListResult(items=items, primary_fellowship_id=primary_id)
 
     @distributed_trace()
     async def get_fellowship(self, *, auth_user_id: UUID, fellowship_id: UUID) -> FellowshipResult:
         end_user = await self._require_end_user(auth_user_id)
-        membership = await self._fellowship_repository.get_membership(fellowship_id=fellowship_id, user_id=end_user.id)
-        fellowship = await self._fellowship_repository.get_by_id(fellowship_id)
-        if membership is None or fellowship is None:
+        summary = await self._fellowship_repository.get_membership_summary(fellowship_id=fellowship_id, user_id=end_user.id)
+        if summary is None:
             raise ForbiddenException(detail="Fellowship is not accessible", error_code=FellowshipErrorCode.NOT_MEMBER.value)
         primary_id = await self._primary_fellowship_store.get_primary_fellowship_id(end_user.id)
-        return self._to_result(
-            fellowship_id=fellowship.id,
-            name=fellowship.name,
-            description=fellowship.description,
-            discoverability=fellowship.discoverability,
-            role=membership.role,
-            covenant_accepted_at=membership.covenant_accepted_at,
-            primary_fellowship_id=primary_id,
-        )
+        capacity = await read_fellowship_capacity(self._capacity_settings)
+        return FellowshipResult.from_summary(summary, capacity=capacity, primary_fellowship_id=primary_id)
 
     @distributed_trace()
     async def accept_covenant(self, *, auth_user_id: UUID, command: AcceptCovenantCommand) -> FellowshipResult:
@@ -238,28 +215,18 @@ class FellowshipService:
             raise BadRequestException(detail="Invalid Fellowship role") from exc
         if role == FellowshipRole.OWNER:
             raise BadRequestException(detail="Admission cannot create a second Owner")
-        max_members = await self._capacity_settings.get_max_active_members()
-        if max_members <= 0:
-            max_members = DEFAULT_FELLOWSHIP_MAX_ACTIVE_MEMBERS
+        capacity = await read_fellowship_capacity(self._capacity_settings)
         covenant_accepted_at = self._clock() if command.covenant_accepted else None
         admitted = await self._fellowship_repository.admit_member_atomically(
             fellowship_id=command.fellowship_id,
             user_id=command.user_id,
             role=role.value,
-            max_active_members=max_members,
+            max_active_members=capacity.max_active_members,
             covenant_accepted_at=covenant_accepted_at,
             membership_id=uuid4(),
         )
         if not admitted:
             raise ConflictErrorException(detail="Fellowship is at capacity", error_code=FellowshipErrorCode.FULL.value)
-        membership = await self._fellowship_repository.get_membership(fellowship_id=command.fellowship_id, user_id=command.user_id)
-        assert membership is not None
-        return self._to_result(
-            fellowship_id=fellowship.id,
-            name=fellowship.name,
-            description=fellowship.description,
-            discoverability=fellowship.discoverability,
-            role=membership.role,
-            covenant_accepted_at=membership.covenant_accepted_at,
-            primary_fellowship_id=None,
-        )
+        summary = await self._fellowship_repository.get_membership_summary(fellowship_id=command.fellowship_id, user_id=command.user_id)
+        assert summary is not None
+        return FellowshipResult.from_summary(summary, capacity=capacity)

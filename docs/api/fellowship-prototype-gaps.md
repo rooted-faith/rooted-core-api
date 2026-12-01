@@ -22,7 +22,7 @@ Every rule from the existing pages still holds: signed-in End user (`Authorizati
 | [Invitation names](fellowship-admission.md#invitation-routes-owneradmin) | [ROO-192](https://linear.app/jayhsia/issue/ROO-192) | **Shipped.** Required `name` on issue; returned on issue, list, and revoke | Contract now in [fellowship-admission.md](fellowship-admission.md) |
 | [Publication filters](fellowship-publications.md#list-publications) | [ROO-193](https://linear.app/jayhsia/issue/ROO-193) | **Shipped.** `scope`, `group_id`, `own` before paging/counting | Contract now in [fellowship-publications.md](fellowship-publications.md) |
 | [Clear care tracking](fellowship-care.md#clear-tracking) | [ROO-194](https://linear.app/jayhsia/issue/ROO-194) | **Shipped.** `DELETE …/care/members/{userId}/tracking` | Contract now in [fellowship-care.md](fellowship-care.md) |
-| [Homepage metadata](#homepage-metadata-roo-195) | [ROO-195](https://linear.app/jayhsia/issue/ROO-195) | Fellowship has no counts or capacity | `activeMemberCount`, `operatingGroupCount`, `capacity`, `myGroup` on every Fellowship object |
+| [Homepage metadata](fellowship.md#fellowship-object) | [ROO-195](https://linear.app/jayhsia/issue/ROO-195) | **Shipped.** `activeMemberCount`, `operatingGroupCount`, `capacity`, `myGroup` on every Fellowship object | Contract now in [fellowship.md](fellowship.md) |
 | [Privacy report reason](#privacy-disclosure-report-reason-roo-196) | [ROO-196](https://linear.app/jayhsia/issue/ROO-196) | Six reasons | Adds `privacy_disclosure` |
 | Occurrence paging | [ROO-185](https://linear.app/jayhsia/issue/ROO-185) | `from`/`to` date range | Owned by ROO-185, not repeated here. See [below](#occurrence-paging-roo-185) |
 
@@ -42,28 +42,6 @@ Every rule from the existing pages still holds: signed-in End user (`Authorizati
 ## Occurrence paging (ROO-185)
 
 Regular-gathering occurrences move to cursor paging under [ROO-185](https://linear.app/jayhsia/issue/ROO-185): `GET …/gathering/occurrences?after=YYYY-MM-DD&limit=10` → `{"items": [...], "nextAfter": "YYYY-MM-DD"}`. That ticket owns the contract, its fixtures, and its errors in [fellowship-publications.md](fellowship-publications.md). This page adds nothing to it.
-
-## Homepage metadata (ROO-195)
-
-Every Fellowship object (create, list, get, covenant, PATCH, the `fellowship` in an admission) adds:
-
-```json
-{
-  "activeMemberCount": 7,
-  "operatingGroupCount": 2,
-  "capacity": {"maxActiveMembers": 50, "maxGroupMembers": 15},
-  "myGroup": {"id": "0193…", "name": "Young adults", "memberCount": 2, "isGroupLeader": false}
-}
-```
-
-- `activeMemberCount`: current members, everyone counted once, managers included.
-- `operatingGroupCount`: Groups with `status: active`. `0` is a valid state.
-- `capacity`: the live system settings `fellowship.max_active_members` and `fellowship.max_group_members`, read on every response. The App must not hard-code 50 or 15.
-- `myGroup`: the caller's own Group, or `null` when they have none (Unassigned Member, or an Owner/Admin outside every Group). `memberCount` counts that Group. `isGroupLeader` is `true` for a Group Leader and for an Owner/Admin in a Group. Leadership is `role` plus `myGroup.isGroupLeader`.
-
-**Counts versus the directory.** Every current member reads these counts, including a Member whose directory shows only their Group and an Unassigned Member whose directory is empty. Counts carry no names, ids, or per-Group breakdown beyond the caller's own Group. Never compute a total from a directory list. The list may be scoped (see `visibleScope`).
-
-`isPrimary` and Primary Fellowship behavior are unchanged. A non-member still gets `403 FELLOWSHIP_NOT_MEMBER`.
 
 ## Privacy disclosure report reason (ROO-196)
 
@@ -93,7 +71,7 @@ Representative JSON for each gap lives in [`docs/api/fixtures/fellowship-prototy
 | `invitations.json` | ROO-192 (shipped; fixtures stay as the client fake-repository source) |
 | `publications.json` | ROO-193 (shipped; fixtures stay as the client fake-repository source) |
 | `care.json` | ROO-194 (shipped; fixtures stay as the client fake-repository source) |
-| `homepage.json` | ROO-195 |
+| `homepage.json` | ROO-195 (shipped; fixtures stay as the client fake-repository source) |
 | `reports.json` | ROO-196 |
 
 **The cast.** Northside has 7 members: Joy (Owner, no Group), Tim (Admin, no Group), Lydia (Group Leader) and Mark in Young adults, Paul (Group Leader) and Anna in Couples, and Grace (unassigned). Students 2025 is archived. Ruth is not a member. Capacity is 50 per Fellowship and 15 per Group. Ids are fixed, so fixtures can refer to each other.

@@ -30,7 +30,14 @@
           "discoverability": "public",
           "role": "owner",
           "covenantAcceptedAt": "2026-11-28T12:00:00Z",
-          "isPrimary": true
+          "isPrimary": true,
+          "activeMemberCount": 7,
+          "operatingGroupCount": 2,
+          "capacity": {
+            "maxActiveMembers": 50,
+            "maxGroupMembers": 15
+          },
+          "myGroup": null
         }
       }
     },
@@ -58,7 +65,14 @@
           "discoverability": "private",
           "role": "admin",
           "covenantAcceptedAt": "2026-11-28T12:00:00Z",
-          "isPrimary": true
+          "isPrimary": true,
+          "activeMemberCount": 7,
+          "operatingGroupCount": 2,
+          "capacity": {
+            "maxActiveMembers": 50,
+            "maxGroupMembers": 15
+          },
+          "myGroup": null
         }
       }
     },
@@ -89,7 +103,14 @@
           "discoverability": "private",
           "role": "owner",
           "covenantAcceptedAt": "2026-11-28T12:00:00Z",
-          "isPrimary": false
+          "isPrimary": false,
+          "activeMemberCount": 1,
+          "operatingGroupCount": 0,
+          "capacity": {
+            "maxActiveMembers": 50,
+            "maxGroupMembers": 15
+          },
+          "myGroup": null
         }
       }
     },
@@ -115,7 +136,19 @@
           "discoverability": "private",
           "role": "member",
           "covenantAcceptedAt": "2026-11-28T12:00:00Z",
-          "isPrimary": true
+          "isPrimary": true,
+          "activeMemberCount": 7,
+          "operatingGroupCount": 2,
+          "capacity": {
+            "maxActiveMembers": 50,
+            "maxGroupMembers": 15
+          },
+          "myGroup": {
+            "id": "0193f0a0-0000-7000-8000-b00000000001",
+            "name": "Young adults",
+            "memberCount": 2,
+            "isGroupLeader": false
+          }
         }
       }
     },
@@ -168,7 +201,14 @@
           "discoverability": "private",
           "role": "owner",
           "covenantAcceptedAt": "2026-11-28T12:00:00Z",
-          "isPrimary": true
+          "isPrimary": true,
+          "activeMemberCount": 7,
+          "operatingGroupCount": 2,
+          "capacity": {
+            "maxActiveMembers": 50,
+            "maxGroupMembers": 15
+          },
+          "myGroup": null
         }
       }
     },
@@ -194,7 +234,19 @@
           "discoverability": "private",
           "role": "member",
           "covenantAcceptedAt": "2026-11-28T12:00:00Z",
-          "isPrimary": true
+          "isPrimary": true,
+          "activeMemberCount": 7,
+          "operatingGroupCount": 2,
+          "capacity": {
+            "maxActiveMembers": 50,
+            "maxGroupMembers": 15
+          },
+          "myGroup": {
+            "id": "0193f0a0-0000-7000-8000-b00000000001",
+            "name": "Young adults",
+            "memberCount": 2,
+            "isGroupLeader": false
+          }
         }
       }
     },

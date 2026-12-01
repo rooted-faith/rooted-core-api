@@ -7,7 +7,7 @@
     {
       "name": "get.member_in_group",
       "kind": "success",
-      "contractStatus": "planned",
+      "contractStatus": "implemented",
       "caller": "mark",
       "summary": "Counts come from the server, never from a filtered directory. myGroup is the caller's own Group.",
       "request": {
@@ -45,7 +45,7 @@
     {
       "name": "get.group_leader",
       "kind": "success",
-      "contractStatus": "planned",
+      "contractStatus": "implemented",
       "caller": "lydia",
       "summary": "Leadership summary: role plus myGroup.isGroupLeader.",
       "request": {
@@ -83,7 +83,7 @@
     {
       "name": "get.owner_without_group",
       "kind": "success",
-      "contractStatus": "planned",
+      "contractStatus": "implemented",
       "caller": "joy",
       "summary": "An Owner outside every Group still sees Fellowship-wide counts.",
       "request": {
@@ -116,7 +116,7 @@
     {
       "name": "list.switcher",
       "kind": "success",
-      "contractStatus": "planned",
+      "contractStatus": "implemented",
       "caller": "mark",
       "summary": "The switcher list carries the same metadata for each Fellowship.",
       "request": {
@@ -175,7 +175,7 @@
     {
       "name": "get.new_fellowship_without_groups",
       "kind": "empty",
-      "contractStatus": "planned",
+      "contractStatus": "implemented",
       "caller": "joy",
       "summary": "No Groups is valid: operatingGroupCount 0 and capacity still present.",
       "request": {
@@ -208,7 +208,7 @@
     {
       "name": "get.unassigned_member",
       "kind": "empty",
-      "contractStatus": "planned",
+      "contractStatus": "implemented",
       "caller": "grace",
       "summary": "Unassigned: myGroup is null, counts are still the whole Fellowship.",
       "request": {
@@ -261,7 +261,7 @@
     {
       "name": "get.after_capacity_setting_change",
       "kind": "stale",
-      "contractStatus": "planned",
+      "contractStatus": "implemented",
       "caller": "mark",
       "summary": "Platform raised fellowship.max_active_members to 60; the next read shows it. Never hard-code 50/15.",
       "request": {
@@ -299,7 +299,7 @@
     {
       "name": "get.after_removed_from_group",
       "kind": "stale",
-      "contractStatus": "planned",
+      "contractStatus": "implemented",
       "caller": "mark",
       "summary": "Mark was taken out of his Group; myGroup is null on the next read.",
       "request": {

@@ -60,8 +60,19 @@ class FellowshipMembership(BaseModel):
     is_deleted: bool = False
 
 
+class FellowshipGroupSummary(BaseModel):
+    """Caller's own operating Group summary for Fellowship reads (ROO-195)."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    name: str
+    member_count: int
+    is_group_leader: bool
+
+
 class FellowshipMembershipSummary(BaseModel):
-    """Membership plus Fellowship fields for list/detail reads."""
+    """Membership plus Fellowship fields and live aggregate counts for list/detail reads."""
 
     model_config = ConfigDict(from_attributes=True)
 
@@ -72,6 +83,9 @@ class FellowshipMembershipSummary(BaseModel):
     role: FellowshipRole
     covenant_accepted_at: Optional[datetime] = None
     is_primary: bool = False
+    active_member_count: int = 0
+    operating_group_count: int = 0
+    my_group: Optional[FellowshipGroupSummary] = None
 
 
 class FellowshipInvitation(BaseModel):

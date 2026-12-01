@@ -117,6 +117,7 @@ class World(GroupWorld):
         fellowships = EndingFellowships()
         fellowships.fellowships = self.fellowships.fellowships
         fellowships.memberships = self.fellowships.memberships
+        fellowships.groups = self.fellowships.groups
         self.fellowships = fellowships
         groups = ArchivingGroups(fellowships)
         groups.display_names = self.groups.display_names

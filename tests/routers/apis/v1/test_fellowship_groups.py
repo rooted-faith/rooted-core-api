@@ -33,7 +33,7 @@ class StubGroupRepository:
 
     def __init__(self, fellowships: StubFellowshipRepository):
         self.fellowships = fellowships
-        self.groups: dict[UUID, FellowshipGroup] = {}
+        self.groups = fellowships.groups
         self.display_names: dict[UUID, str] = {}
 
     async def insert_group(self, payload: dict) -> None:

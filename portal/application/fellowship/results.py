@@ -31,10 +31,27 @@ from portal.domain.fellowship.constants import (
     RsvpAnswer,
     Weekday,
 )
+from portal.domain.fellowship.entities import FellowshipMembershipSummary
+
+
+class FellowshipCapacityResult(BaseModel):
+    """Live system-setting capacity limits for Fellowship and Group size."""
+
+    max_active_members: int
+    max_group_members: int
+
+
+class MyGroupResult(BaseModel):
+    """Caller's own operating Group summary, or absent when unassigned."""
+
+    id: UUID
+    name: str
+    member_count: int
+    is_group_leader: bool
 
 
 class FellowshipResult(BaseModel):
-    """Single Fellowship with the caller's membership context."""
+    """Single Fellowship with the caller's membership context and live aggregate metadata."""
 
     id: UUID
     name: str
@@ -43,6 +60,35 @@ class FellowshipResult(BaseModel):
     role: FellowshipRole
     covenant_accepted_at: Optional[datetime] = None
     is_primary: bool = False
+    active_member_count: int
+    operating_group_count: int
+    capacity: FellowshipCapacityResult
+    my_group: Optional[MyGroupResult] = None
+
+    @classmethod
+    def from_summary(
+        cls, summary: FellowshipMembershipSummary, *, capacity: FellowshipCapacityResult, primary_fellowship_id: Optional[UUID] = None
+    ) -> "FellowshipResult":
+        my_group = (
+            None
+            if summary.my_group is None
+            else MyGroupResult(
+                id=summary.my_group.id, name=summary.my_group.name, member_count=summary.my_group.member_count, is_group_leader=summary.my_group.is_group_leader
+            )
+        )
+        return cls(
+            id=summary.fellowship_id,
+            name=summary.name,
+            description=summary.description,
+            discoverability=summary.discoverability,
+            role=summary.role,
+            covenant_accepted_at=summary.covenant_accepted_at,
+            is_primary=primary_fellowship_id is not None and summary.fellowship_id == primary_fellowship_id,
+            active_member_count=summary.active_member_count,
+            operating_group_count=summary.operating_group_count,
+            capacity=capacity,
+            my_group=my_group,
+        )
 
 
 class FellowshipListResult(BaseModel):
