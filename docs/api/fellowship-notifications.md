@@ -36,7 +36,7 @@ Every route needs a signed-in End user (`Authorization: Bearer …`). Responses 
 
 ## Errors
 
-| Status | `errorCode` | When |
+| Status | `error_code` | When |
 | --- | --- | --- |
 | 400 | `FELLOWSHIP_INVALID_NOTIFICATION_CATEGORY` | A category name is not in the table above |
 | 422 | — | The body has a field other than `paused` and `categories` (for example `{"comments": false}` at the top level) |

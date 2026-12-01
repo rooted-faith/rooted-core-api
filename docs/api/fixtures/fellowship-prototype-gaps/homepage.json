@@ -1,0 +1,333 @@
+{
+  "area": "homepage",
+  "tickets": [
+    "ROO-195"
+  ],
+  "cases": [
+    {
+      "name": "get.member_in_group",
+      "kind": "success",
+      "contractStatus": "planned",
+      "caller": "mark",
+      "summary": "Counts come from the server, never from a filtered directory. myGroup is the caller's own Group.",
+      "request": {
+        "method": "GET",
+        "path": "/api/v1/fellowships/0193f0a0-0000-7000-8000-f00000000001",
+        "query": {},
+        "body": null
+      },
+      "response": {
+        "status": 200,
+        "model": "portal.serializers.apis.v1.fellowship:FellowshipResponse",
+        "body": {
+          "id": "0193f0a0-0000-7000-8000-f00000000001",
+          "name": "Northside",
+          "description": "We meet on Sundays after service.",
+          "discoverability": "private",
+          "role": "member",
+          "covenantAcceptedAt": "2026-11-28T12:00:00Z",
+          "isPrimary": true,
+          "activeMemberCount": 7,
+          "operatingGroupCount": 2,
+          "capacity": {
+            "maxActiveMembers": 50,
+            "maxGroupMembers": 15
+          },
+          "myGroup": {
+            "id": "0193f0a0-0000-7000-8000-b00000000001",
+            "name": "Young adults",
+            "memberCount": 2,
+            "isGroupLeader": false
+          }
+        }
+      }
+    },
+    {
+      "name": "get.group_leader",
+      "kind": "success",
+      "contractStatus": "planned",
+      "caller": "lydia",
+      "summary": "Leadership summary: role plus myGroup.isGroupLeader.",
+      "request": {
+        "method": "GET",
+        "path": "/api/v1/fellowships/0193f0a0-0000-7000-8000-f00000000001",
+        "query": {},
+        "body": null
+      },
+      "response": {
+        "status": 200,
+        "model": "portal.serializers.apis.v1.fellowship:FellowshipResponse",
+        "body": {
+          "id": "0193f0a0-0000-7000-8000-f00000000001",
+          "name": "Northside",
+          "description": "We meet on Sundays after service.",
+          "discoverability": "private",
+          "role": "group_leader",
+          "covenantAcceptedAt": "2026-11-28T12:00:00Z",
+          "isPrimary": true,
+          "activeMemberCount": 7,
+          "operatingGroupCount": 2,
+          "capacity": {
+            "maxActiveMembers": 50,
+            "maxGroupMembers": 15
+          },
+          "myGroup": {
+            "id": "0193f0a0-0000-7000-8000-b00000000001",
+            "name": "Young adults",
+            "memberCount": 2,
+            "isGroupLeader": true
+          }
+        }
+      }
+    },
+    {
+      "name": "get.owner_without_group",
+      "kind": "success",
+      "contractStatus": "planned",
+      "caller": "joy",
+      "summary": "An Owner outside every Group still sees Fellowship-wide counts.",
+      "request": {
+        "method": "GET",
+        "path": "/api/v1/fellowships/0193f0a0-0000-7000-8000-f00000000001",
+        "query": {},
+        "body": null
+      },
+      "response": {
+        "status": 200,
+        "model": "portal.serializers.apis.v1.fellowship:FellowshipResponse",
+        "body": {
+          "id": "0193f0a0-0000-7000-8000-f00000000001",
+          "name": "Northside",
+          "description": "We meet on Sundays after service.",
+          "discoverability": "private",
+          "role": "owner",
+          "covenantAcceptedAt": "2026-11-28T12:00:00Z",
+          "isPrimary": true,
+          "activeMemberCount": 7,
+          "operatingGroupCount": 2,
+          "capacity": {
+            "maxActiveMembers": 50,
+            "maxGroupMembers": 15
+          },
+          "myGroup": null
+        }
+      }
+    },
+    {
+      "name": "list.switcher",
+      "kind": "success",
+      "contractStatus": "planned",
+      "caller": "mark",
+      "summary": "The switcher list carries the same metadata for each Fellowship.",
+      "request": {
+        "method": "GET",
+        "path": "/api/v1/fellowships",
+        "query": {},
+        "body": null
+      },
+      "response": {
+        "status": 200,
+        "model": "portal.serializers.apis.v1.fellowship:FellowshipListResponse",
+        "body": {
+          "items": [
+            {
+              "id": "0193f0a0-0000-7000-8000-f00000000001",
+              "name": "Northside",
+              "description": "We meet on Sundays after service.",
+              "discoverability": "private",
+              "role": "member",
+              "covenantAcceptedAt": "2026-11-28T12:00:00Z",
+              "isPrimary": true,
+              "activeMemberCount": 7,
+              "operatingGroupCount": 2,
+              "capacity": {
+                "maxActiveMembers": 50,
+                "maxGroupMembers": 15
+              },
+              "myGroup": {
+                "id": "0193f0a0-0000-7000-8000-b00000000001",
+                "name": "Young adults",
+                "memberCount": 2,
+                "isGroupLeader": false
+              }
+            },
+            {
+              "id": "0193f0a0-0000-7000-8000-f00000000002",
+              "name": "Riverside",
+              "description": null,
+              "discoverability": "private",
+              "role": "member",
+              "covenantAcceptedAt": "2026-11-28T12:00:00Z",
+              "isPrimary": false,
+              "activeMemberCount": 12,
+              "operatingGroupCount": 1,
+              "capacity": {
+                "maxActiveMembers": 50,
+                "maxGroupMembers": 15
+              },
+              "myGroup": null
+            }
+          ],
+          "primaryFellowshipId": "0193f0a0-0000-7000-8000-f00000000001"
+        }
+      }
+    },
+    {
+      "name": "get.new_fellowship_without_groups",
+      "kind": "empty",
+      "contractStatus": "planned",
+      "caller": "joy",
+      "summary": "No Groups is valid: operatingGroupCount 0 and capacity still present.",
+      "request": {
+        "method": "GET",
+        "path": "/api/v1/fellowships/0193f0a0-0000-7000-8000-f00000000003",
+        "query": {},
+        "body": null
+      },
+      "response": {
+        "status": 200,
+        "model": "portal.serializers.apis.v1.fellowship:FellowshipResponse",
+        "body": {
+          "id": "0193f0a0-0000-7000-8000-f00000000003",
+          "name": "Hillside",
+          "description": null,
+          "discoverability": "private",
+          "role": "owner",
+          "covenantAcceptedAt": "2026-11-28T12:00:00Z",
+          "isPrimary": true,
+          "activeMemberCount": 1,
+          "operatingGroupCount": 0,
+          "capacity": {
+            "maxActiveMembers": 50,
+            "maxGroupMembers": 15
+          },
+          "myGroup": null
+        }
+      }
+    },
+    {
+      "name": "get.unassigned_member",
+      "kind": "empty",
+      "contractStatus": "planned",
+      "caller": "grace",
+      "summary": "Unassigned: myGroup is null, counts are still the whole Fellowship.",
+      "request": {
+        "method": "GET",
+        "path": "/api/v1/fellowships/0193f0a0-0000-7000-8000-f00000000001",
+        "query": {},
+        "body": null
+      },
+      "response": {
+        "status": 200,
+        "model": "portal.serializers.apis.v1.fellowship:FellowshipResponse",
+        "body": {
+          "id": "0193f0a0-0000-7000-8000-f00000000001",
+          "name": "Northside",
+          "description": "We meet on Sundays after service.",
+          "discoverability": "private",
+          "role": "member",
+          "covenantAcceptedAt": "2026-11-28T12:00:00Z",
+          "isPrimary": true,
+          "activeMemberCount": 7,
+          "operatingGroupCount": 2,
+          "capacity": {
+            "maxActiveMembers": 50,
+            "maxGroupMembers": 15
+          },
+          "myGroup": null
+        }
+      }
+    },
+    {
+      "name": "get.non_member_denied",
+      "kind": "denied",
+      "contractStatus": "implemented",
+      "caller": "ruth",
+      "summary": "Not (or no longer) a member.",
+      "request": {
+        "method": "GET",
+        "path": "/api/v1/fellowships/0193f0a0-0000-7000-8000-f00000000001",
+        "query": {},
+        "body": null
+      },
+      "response": {
+        "status": 403,
+        "body": {
+          "detail": "Fellowship is not accessible",
+          "error_code": "FELLOWSHIP_NOT_MEMBER"
+        }
+      }
+    },
+    {
+      "name": "get.after_capacity_setting_change",
+      "kind": "stale",
+      "contractStatus": "planned",
+      "caller": "mark",
+      "summary": "Platform raised fellowship.max_active_members to 60; the next read shows it. Never hard-code 50/15.",
+      "request": {
+        "method": "GET",
+        "path": "/api/v1/fellowships/0193f0a0-0000-7000-8000-f00000000001",
+        "query": {},
+        "body": null
+      },
+      "response": {
+        "status": 200,
+        "model": "portal.serializers.apis.v1.fellowship:FellowshipResponse",
+        "body": {
+          "id": "0193f0a0-0000-7000-8000-f00000000001",
+          "name": "Northside",
+          "description": "We meet on Sundays after service.",
+          "discoverability": "private",
+          "role": "member",
+          "covenantAcceptedAt": "2026-11-28T12:00:00Z",
+          "isPrimary": true,
+          "activeMemberCount": 7,
+          "operatingGroupCount": 2,
+          "capacity": {
+            "maxActiveMembers": 60,
+            "maxGroupMembers": 15
+          },
+          "myGroup": {
+            "id": "0193f0a0-0000-7000-8000-b00000000001",
+            "name": "Young adults",
+            "memberCount": 2,
+            "isGroupLeader": false
+          }
+        }
+      }
+    },
+    {
+      "name": "get.after_removed_from_group",
+      "kind": "stale",
+      "contractStatus": "planned",
+      "caller": "mark",
+      "summary": "Mark was taken out of his Group; myGroup is null on the next read.",
+      "request": {
+        "method": "GET",
+        "path": "/api/v1/fellowships/0193f0a0-0000-7000-8000-f00000000001",
+        "query": {},
+        "body": null
+      },
+      "response": {
+        "status": 200,
+        "model": "portal.serializers.apis.v1.fellowship:FellowshipResponse",
+        "body": {
+          "id": "0193f0a0-0000-7000-8000-f00000000001",
+          "name": "Northside",
+          "description": "We meet on Sundays after service.",
+          "discoverability": "private",
+          "role": "member",
+          "covenantAcceptedAt": "2026-11-28T12:00:00Z",
+          "isPrimary": true,
+          "activeMemberCount": 7,
+          "operatingGroupCount": 2,
+          "capacity": {
+            "maxActiveMembers": 50,
+            "maxGroupMembers": 15
+          },
+          "myGroup": null
+        }
+      }
+    }
+  ]
+}

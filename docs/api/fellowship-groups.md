@@ -9,7 +9,7 @@ Every route needs a signed-in End user (`Authorization: Bearer …`). Responses 
 - **Roles.** A Fellowship has one `owner`. `admin`, `group_leader`, and `member` may be plural. Roles come only from the server. Nobody can grant a role to themselves, and no request carries the caller's role.
 - **One Group per person.** Each member belongs to at most one Group in a Fellowship. A member with no Group is an **Unassigned Member**. That is a normal state: every admission starts there.
 - **Group Leader responsibility.** A `group_leader` always belongs to a Group. An `owner` or `admin` does not need a Group. If an Owner or Admin is in a Group, they also lead it: `isGroupLeader: true` while `role` stays `owner`/`admin`.
-- **Visibility.** Any member of the Fellowship can read the Member list, the Group list, and Group details. Owners and Admins see every Group without joining any. Filters only narrow this view. An id from another Fellowship never matches.
+- **Visibility.** Any member of the Fellowship can read the Member list, the Group list, and Group details. Owners and Admins see every Group without joining any. Filters only narrow this view. An id from another Fellowship never matches. **Planned (ROO-190):** Group Leaders and Members will see only their own Group, and Unassigned Members none. See [fellowship-prototype-gaps.md](fellowship-prototype-gaps.md#directory-visibility-roo-190).
 - **Who may change what.**
 
   | Operation | Owner | Admin | Group Leader | Member |

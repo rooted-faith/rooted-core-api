@@ -1,0 +1,127 @@
+{
+  "fellowships": {
+    "northside": {
+      "id": "0193f0a0-0000-7000-8000-f00000000001",
+      "name": "Northside"
+    },
+    "riverside": {
+      "id": "0193f0a0-0000-7000-8000-f00000000002",
+      "name": "Riverside"
+    },
+    "new": {
+      "id": "0193f0a0-0000-7000-8000-f00000000003",
+      "name": "Hillside"
+    }
+  },
+  "users": {
+    "joy": {
+      "id": "0193f0a0-0000-7000-8000-a00000000001",
+      "displayName": "Joy",
+      "role": "owner",
+      "group": null
+    },
+    "tim": {
+      "id": "0193f0a0-0000-7000-8000-a00000000002",
+      "displayName": "Tim",
+      "role": "admin",
+      "group": null
+    },
+    "lydia": {
+      "id": "0193f0a0-0000-7000-8000-a00000000003",
+      "displayName": "Lydia",
+      "role": "group_leader",
+      "group": "A"
+    },
+    "mark": {
+      "id": "0193f0a0-0000-7000-8000-a00000000004",
+      "displayName": "Mark",
+      "role": "member",
+      "group": "A"
+    },
+    "grace": {
+      "id": "0193f0a0-0000-7000-8000-a00000000005",
+      "displayName": "Grace",
+      "role": "member",
+      "group": null
+    },
+    "paul": {
+      "id": "0193f0a0-0000-7000-8000-a00000000006",
+      "displayName": "Paul",
+      "role": "group_leader",
+      "group": "B"
+    },
+    "anna": {
+      "id": "0193f0a0-0000-7000-8000-a00000000007",
+      "displayName": "Anna",
+      "role": "member",
+      "group": "B"
+    },
+    "ruth": {
+      "id": "0193f0a0-0000-7000-8000-a00000000008",
+      "displayName": "Ruth",
+      "role": null,
+      "group": null
+    }
+  },
+  "groups": {
+    "A": {
+      "id": "0193f0a0-0000-7000-8000-b00000000001",
+      "name": "Young adults",
+      "status": "active"
+    },
+    "B": {
+      "id": "0193f0a0-0000-7000-8000-b00000000002",
+      "name": "Couples",
+      "status": "active"
+    },
+    "C": {
+      "id": "0193f0a0-0000-7000-8000-b00000000003",
+      "name": "Students 2025",
+      "status": "archived"
+    }
+  },
+  "invitations": {
+    "named": {
+      "id": "0193f0a0-0000-7000-8000-c00000000001"
+    },
+    "permanent": {
+      "id": "0193f0a0-0000-7000-8000-c00000000002"
+    }
+  },
+  "publications": {
+    "fellowshipWidePost": {
+      "id": "0193f0a0-0000-7000-8000-d00000000001"
+    },
+    "groupAAnnouncement": {
+      "id": "0193f0a0-0000-7000-8000-d00000000002"
+    },
+    "groupCArchivedPost": {
+      "id": "0193f0a0-0000-7000-8000-d00000000003"
+    },
+    "markPrayer": {
+      "id": "0193f0a0-0000-7000-8000-d00000000004"
+    },
+    "markOldGroupAPost": {
+      "id": "0193f0a0-0000-7000-8000-d00000000005"
+    },
+    "lydiaGroupAPost": {
+      "id": "0193f0a0-0000-7000-8000-d00000000006"
+    }
+  },
+  "reports": {
+    "privacy": {
+      "id": "0193f0a0-0000-7000-8000-e00000000001"
+    }
+  },
+  "careRequests": {
+    "mark": {
+      "id": "0193f0a0-0000-7000-8000-e00000000101"
+    }
+  },
+  "adminUsers": {
+    "moderator": {
+      "id": "0193f0a0-0000-7000-8000-e00000000201"
+    }
+  },
+  "notes": "Northside has 7 active members: Joy (Owner, no Group), Tim (Admin, no Group), Lydia (Group Leader) and Mark in Young adults, Paul (Group Leader) and Anna in Couples, Grace unassigned. Students 2025 is archived. Ruth is not a member. Capacity settings are 50 per Fellowship and 15 per Group."
+}

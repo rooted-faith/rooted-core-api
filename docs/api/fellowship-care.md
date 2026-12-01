@@ -30,7 +30,9 @@ Every route needs a signed-in End user (`Authorization: Bearer …`). Responses 
 
 ## Errors
 
-| Status | `errorCode` | When |
+The usual error envelope: `{"detail": "…", "error_code": "…"}`.
+
+| Status | `error_code` | When |
 | --- | --- | --- |
 | 400 | `FELLOWSHIP_INVALID_CARE_STATUS` | Tracking status is not `pending`, `following_up`, or `completed` |
 | 403 | `FELLOWSHIP_NOT_MEMBER` | The caller is not a current member of this Fellowship |
@@ -124,6 +126,8 @@ POST /api/v1/fellowships/{fellowshipId}/care/members/{userId}/acknowledgement
 No body. Records the first acknowledging manager and time. The request stays `open`. Response `200` with the care record.
 
 ### Identify a need or change tracking
+
+**Planned (ROO-194):** clearing tracking back to none. See [fellowship-prototype-gaps.md](fellowship-prototype-gaps.md#clear-care-tracking-roo-194).
 
 ```
 PUT /api/v1/fellowships/{fellowshipId}/care/members/{userId}/tracking

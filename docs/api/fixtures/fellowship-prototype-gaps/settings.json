@@ -1,0 +1,389 @@
+{
+  "area": "settings",
+  "tickets": [
+    "ROO-191"
+  ],
+  "cases": [
+    {
+      "name": "update.owner_changes_all",
+      "kind": "success",
+      "contractStatus": "planned",
+      "caller": "joy",
+      "summary": "Owner/Admin update name, description, and discoverability in one PATCH. Omitted fields stay as they are.",
+      "request": {
+        "method": "PATCH",
+        "path": "/api/v1/fellowships/0193f0a0-0000-7000-8000-f00000000001",
+        "query": {},
+        "body": {
+          "name": "Northside Church",
+          "description": "Young families near the river.",
+          "discoverability": "public"
+        }
+      },
+      "response": {
+        "status": 200,
+        "model": "portal.serializers.apis.v1.fellowship:FellowshipResponse",
+        "body": {
+          "id": "0193f0a0-0000-7000-8000-f00000000001",
+          "name": "Northside Church",
+          "description": "Young families near the river.",
+          "discoverability": "public",
+          "role": "owner",
+          "covenantAcceptedAt": "2026-11-28T12:00:00Z",
+          "isPrimary": true,
+          "activeMemberCount": 7,
+          "operatingGroupCount": 2,
+          "capacity": {
+            "maxActiveMembers": 50,
+            "maxGroupMembers": 15
+          },
+          "myGroup": null
+        }
+      }
+    },
+    {
+      "name": "update.admin_changes_description_only",
+      "kind": "success",
+      "contractStatus": "planned",
+      "caller": "tim",
+      "summary": "Only description is sent; name and discoverability stay.",
+      "request": {
+        "method": "PATCH",
+        "path": "/api/v1/fellowships/0193f0a0-0000-7000-8000-f00000000001",
+        "query": {},
+        "body": {
+          "description": "  We meet on Sundays after service.  "
+        }
+      },
+      "response": {
+        "status": 200,
+        "model": "portal.serializers.apis.v1.fellowship:FellowshipResponse",
+        "body": {
+          "id": "0193f0a0-0000-7000-8000-f00000000001",
+          "name": "Northside",
+          "description": "We meet on Sundays after service.",
+          "discoverability": "private",
+          "role": "admin",
+          "covenantAcceptedAt": "2026-11-28T12:00:00Z",
+          "isPrimary": true,
+          "activeMemberCount": 7,
+          "operatingGroupCount": 2,
+          "capacity": {
+            "maxActiveMembers": 50,
+            "maxGroupMembers": 15
+          },
+          "myGroup": null
+        }
+      }
+    },
+    {
+      "name": "create.with_description",
+      "kind": "success",
+      "contractStatus": "planned",
+      "caller": "joy",
+      "summary": "Create accepts an optional description.",
+      "request": {
+        "method": "POST",
+        "path": "/api/v1/fellowships",
+        "query": {},
+        "body": {
+          "name": "Hillside",
+          "description": "A new plant.",
+          "discoverability": "private",
+          "covenant_accepted": true
+        }
+      },
+      "response": {
+        "status": 200,
+        "model": "portal.serializers.apis.v1.fellowship:FellowshipResponse",
+        "body": {
+          "id": "0193f0a0-0000-7000-8000-f00000000003",
+          "name": "Hillside",
+          "description": "A new plant.",
+          "discoverability": "private",
+          "role": "owner",
+          "covenantAcceptedAt": "2026-11-28T12:00:00Z",
+          "isPrimary": false,
+          "activeMemberCount": 1,
+          "operatingGroupCount": 0,
+          "capacity": {
+            "maxActiveMembers": 50,
+            "maxGroupMembers": 15
+          },
+          "myGroup": null
+        }
+      }
+    },
+    {
+      "name": "get.member_reads_description",
+      "kind": "success",
+      "contractStatus": "planned",
+      "caller": "mark",
+      "summary": "Every member reads the description.",
+      "request": {
+        "method": "GET",
+        "path": "/api/v1/fellowships/0193f0a0-0000-7000-8000-f00000000001",
+        "query": {},
+        "body": null
+      },
+      "response": {
+        "status": 200,
+        "model": "portal.serializers.apis.v1.fellowship:FellowshipResponse",
+        "body": {
+          "id": "0193f0a0-0000-7000-8000-f00000000001",
+          "name": "Northside",
+          "description": "We meet on Sundays after service.",
+          "discoverability": "private",
+          "role": "member",
+          "covenantAcceptedAt": "2026-11-28T12:00:00Z",
+          "isPrimary": true,
+          "activeMemberCount": 7,
+          "operatingGroupCount": 2,
+          "capacity": {
+            "maxActiveMembers": 50,
+            "maxGroupMembers": 15
+          },
+          "myGroup": {
+            "id": "0193f0a0-0000-7000-8000-b00000000001",
+            "name": "Young adults",
+            "memberCount": 2,
+            "isGroupLeader": false
+          }
+        }
+      }
+    },
+    {
+      "name": "invitation_preview.shows_description",
+      "kind": "success",
+      "contractStatus": "planned",
+      "caller": "ruth",
+      "summary": "Invitees see the introduction before joining. The invitation's own name is never shown to them.",
+      "request": {
+        "method": "GET",
+        "path": "/api/v1/fellowship-invitations/q3V-named-token",
+        "query": {},
+        "body": null
+      },
+      "response": {
+        "status": 200,
+        "model": "portal.serializers.apis.v1.fellowship_admission:InvitationPreviewResponse",
+        "body": {
+          "fellowshipId": "0193f0a0-0000-7000-8000-f00000000001",
+          "fellowshipName": "Northside",
+          "fellowshipDescription": "We meet on Sundays after service.",
+          "admissionPolicy": "direct",
+          "expiresAt": "2026-12-07T09:00:00Z",
+          "viewerState": "can_join"
+        }
+      }
+    },
+    {
+      "name": "update.clear_description",
+      "kind": "empty",
+      "contractStatus": "planned",
+      "caller": "joy",
+      "summary": "null, or a value blank after trimming, clears the description.",
+      "request": {
+        "method": "PATCH",
+        "path": "/api/v1/fellowships/0193f0a0-0000-7000-8000-f00000000001",
+        "query": {},
+        "body": {
+          "description": ""
+        }
+      },
+      "response": {
+        "status": 200,
+        "model": "portal.serializers.apis.v1.fellowship:FellowshipResponse",
+        "body": {
+          "id": "0193f0a0-0000-7000-8000-f00000000001",
+          "name": "Northside",
+          "description": null,
+          "discoverability": "private",
+          "role": "owner",
+          "covenantAcceptedAt": "2026-11-28T12:00:00Z",
+          "isPrimary": true,
+          "activeMemberCount": 7,
+          "operatingGroupCount": 2,
+          "capacity": {
+            "maxActiveMembers": 50,
+            "maxGroupMembers": 15
+          },
+          "myGroup": null
+        }
+      }
+    },
+    {
+      "name": "get.legacy_fellowship_without_description",
+      "kind": "empty",
+      "contractStatus": "planned",
+      "caller": "mark",
+      "summary": "Fellowships created before ROO-191 read description: null.",
+      "request": {
+        "method": "GET",
+        "path": "/api/v1/fellowships/0193f0a0-0000-7000-8000-f00000000001",
+        "query": {},
+        "body": null
+      },
+      "response": {
+        "status": 200,
+        "model": "portal.serializers.apis.v1.fellowship:FellowshipResponse",
+        "body": {
+          "id": "0193f0a0-0000-7000-8000-f00000000001",
+          "name": "Northside",
+          "description": null,
+          "discoverability": "private",
+          "role": "member",
+          "covenantAcceptedAt": "2026-11-28T12:00:00Z",
+          "isPrimary": true,
+          "activeMemberCount": 7,
+          "operatingGroupCount": 2,
+          "capacity": {
+            "maxActiveMembers": 50,
+            "maxGroupMembers": 15
+          },
+          "myGroup": {
+            "id": "0193f0a0-0000-7000-8000-b00000000001",
+            "name": "Young adults",
+            "memberCount": 2,
+            "isGroupLeader": false
+          }
+        }
+      }
+    },
+    {
+      "name": "invitation_preview.without_description",
+      "kind": "empty",
+      "contractStatus": "planned",
+      "caller": "ruth",
+      "summary": "No description: fellowshipDescription is null; show the name only.",
+      "request": {
+        "method": "GET",
+        "path": "/api/v1/fellowship-invitations/q3V-named-token",
+        "query": {},
+        "body": null
+      },
+      "response": {
+        "status": 200,
+        "model": "portal.serializers.apis.v1.fellowship_admission:InvitationPreviewResponse",
+        "body": {
+          "fellowshipId": "0193f0a0-0000-7000-8000-f00000000001",
+          "fellowshipName": "Northside",
+          "fellowshipDescription": null,
+          "admissionPolicy": "direct",
+          "expiresAt": "2026-12-07T09:00:00Z",
+          "viewerState": "can_join"
+        }
+      }
+    },
+    {
+      "name": "update.group_leader_denied",
+      "kind": "denied",
+      "contractStatus": "planned",
+      "caller": "lydia",
+      "summary": "Group Leaders and Members cannot change settings.",
+      "request": {
+        "method": "PATCH",
+        "path": "/api/v1/fellowships/0193f0a0-0000-7000-8000-f00000000001",
+        "query": {},
+        "body": {
+          "name": "Lydia's Fellowship"
+        }
+      },
+      "response": {
+        "status": 403,
+        "body": {
+          "detail": "Only Owners and Admins can change Fellowship settings",
+          "error_code": "FELLOWSHIP_PERMISSION_DENIED"
+        }
+      }
+    },
+    {
+      "name": "update.after_demotion",
+      "kind": "stale",
+      "contractStatus": "planned",
+      "caller": "tim",
+      "summary": "Tim was demoted to member while the settings form was open; the save is refused.",
+      "request": {
+        "method": "PATCH",
+        "path": "/api/v1/fellowships/0193f0a0-0000-7000-8000-f00000000001",
+        "query": {},
+        "body": {
+          "description": "Old draft"
+        }
+      },
+      "response": {
+        "status": 403,
+        "body": {
+          "detail": "Only Owners and Admins can change Fellowship settings",
+          "error_code": "FELLOWSHIP_PERMISSION_DENIED"
+        }
+      }
+    },
+    {
+      "name": "update.after_leaving",
+      "kind": "stale",
+      "contractStatus": "planned",
+      "caller": "grace",
+      "summary": "A departed user's save is refused as a non-member.",
+      "request": {
+        "method": "PATCH",
+        "path": "/api/v1/fellowships/0193f0a0-0000-7000-8000-f00000000001",
+        "query": {},
+        "body": {
+          "name": "Northside"
+        }
+      },
+      "response": {
+        "status": 403,
+        "body": {
+          "detail": "Fellowship is not accessible",
+          "error_code": "FELLOWSHIP_NOT_MEMBER"
+        }
+      }
+    },
+    {
+      "name": "update.after_dissolution",
+      "kind": "stale",
+      "contractStatus": "planned",
+      "caller": "joy",
+      "summary": "The Fellowship was dissolved on another device.",
+      "request": {
+        "method": "PATCH",
+        "path": "/api/v1/fellowships/0193f0a0-0000-7000-8000-f00000000001",
+        "query": {},
+        "body": {
+          "name": "Northside"
+        }
+      },
+      "response": {
+        "status": 404,
+        "body": {
+          "detail": "Fellowship not found",
+          "error_code": "FELLOWSHIP_NOT_FOUND"
+        }
+      }
+    },
+    {
+      "name": "update.invalid_discoverability",
+      "kind": "invalid",
+      "contractStatus": "planned",
+      "caller": "joy",
+      "summary": "Same code create already uses.",
+      "request": {
+        "method": "PATCH",
+        "path": "/api/v1/fellowships/0193f0a0-0000-7000-8000-f00000000001",
+        "query": {},
+        "body": {
+          "discoverability": "secret"
+        }
+      },
+      "response": {
+        "status": 400,
+        "body": {
+          "detail": "discoverability must be public or private",
+          "error_code": "FELLOWSHIP_INVALID_DISCOVERABILITY"
+        }
+      }
+    }
+  ]
+}

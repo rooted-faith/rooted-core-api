@@ -1,0 +1,236 @@
+{
+  "area": "care",
+  "tickets": [
+    "ROO-194"
+  ],
+  "cases": [
+    {
+      "name": "clear.keeps_request",
+      "kind": "success",
+      "contractStatus": "planned",
+      "caller": "lydia",
+      "summary": "Clearing returns tracking to none. The open request and its acknowledgement stay as they were. No notification is sent.",
+      "request": {
+        "method": "DELETE",
+        "path": "/api/v1/fellowships/0193f0a0-0000-7000-8000-f00000000001/care/members/0193f0a0-0000-7000-8000-a00000000004/tracking",
+        "query": {},
+        "body": null
+      },
+      "response": {
+        "status": 200,
+        "model": "portal.serializers.apis.v1.fellowship_care:CareRecordResponse",
+        "body": {
+          "userId": "0193f0a0-0000-7000-8000-a00000000004",
+          "displayName": "Mark",
+          "groupId": "0193f0a0-0000-7000-8000-b00000000001",
+          "request": {
+            "id": "0193f0a0-0000-7000-8000-e00000000101",
+            "status": "open",
+            "requestedAt": "2026-11-30T09:00:00Z",
+            "acknowledgedAt": "2026-11-30T10:00:00Z",
+            "acknowledgedByUserId": "0193f0a0-0000-7000-8000-a00000000003"
+          },
+          "tracking": null
+        }
+      }
+    },
+    {
+      "name": "track.after_clear_starts_fresh",
+      "kind": "success",
+      "contractStatus": "planned",
+      "caller": "lydia",
+      "summary": "Tracking again after a clear identifies anew: identified* is the new first write.",
+      "request": {
+        "method": "PUT",
+        "path": "/api/v1/fellowships/0193f0a0-0000-7000-8000-f00000000001/care/members/0193f0a0-0000-7000-8000-a00000000004/tracking",
+        "query": {},
+        "body": {
+          "status": "pending"
+        }
+      },
+      "response": {
+        "status": 200,
+        "model": "portal.serializers.apis.v1.fellowship_care:CareRecordResponse",
+        "body": {
+          "userId": "0193f0a0-0000-7000-8000-a00000000004",
+          "displayName": "Mark",
+          "groupId": "0193f0a0-0000-7000-8000-b00000000001",
+          "request": {
+            "id": "0193f0a0-0000-7000-8000-e00000000101",
+            "status": "open",
+            "requestedAt": "2026-11-30T09:00:00Z",
+            "acknowledgedAt": "2026-11-30T10:00:00Z",
+            "acknowledgedByUserId": "0193f0a0-0000-7000-8000-a00000000003"
+          },
+          "tracking": {
+            "status": "pending",
+            "identifiedAt": "2026-11-30T11:00:00Z",
+            "identifiedByUserId": "0193f0a0-0000-7000-8000-a00000000003",
+            "updatedAt": "2026-11-30T11:00:00Z",
+            "updatedByUserId": "0193f0a0-0000-7000-8000-a00000000003"
+          }
+        }
+      }
+    },
+    {
+      "name": "own_request.unchanged_for_member",
+      "kind": "success",
+      "contractStatus": "implemented",
+      "caller": "mark",
+      "summary": "The member's own view never shows tracking, so clearing changes nothing for them.",
+      "request": {
+        "method": "GET",
+        "path": "/api/v1/fellowships/0193f0a0-0000-7000-8000-f00000000001/care/request",
+        "query": {},
+        "body": null
+      },
+      "response": {
+        "status": 200,
+        "model": "portal.serializers.apis.v1.fellowship_care:MyCareRequestResponse",
+        "body": {
+          "request": {
+            "id": "0193f0a0-0000-7000-8000-e00000000101",
+            "status": "open",
+            "requestedAt": "2026-11-30T09:00:00Z",
+            "acknowledgedAt": "2026-11-30T10:00:00Z",
+            "acknowledgedByUserId": "0193f0a0-0000-7000-8000-a00000000003"
+          }
+        }
+      }
+    },
+    {
+      "name": "clear.retry_is_idempotent",
+      "kind": "empty",
+      "contractStatus": "planned",
+      "caller": "lydia",
+      "summary": "Clearing when there is no tracking answers 200 with the same record.",
+      "request": {
+        "method": "DELETE",
+        "path": "/api/v1/fellowships/0193f0a0-0000-7000-8000-f00000000001/care/members/0193f0a0-0000-7000-8000-a00000000004/tracking",
+        "query": {},
+        "body": null
+      },
+      "response": {
+        "status": 200,
+        "model": "portal.serializers.apis.v1.fellowship_care:CareRecordResponse",
+        "body": {
+          "userId": "0193f0a0-0000-7000-8000-a00000000004",
+          "displayName": "Mark",
+          "groupId": "0193f0a0-0000-7000-8000-b00000000001",
+          "request": {
+            "id": "0193f0a0-0000-7000-8000-e00000000101",
+            "status": "open",
+            "requestedAt": "2026-11-30T09:00:00Z",
+            "acknowledgedAt": "2026-11-30T10:00:00Z",
+            "acknowledgedByUserId": "0193f0a0-0000-7000-8000-a00000000003"
+          },
+          "tracking": null
+        }
+      }
+    },
+    {
+      "name": "clear.no_request_no_tracking",
+      "kind": "empty",
+      "contractStatus": "planned",
+      "caller": "joy",
+      "summary": "Both sides empty: request and tracking are null.",
+      "request": {
+        "method": "DELETE",
+        "path": "/api/v1/fellowships/0193f0a0-0000-7000-8000-f00000000001/care/members/0193f0a0-0000-7000-8000-a00000000005/tracking",
+        "query": {},
+        "body": null
+      },
+      "response": {
+        "status": 200,
+        "model": "portal.serializers.apis.v1.fellowship_care:CareRecordResponse",
+        "body": {
+          "userId": "0193f0a0-0000-7000-8000-a00000000005",
+          "displayName": "Grace",
+          "groupId": null,
+          "request": null,
+          "tracking": null
+        }
+      }
+    },
+    {
+      "name": "clear.other_group_denied",
+      "kind": "denied",
+      "contractStatus": "planned",
+      "caller": "paul",
+      "summary": "A Group Leader manages only the Group they lead.",
+      "request": {
+        "method": "DELETE",
+        "path": "/api/v1/fellowships/0193f0a0-0000-7000-8000-f00000000001/care/members/0193f0a0-0000-7000-8000-a00000000004/tracking",
+        "query": {},
+        "body": null
+      },
+      "response": {
+        "status": 403,
+        "body": {
+          "detail": "Not allowed to manage this member's care",
+          "error_code": "FELLOWSHIP_PERMISSION_DENIED"
+        }
+      }
+    },
+    {
+      "name": "clear.self_denied",
+      "kind": "denied",
+      "contractStatus": "planned",
+      "caller": "lydia",
+      "summary": "Nobody manages their own care.",
+      "request": {
+        "method": "DELETE",
+        "path": "/api/v1/fellowships/0193f0a0-0000-7000-8000-f00000000001/care/members/0193f0a0-0000-7000-8000-a00000000003/tracking",
+        "query": {},
+        "body": null
+      },
+      "response": {
+        "status": 403,
+        "body": {
+          "detail": "Not allowed to manage this member's care",
+          "error_code": "FELLOWSHIP_PERMISSION_DENIED"
+        }
+      }
+    },
+    {
+      "name": "clear.after_member_left",
+      "kind": "stale",
+      "contractStatus": "planned",
+      "caller": "lydia",
+      "summary": "Mark left the Fellowship; his care records left every view.",
+      "request": {
+        "method": "DELETE",
+        "path": "/api/v1/fellowships/0193f0a0-0000-7000-8000-f00000000001/care/members/0193f0a0-0000-7000-8000-a00000000004/tracking",
+        "query": {},
+        "body": null
+      },
+      "response": {
+        "status": 404,
+        "body": {
+          "detail": "Member not found",
+          "error_code": "FELLOWSHIP_MEMBER_NOT_FOUND"
+        }
+      }
+    },
+    {
+      "name": "clear.after_member_transferred",
+      "kind": "stale",
+      "contractStatus": "planned",
+      "caller": "lydia",
+      "summary": "Mark moved to Couples; Lydia no longer manages him.",
+      "request": {
+        "method": "DELETE",
+        "path": "/api/v1/fellowships/0193f0a0-0000-7000-8000-f00000000001/care/members/0193f0a0-0000-7000-8000-a00000000004/tracking",
+        "query": {},
+        "body": null
+      },
+      "response": {
+        "status": 403,
+        "body": {
+          "detail": "Not allowed to manage this member's care",
+          "error_code": "FELLOWSHIP_PERMISSION_DENIED"
+        }
+      }
+    }
+  ]
+}

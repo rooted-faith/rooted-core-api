@@ -1,0 +1,258 @@
+{
+  "area": "reports",
+  "tickets": [
+    "ROO-196",
+    "ROO-198"
+  ],
+  "cases": [
+    {
+      "name": "submit.privacy_disclosure",
+      "kind": "success",
+      "contractStatus": "planned",
+      "caller": "mark",
+      "summary": "The new reason, shown before other.",
+      "request": {
+        "method": "POST",
+        "path": "/api/v1/fellowships/0193f0a0-0000-7000-8000-f00000000001/publications/0193f0a0-0000-7000-8000-d00000000001/reports",
+        "query": {},
+        "body": {
+          "reason": "privacy_disclosure",
+          "details": "Shares my phone number"
+        }
+      },
+      "response": {
+        "status": 201,
+        "model": "portal.serializers.apis.v1.fellowship_reports:ReportReceiptResponse",
+        "body": {
+          "id": "0193f0a0-0000-7000-8000-e00000000001",
+          "publicationId": "0193f0a0-0000-7000-8000-d00000000001",
+          "reason": "privacy_disclosure",
+          "status": "open",
+          "createdAt": "2026-11-30T10:00:00Z"
+        }
+      }
+    },
+    {
+      "name": "submit.existing_reason",
+      "kind": "success",
+      "contractStatus": "implemented",
+      "caller": "mark",
+      "summary": "Existing reasons keep working.",
+      "request": {
+        "method": "POST",
+        "path": "/api/v1/fellowships/0193f0a0-0000-7000-8000-f00000000001/publications/0193f0a0-0000-7000-8000-d00000000001/reports",
+        "query": {},
+        "body": {
+          "reason": "harassment"
+        }
+      },
+      "response": {
+        "status": 201,
+        "model": "portal.serializers.apis.v1.fellowship_reports:ReportReceiptResponse",
+        "body": {
+          "id": "0193f0a0-0000-7000-8000-e00000000001",
+          "publicationId": "0193f0a0-0000-7000-8000-d00000000001",
+          "reason": "harassment",
+          "status": "open",
+          "createdAt": "2026-11-30T10:00:00Z"
+        }
+      }
+    },
+    {
+      "name": "admin.queue_with_privacy",
+      "kind": "success",
+      "contractStatus": "planned",
+      "caller": "moderator",
+      "summary": "Platform queue item with the new reason.",
+      "request": {
+        "method": "GET",
+        "path": "/admin/api/v1/support/fellowship-reports",
+        "query": {
+          "status": "open",
+          "page": "0",
+          "page_size": "20"
+        },
+        "body": null
+      },
+      "response": {
+        "status": 200,
+        "model": "portal.serializers.admin.v1.fellowship_report:AdminFellowshipReportPages",
+        "body": {
+          "page": 0,
+          "pageSize": 20,
+          "total": 1,
+          "totalPages": 1,
+          "items": [
+            {
+              "id": "0193f0a0-0000-7000-8000-e00000000001",
+              "reason": "privacy_disclosure",
+              "status": "open",
+              "createdAt": "2026-11-30T10:00:00Z",
+              "reviewedAt": null,
+              "target": {
+                "fellowshipId": "0193f0a0-0000-7000-8000-f00000000001",
+                "fellowshipName": "Northside",
+                "publicationId": "0193f0a0-0000-7000-8000-d00000000001",
+                "kind": "post",
+                "status": "active",
+                "audienceScope": "fellowship",
+                "visibility": "internal"
+              },
+              "openReportCount": 1
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "admin.detail_with_privacy",
+      "kind": "success",
+      "contractStatus": "planned",
+      "caller": "moderator",
+      "summary": "Detail keeps the reporter visible to platform reviewers only.",
+      "request": {
+        "method": "GET",
+        "path": "/admin/api/v1/support/fellowship-reports/0193f0a0-0000-7000-8000-e00000000001",
+        "query": {},
+        "body": null
+      },
+      "response": {
+        "status": 200,
+        "model": "portal.serializers.admin.v1.fellowship_report:AdminFellowshipReportDetail",
+        "body": {
+          "id": "0193f0a0-0000-7000-8000-e00000000001",
+          "reason": "privacy_disclosure",
+          "status": "open",
+          "createdAt": "2026-11-30T10:00:00Z",
+          "reviewedAt": null,
+          "target": {
+            "fellowshipId": "0193f0a0-0000-7000-8000-f00000000001",
+            "fellowshipName": "Northside",
+            "publicationId": "0193f0a0-0000-7000-8000-d00000000001",
+            "kind": "post",
+            "status": "active",
+            "audienceScope": "fellowship",
+            "visibility": "internal"
+          },
+          "openReportCount": 1,
+          "details": "Shares my phone number",
+          "reviewNote": null,
+          "reviewedByAdminUserId": null,
+          "reporter": {
+            "userId": "0193f0a0-0000-7000-8000-a00000000004",
+            "displayName": "Mark"
+          },
+          "content": {
+            "title": "Picnic photos",
+            "body": "Picnic photos body.",
+            "lessonDate": null,
+            "author": {
+              "userId": "0193f0a0-0000-7000-8000-a00000000007",
+              "displayName": "Anna"
+            },
+            "audience": {
+              "scope": "fellowship",
+              "groups": [],
+              "visibleToManagers": true
+            },
+            "createdAt": "2026-11-30T09:00:00Z",
+            "editedAt": null,
+            "gathering": null
+          }
+        }
+      }
+    },
+    {
+      "name": "admin.queue_empty",
+      "kind": "empty",
+      "contractStatus": "implemented",
+      "caller": "moderator",
+      "summary": "Nothing to review.",
+      "request": {
+        "method": "GET",
+        "path": "/admin/api/v1/support/fellowship-reports",
+        "query": {
+          "status": "open"
+        },
+        "body": null
+      },
+      "response": {
+        "status": 200,
+        "model": "portal.serializers.admin.v1.fellowship_report:AdminFellowshipReportPages",
+        "body": {
+          "page": 0,
+          "pageSize": 20,
+          "total": 0,
+          "totalPages": 0,
+          "items": []
+        }
+      }
+    },
+    {
+      "name": "submit.own_publication_denied",
+      "kind": "denied",
+      "contractStatus": "implemented",
+      "caller": "anna",
+      "summary": "Authors withdraw instead of reporting.",
+      "request": {
+        "method": "POST",
+        "path": "/api/v1/fellowships/0193f0a0-0000-7000-8000-f00000000001/publications/0193f0a0-0000-7000-8000-d00000000001/reports",
+        "query": {},
+        "body": {
+          "reason": "harassment"
+        }
+      },
+      "response": {
+        "status": 403,
+        "body": {
+          "detail": "Withdraw your own publication instead of reporting it",
+          "error_code": "FELLOWSHIP_OWN_PUBLICATION_REPORT"
+        }
+      }
+    },
+    {
+      "name": "submit.after_withdrawal",
+      "kind": "stale",
+      "contractStatus": "implemented",
+      "caller": "mark",
+      "summary": "The author withdrew the publication after the reader opened it.",
+      "request": {
+        "method": "POST",
+        "path": "/api/v1/fellowships/0193f0a0-0000-7000-8000-f00000000001/publications/0193f0a0-0000-7000-8000-d00000000001/reports",
+        "query": {},
+        "body": {
+          "reason": "harassment"
+        }
+      },
+      "response": {
+        "status": 404,
+        "body": {
+          "detail": "Publication not found",
+          "error_code": "FELLOWSHIP_PUBLICATION_NOT_FOUND"
+        }
+      }
+    },
+    {
+      "name": "submit.unknown_reason",
+      "kind": "invalid",
+      "contractStatus": "implemented",
+      "caller": "mark",
+      "summary": "privacy is not a reason; privacy_disclosure is.",
+      "request": {
+        "method": "POST",
+        "path": "/api/v1/fellowships/0193f0a0-0000-7000-8000-f00000000001/publications/0193f0a0-0000-7000-8000-d00000000001/reports",
+        "query": {},
+        "body": {
+          "reason": "privacy"
+        }
+      },
+      "response": {
+        "status": 400,
+        "body": {
+          "detail": "Unknown report reason",
+          "error_code": "FELLOWSHIP_INVALID_REPORT_REASON"
+        }
+      }
+    }
+  ]
+}

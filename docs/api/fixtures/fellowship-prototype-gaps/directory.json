@@ -1,0 +1,561 @@
+{
+  "area": "directory",
+  "tickets": [
+    "ROO-190"
+  ],
+  "cases": [
+    {
+      "name": "members.owner_sees_fellowship",
+      "kind": "success",
+      "contractStatus": "planned",
+      "caller": "joy",
+      "summary": "Owners and Admins list every member; visibleScope says the list is the whole Fellowship.",
+      "request": {
+        "method": "GET",
+        "path": "/api/v1/fellowships/0193f0a0-0000-7000-8000-f00000000001/members",
+        "query": {},
+        "body": null
+      },
+      "response": {
+        "status": 200,
+        "model": "portal.serializers.apis.v1.fellowship_groups:MemberListResponse",
+        "body": {
+          "items": [
+            {
+              "userId": "0193f0a0-0000-7000-8000-a00000000001",
+              "displayName": "Joy",
+              "role": "owner",
+              "groupId": null,
+              "groupName": null,
+              "isGroupLeader": false,
+              "joinedAt": "2026-11-28T12:00:00Z"
+            },
+            {
+              "userId": "0193f0a0-0000-7000-8000-a00000000002",
+              "displayName": "Tim",
+              "role": "admin",
+              "groupId": null,
+              "groupName": null,
+              "isGroupLeader": false,
+              "joinedAt": "2026-11-28T12:00:00Z"
+            },
+            {
+              "userId": "0193f0a0-0000-7000-8000-a00000000003",
+              "displayName": "Lydia",
+              "role": "group_leader",
+              "groupId": "0193f0a0-0000-7000-8000-b00000000001",
+              "groupName": "Young adults",
+              "isGroupLeader": true,
+              "joinedAt": "2026-11-28T12:00:00Z"
+            },
+            {
+              "userId": "0193f0a0-0000-7000-8000-a00000000006",
+              "displayName": "Paul",
+              "role": "group_leader",
+              "groupId": "0193f0a0-0000-7000-8000-b00000000002",
+              "groupName": "Couples",
+              "isGroupLeader": true,
+              "joinedAt": "2026-11-28T12:00:00Z"
+            },
+            {
+              "userId": "0193f0a0-0000-7000-8000-a00000000007",
+              "displayName": "Anna",
+              "role": "member",
+              "groupId": "0193f0a0-0000-7000-8000-b00000000002",
+              "groupName": "Couples",
+              "isGroupLeader": false,
+              "joinedAt": "2026-11-28T12:00:00Z"
+            },
+            {
+              "userId": "0193f0a0-0000-7000-8000-a00000000005",
+              "displayName": "Grace",
+              "role": "member",
+              "groupId": null,
+              "groupName": null,
+              "isGroupLeader": false,
+              "joinedAt": "2026-11-28T12:00:00Z"
+            },
+            {
+              "userId": "0193f0a0-0000-7000-8000-a00000000004",
+              "displayName": "Mark",
+              "role": "member",
+              "groupId": "0193f0a0-0000-7000-8000-b00000000001",
+              "groupName": "Young adults",
+              "isGroupLeader": false,
+              "joinedAt": "2026-11-28T12:00:00Z"
+            }
+          ],
+          "visibleScope": "fellowship"
+        }
+      }
+    },
+    {
+      "name": "members.member_sees_own_group",
+      "kind": "success",
+      "contractStatus": "planned",
+      "caller": "mark",
+      "summary": "A Member lists only their current operating Group, Owners/Admins outside it included only if they are in it.",
+      "request": {
+        "method": "GET",
+        "path": "/api/v1/fellowships/0193f0a0-0000-7000-8000-f00000000001/members",
+        "query": {},
+        "body": null
+      },
+      "response": {
+        "status": 200,
+        "model": "portal.serializers.apis.v1.fellowship_groups:MemberListResponse",
+        "body": {
+          "items": [
+            {
+              "userId": "0193f0a0-0000-7000-8000-a00000000003",
+              "displayName": "Lydia",
+              "role": "group_leader",
+              "groupId": "0193f0a0-0000-7000-8000-b00000000001",
+              "groupName": "Young adults",
+              "isGroupLeader": true,
+              "joinedAt": "2026-11-28T12:00:00Z"
+            },
+            {
+              "userId": "0193f0a0-0000-7000-8000-a00000000004",
+              "displayName": "Mark",
+              "role": "member",
+              "groupId": "0193f0a0-0000-7000-8000-b00000000001",
+              "groupName": "Young adults",
+              "isGroupLeader": false,
+              "joinedAt": "2026-11-28T12:00:00Z"
+            }
+          ],
+          "visibleScope": "group"
+        }
+      }
+    },
+    {
+      "name": "members.leader_filters_by_name",
+      "kind": "success",
+      "contractStatus": "planned",
+      "caller": "lydia",
+      "summary": "Filters narrow inside the authorized Group.",
+      "request": {
+        "method": "GET",
+        "path": "/api/v1/fellowships/0193f0a0-0000-7000-8000-f00000000001/members",
+        "query": {
+          "name": "mar"
+        },
+        "body": null
+      },
+      "response": {
+        "status": 200,
+        "model": "portal.serializers.apis.v1.fellowship_groups:MemberListResponse",
+        "body": {
+          "items": [
+            {
+              "userId": "0193f0a0-0000-7000-8000-a00000000004",
+              "displayName": "Mark",
+              "role": "member",
+              "groupId": "0193f0a0-0000-7000-8000-b00000000001",
+              "groupName": "Young adults",
+              "isGroupLeader": false,
+              "joinedAt": "2026-11-28T12:00:00Z"
+            }
+          ],
+          "visibleScope": "group"
+        }
+      }
+    },
+    {
+      "name": "groups.member_sees_own_group",
+      "kind": "success",
+      "contractStatus": "planned",
+      "caller": "mark",
+      "summary": "A Member's Group list holds only their own operating Group.",
+      "request": {
+        "method": "GET",
+        "path": "/api/v1/fellowships/0193f0a0-0000-7000-8000-f00000000001/groups",
+        "query": {},
+        "body": null
+      },
+      "response": {
+        "status": 200,
+        "model": "portal.serializers.apis.v1.fellowship_groups:GroupListResponse",
+        "body": {
+          "items": [
+            {
+              "id": "0193f0a0-0000-7000-8000-b00000000001",
+              "fellowshipId": "0193f0a0-0000-7000-8000-f00000000001",
+              "name": "Young adults",
+              "status": "active",
+              "memberCount": 2,
+              "maxMembers": 15,
+              "leaders": [
+                {
+                  "userId": "0193f0a0-0000-7000-8000-a00000000003",
+                  "displayName": "Lydia"
+                }
+              ],
+              "awaitingGroupLeader": false,
+              "createdAt": "2026-11-28T12:00:00Z"
+            }
+          ],
+          "visibleScope": "group"
+        }
+      }
+    },
+    {
+      "name": "groups.owner_sees_all",
+      "kind": "success",
+      "contractStatus": "planned",
+      "caller": "joy",
+      "summary": "Owners and Admins list every Group with status=all.",
+      "request": {
+        "method": "GET",
+        "path": "/api/v1/fellowships/0193f0a0-0000-7000-8000-f00000000001/groups",
+        "query": {
+          "status": "all"
+        },
+        "body": null
+      },
+      "response": {
+        "status": 200,
+        "model": "portal.serializers.apis.v1.fellowship_groups:GroupListResponse",
+        "body": {
+          "items": [
+            {
+              "id": "0193f0a0-0000-7000-8000-b00000000001",
+              "fellowshipId": "0193f0a0-0000-7000-8000-f00000000001",
+              "name": "Young adults",
+              "status": "active",
+              "memberCount": 2,
+              "maxMembers": 15,
+              "leaders": [
+                {
+                  "userId": "0193f0a0-0000-7000-8000-a00000000003",
+                  "displayName": "Lydia"
+                }
+              ],
+              "awaitingGroupLeader": false,
+              "createdAt": "2026-11-28T12:00:00Z"
+            },
+            {
+              "id": "0193f0a0-0000-7000-8000-b00000000002",
+              "fellowshipId": "0193f0a0-0000-7000-8000-f00000000001",
+              "name": "Couples",
+              "status": "active",
+              "memberCount": 2,
+              "maxMembers": 15,
+              "leaders": [
+                {
+                  "userId": "0193f0a0-0000-7000-8000-a00000000006",
+                  "displayName": "Paul"
+                }
+              ],
+              "awaitingGroupLeader": false,
+              "createdAt": "2026-11-28T12:00:00Z"
+            },
+            {
+              "id": "0193f0a0-0000-7000-8000-b00000000003",
+              "fellowshipId": "0193f0a0-0000-7000-8000-f00000000001",
+              "name": "Students 2025",
+              "status": "archived",
+              "memberCount": 0,
+              "maxMembers": 15,
+              "leaders": [],
+              "awaitingGroupLeader": false,
+              "createdAt": "2026-11-28T12:00:00Z"
+            }
+          ],
+          "visibleScope": "fellowship"
+        }
+      }
+    },
+    {
+      "name": "group_detail.member_reads_own_group",
+      "kind": "success",
+      "contractStatus": "implemented",
+      "caller": "mark",
+      "summary": "Own Group detail, unchanged from today.",
+      "request": {
+        "method": "GET",
+        "path": "/api/v1/fellowships/0193f0a0-0000-7000-8000-f00000000001/groups/0193f0a0-0000-7000-8000-b00000000001",
+        "query": {},
+        "body": null
+      },
+      "response": {
+        "status": 200,
+        "model": "portal.serializers.apis.v1.fellowship_groups:GroupDetailResponse",
+        "body": {
+          "id": "0193f0a0-0000-7000-8000-b00000000001",
+          "fellowshipId": "0193f0a0-0000-7000-8000-f00000000001",
+          "name": "Young adults",
+          "status": "active",
+          "memberCount": 2,
+          "maxMembers": 15,
+          "leaders": [
+            {
+              "userId": "0193f0a0-0000-7000-8000-a00000000003",
+              "displayName": "Lydia"
+            }
+          ],
+          "awaitingGroupLeader": false,
+          "createdAt": "2026-11-28T12:00:00Z",
+          "members": [
+            {
+              "userId": "0193f0a0-0000-7000-8000-a00000000003",
+              "displayName": "Lydia",
+              "role": "group_leader",
+              "groupId": "0193f0a0-0000-7000-8000-b00000000001",
+              "groupName": "Young adults",
+              "isGroupLeader": true,
+              "joinedAt": "2026-11-28T12:00:00Z"
+            },
+            {
+              "userId": "0193f0a0-0000-7000-8000-a00000000004",
+              "displayName": "Mark",
+              "role": "member",
+              "groupId": "0193f0a0-0000-7000-8000-b00000000001",
+              "groupName": "Young adults",
+              "isGroupLeader": false,
+              "joinedAt": "2026-11-28T12:00:00Z"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "members.unassigned_sees_none",
+      "kind": "empty",
+      "contractStatus": "planned",
+      "caller": "grace",
+      "summary": "An Unassigned Member gets no directory entries, not even unrelated Groups. Show the 'not in a Group yet' state, not an error.",
+      "request": {
+        "method": "GET",
+        "path": "/api/v1/fellowships/0193f0a0-0000-7000-8000-f00000000001/members",
+        "query": {},
+        "body": null
+      },
+      "response": {
+        "status": 200,
+        "model": "portal.serializers.apis.v1.fellowship_groups:MemberListResponse",
+        "body": {
+          "items": [],
+          "visibleScope": "none"
+        }
+      }
+    },
+    {
+      "name": "groups.unassigned_sees_none",
+      "kind": "empty",
+      "contractStatus": "planned",
+      "caller": "grace",
+      "summary": "An Unassigned Member's Group list is empty.",
+      "request": {
+        "method": "GET",
+        "path": "/api/v1/fellowships/0193f0a0-0000-7000-8000-f00000000001/groups",
+        "query": {},
+        "body": null
+      },
+      "response": {
+        "status": 200,
+        "model": "portal.serializers.apis.v1.fellowship_groups:GroupListResponse",
+        "body": {
+          "items": [],
+          "visibleScope": "none"
+        }
+      }
+    },
+    {
+      "name": "members.filter_outside_scope_is_empty",
+      "kind": "empty",
+      "contractStatus": "planned",
+      "caller": "mark",
+      "summary": "A group_id outside the caller's scope narrows to nothing; it never widens or errors.",
+      "request": {
+        "method": "GET",
+        "path": "/api/v1/fellowships/0193f0a0-0000-7000-8000-f00000000001/members",
+        "query": {
+          "group_id": "0193f0a0-0000-7000-8000-b00000000002"
+        },
+        "body": null
+      },
+      "response": {
+        "status": 200,
+        "model": "portal.serializers.apis.v1.fellowship_groups:MemberListResponse",
+        "body": {
+          "items": [],
+          "visibleScope": "group"
+        }
+      }
+    },
+    {
+      "name": "members.unassigned_filter_for_member_is_empty",
+      "kind": "empty",
+      "contractStatus": "planned",
+      "caller": "mark",
+      "summary": "unassigned=true for a Group-scoped caller is empty.",
+      "request": {
+        "method": "GET",
+        "path": "/api/v1/fellowships/0193f0a0-0000-7000-8000-f00000000001/members",
+        "query": {
+          "unassigned": "true"
+        },
+        "body": null
+      },
+      "response": {
+        "status": 200,
+        "model": "portal.serializers.apis.v1.fellowship_groups:MemberListResponse",
+        "body": {
+          "items": [],
+          "visibleScope": "group"
+        }
+      }
+    },
+    {
+      "name": "group_detail.other_group_denied",
+      "kind": "denied",
+      "contractStatus": "planned",
+      "caller": "mark",
+      "summary": "Another Group of the same Fellowship is a permission refusal, not a not-found.",
+      "request": {
+        "method": "GET",
+        "path": "/api/v1/fellowships/0193f0a0-0000-7000-8000-f00000000001/groups/0193f0a0-0000-7000-8000-b00000000002",
+        "query": {},
+        "body": null
+      },
+      "response": {
+        "status": 403,
+        "body": {
+          "detail": "Group directory is not available to this member",
+          "error_code": "FELLOWSHIP_PERMISSION_DENIED"
+        }
+      }
+    },
+    {
+      "name": "group_detail.unassigned_denied",
+      "kind": "denied",
+      "contractStatus": "planned",
+      "caller": "grace",
+      "summary": "An Unassigned Member reads no Group detail.",
+      "request": {
+        "method": "GET",
+        "path": "/api/v1/fellowships/0193f0a0-0000-7000-8000-f00000000001/groups/0193f0a0-0000-7000-8000-b00000000001",
+        "query": {},
+        "body": null
+      },
+      "response": {
+        "status": 403,
+        "body": {
+          "detail": "Group directory is not available to this member",
+          "error_code": "FELLOWSHIP_PERMISSION_DENIED"
+        }
+      }
+    },
+    {
+      "name": "members.non_member_denied",
+      "kind": "denied",
+      "contractStatus": "implemented",
+      "caller": "ruth",
+      "summary": "Not in this Fellowship.",
+      "request": {
+        "method": "GET",
+        "path": "/api/v1/fellowships/0193f0a0-0000-7000-8000-f00000000001/members",
+        "query": {},
+        "body": null
+      },
+      "response": {
+        "status": 403,
+        "body": {
+          "detail": "Fellowship is not accessible",
+          "error_code": "FELLOWSHIP_NOT_MEMBER"
+        }
+      }
+    },
+    {
+      "name": "group_detail.unknown_group",
+      "kind": "denied",
+      "contractStatus": "implemented",
+      "caller": "joy",
+      "summary": "An id that is not a Group of this Fellowship.",
+      "request": {
+        "method": "GET",
+        "path": "/api/v1/fellowships/0193f0a0-0000-7000-8000-f00000000001/groups/0193f0a0-0000-7000-8000-b00000000999",
+        "query": {},
+        "body": null
+      },
+      "response": {
+        "status": 404,
+        "body": {
+          "detail": "Group not found",
+          "error_code": "FELLOWSHIP_GROUP_NOT_FOUND"
+        }
+      }
+    },
+    {
+      "name": "group_detail.after_transfer_out",
+      "kind": "stale",
+      "contractStatus": "planned",
+      "caller": "mark",
+      "summary": "Mark was moved to Couples; the cached Young adults page now answers 403.",
+      "request": {
+        "method": "GET",
+        "path": "/api/v1/fellowships/0193f0a0-0000-7000-8000-f00000000001/groups/0193f0a0-0000-7000-8000-b00000000001",
+        "query": {},
+        "body": null
+      },
+      "response": {
+        "status": 403,
+        "body": {
+          "detail": "Group directory is not available to this member",
+          "error_code": "FELLOWSHIP_PERMISSION_DENIED"
+        }
+      }
+    },
+    {
+      "name": "members.after_transfer_in",
+      "kind": "stale",
+      "contractStatus": "planned",
+      "caller": "mark",
+      "summary": "After the transfer the member list follows the new Group at once.",
+      "request": {
+        "method": "GET",
+        "path": "/api/v1/fellowships/0193f0a0-0000-7000-8000-f00000000001/members",
+        "query": {},
+        "body": null
+      },
+      "response": {
+        "status": 200,
+        "model": "portal.serializers.apis.v1.fellowship_groups:MemberListResponse",
+        "body": {
+          "items": [
+            {
+              "userId": "0193f0a0-0000-7000-8000-a00000000006",
+              "displayName": "Paul",
+              "role": "group_leader",
+              "groupId": "0193f0a0-0000-7000-8000-b00000000002",
+              "groupName": "Couples",
+              "isGroupLeader": true,
+              "joinedAt": "2026-11-28T12:00:00Z"
+            },
+            {
+              "userId": "0193f0a0-0000-7000-8000-a00000000007",
+              "displayName": "Anna",
+              "role": "member",
+              "groupId": "0193f0a0-0000-7000-8000-b00000000002",
+              "groupName": "Couples",
+              "isGroupLeader": false,
+              "joinedAt": "2026-11-28T12:00:00Z"
+            },
+            {
+              "userId": "0193f0a0-0000-7000-8000-a00000000004",
+              "displayName": "Mark",
+              "role": "member",
+              "groupId": "0193f0a0-0000-7000-8000-b00000000002",
+              "groupName": "Couples",
+              "isGroupLeader": false,
+              "joinedAt": "2026-11-28T12:00:00Z"
+            }
+          ],
+          "visibleScope": "group"
+        }
+      }
+    }
+  ]
+}
