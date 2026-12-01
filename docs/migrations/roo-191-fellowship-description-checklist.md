@@ -4,9 +4,9 @@ Agents must **not** add, modify, or delete files under `alembic/versions/`. The 
 
 ## Status
 
-**Pending human revision.** ORM column is on the feature branch. Autogenerate and apply before deploying ROO-191 code that selects `fellowship.fellowship.description`.
+**Revision generated:** `alembic/versions/2026_12_01_1017-fb7e0af41d3b.py` (`fb7e0af41d3b`, revises `67d8cf189e7f`).
 
-Local validation used a manual `ALTER TABLE` (not an Alembic revision) so repository tests could exercise the select/insert paths. CI and other databases will **skip** those tests until this checklist's revision exists (`skip_unless_fellowship_description`).
+Validated locally: `upgrade head` → `downgrade -1` → `upgrade head` succeeded. `alembic check` reported no new upgrade operations. Fellowship tests: 395 passed, 74 skipped (none skipped for missing `description`).
 
 ## Goal
 
