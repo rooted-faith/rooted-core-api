@@ -381,15 +381,18 @@ async def test_member_list_filters_by_name_role_group_and_unassigned(monkeypatch
     def names(payload):
         return sorted(item["displayName"] for item in payload["items"])
 
-    assert names(await world.members(loose)) == ["Ada", "Lydia", "Mark", "Marta", "Olive"]
-    assert names(await world.members(loose, name="mar")) == ["Mark", "Marta"]
-    assert names(await world.members(loose, role="member")) == ["Mark", "Marta"]
-    assert names(await world.members(loose, role="group_leader")) == ["Ada", "Lydia"]
-    assert names(await world.members(loose, role="admin")) == ["Ada"]
-    assert names(await world.members(loose, group_id=group["id"])) == ["Ada", "Lydia", "Mark"]
-    assert names(await world.members(loose, unassigned=True)) == ["Marta", "Olive"]
-    assert names(await world.members(loose, unassigned=False)) == ["Ada", "Lydia", "Mark"]
-    assert names(await world.members(loose, name="mar", unassigned=True)) == ["Marta"]
+    owner = world.owner
+    assert (await world.members(owner))["visibleScope"] == "fellowship"
+    assert names(await world.members(owner)) == ["Ada", "Lydia", "Mark", "Marta", "Olive"]
+    assert names(await world.members(owner, name="mar")) == ["Mark", "Marta"]
+    assert names(await world.members(owner, role="member")) == ["Mark", "Marta"]
+    assert names(await world.members(owner, role="group_leader")) == ["Ada", "Lydia"]
+    assert names(await world.members(owner, role="admin")) == ["Ada"]
+    assert names(await world.members(owner, group_id=group["id"])) == ["Ada", "Lydia", "Mark"]
+    assert names(await world.members(owner, unassigned=True)) == ["Marta", "Olive"]
+    assert names(await world.members(owner, unassigned=False)) == ["Ada", "Lydia", "Mark"]
+    assert names(await world.members(owner, name="mar", unassigned=True)) == ["Marta"]
+    await expect_error(world.members(owner, role="owner_admin"), 400, FellowshipErrorCode.INVALID_ROLE)
     await expect_error(world.members(loose, role="owner_admin"), 400, FellowshipErrorCode.INVALID_ROLE)
 
 
@@ -415,18 +418,20 @@ async def test_group_list_filters_by_name_and_operating_or_archived_status(monke
     await world.create_group(world.owner, "Young couples", leaders[1])
     old = await world.create_group(world.owner, "Old youth", leaders[2])
     world.archive(old["id"])
-    member = world.member_with_role(FellowshipRole.MEMBER)
+    admin = world.member_with_role(FellowshipRole.ADMIN)
 
     def names(payload):
         return [item["name"] for item in payload["items"]]
 
-    assert names(await world.groups_list(member)) == ["Youth", "Young couples"]
-    assert names(await world.groups_list(member, status="archived")) == ["Old youth"]
-    assert names(await world.groups_list(member, status="all", name="YOUTH")) == ["Youth", "Old youth"]
-    assert (await world.groups_list(member, status="archived"))["items"][0]["status"] == "archived"
-    assert "members" not in (await world.groups_list(member))["items"][0]
+    assert (await world.groups_list(admin))["visibleScope"] == "fellowship"
+    assert names(await world.groups_list(admin)) == ["Youth", "Young couples"]
+    assert names(await world.groups_list(admin, status="archived")) == ["Old youth"]
+    assert names(await world.groups_list(admin, status="all", name="YOUTH")) == ["Youth", "Old youth"]
+    assert (await world.groups_list(admin, status="archived"))["items"][0]["status"] == "archived"
+    assert "members" not in (await world.groups_list(admin))["items"][0]
     assert youth["memberCount"] == 1
-    await expect_error(world.groups_list(member, status="closed"), 400, FellowshipErrorCode.INVALID_GROUP_STATUS)
+    assert (await world.group(admin, old["id"]))["status"] == "archived"
+    await expect_error(world.groups_list(admin, status="closed"), 400, FellowshipErrorCode.INVALID_GROUP_STATUS)
 
 
 # --- Roles --------------------------------------------------------------------------------
@@ -564,3 +569,142 @@ async def test_only_the_owner_transfers_ownership_to_another_member(monkeypatch)
     await expect_error(world.transfer(world.owner, world.owner), 403, FellowshipErrorCode.SELF_ROLE_CHANGE)
     await expect_error(world.transfer(world.owner, stranger), 404, FellowshipErrorCode.MEMBER_NOT_FOUND)
     assert world.membership_of(world.owner).role == FellowshipRole.OWNER
+
+
+# --- Directory visibility (ROO-190) -------------------------------------------------------
+
+
+class Directory:
+    """Northside as in the ROO-189 cast: Olive (Owner) and Tim (Admin) outside Groups, Ada (Admin) in Young adults,
+    Lydia leads Young adults with Mark, Paul leads Couples with Anna, Grace is Unassigned."""
+
+    def __init__(self, world: World):
+        self.world = world
+        self.owner = world.owner
+        self.tim = world.member_with_role(FellowshipRole.ADMIN, name="Tim")
+        self.ada = world.member_with_role(FellowshipRole.ADMIN, name="Ada")
+        self.lydia = world.member_with_role(FellowshipRole.MEMBER, name="Lydia")
+        self.mark = world.member_with_role(FellowshipRole.MEMBER, name="Mark")
+        self.paul = world.member_with_role(FellowshipRole.MEMBER, name="Paul")
+        self.anna = world.member_with_role(FellowshipRole.MEMBER, name="Anna")
+        self.grace = world.member_with_role(FellowshipRole.MEMBER, name="Grace")
+
+    async def build(self) -> "Directory":
+        self.young_adults = (await self.world.create_group(self.owner, "Young adults", self.lydia))["id"]
+        self.couples = (await self.world.create_group(self.owner, "Couples", self.paul))["id"]
+        for member in (self.mark, self.ada):
+            await self.world.assign(self.owner, self.young_adults, member)
+        await self.world.assign(self.owner, self.couples, self.anna)
+        return self
+
+
+def member_names(payload) -> list[str]:
+    return sorted(item["displayName"] for item in payload["items"])
+
+
+def group_names(payload) -> list[str]:
+    return [item["name"] for item in payload["items"]]
+
+
+@pytest.mark.asyncio
+async def test_owners_and_admins_read_the_whole_directory_with_or_without_a_group(monkeypatch) -> None:
+    world = World(monkeypatch)
+    cast = await Directory(world).build()
+    everyone = ["Ada", "Anna", "Grace", "Lydia", "Mark", "Olive", "Paul", "Tim"]
+
+    for manager in (cast.owner, cast.tim, cast.ada):
+        members = await world.members(manager)
+        assert (members["visibleScope"], member_names(members)) == ("fellowship", everyone)
+        groups = await world.groups_list(manager)
+        assert (groups["visibleScope"], group_names(groups)) == ("fellowship", ["Young adults", "Couples"])
+        assert member_names(await world.members(manager, group_id=cast.couples)) == ["Anna", "Paul"]
+        assert [item["displayName"] for item in (await world.group(manager, cast.couples))["members"]] == ["Paul", "Anna"]
+
+
+@pytest.mark.asyncio
+async def test_group_leaders_and_members_read_only_their_own_group(monkeypatch) -> None:
+    world = World(monkeypatch)
+    cast = await Directory(world).build()
+
+    for reader in (cast.lydia, cast.mark):
+        members = await world.members(reader)
+        # The Admin in the Group is listed; the Owner, other Groups, and Unassigned members are not.
+        assert (members["visibleScope"], member_names(members)) == ("group", ["Ada", "Lydia", "Mark"])
+        groups = await world.groups_list(reader)
+        assert (groups["visibleScope"], group_names(groups)) == ("group", ["Young adults"])
+        detail = await world.group(reader, cast.young_adults)
+        assert (detail["memberCount"], sorted(item["displayName"] for item in detail["members"])) == (3, ["Ada", "Lydia", "Mark"])
+        await expect_error(world.group(reader, cast.couples), 403, FellowshipErrorCode.PERMISSION_DENIED)
+
+    assert member_names(await world.members(cast.anna)) == ["Anna", "Paul"]
+    await expect_error(world.group(cast.paul, cast.young_adults), 403, FellowshipErrorCode.PERMISSION_DENIED)
+
+
+@pytest.mark.asyncio
+async def test_unassigned_members_read_no_directory_entries(monkeypatch) -> None:
+    world = World(monkeypatch)
+    cast = await Directory(world).build()
+
+    members = await world.members(cast.grace)
+    assert (members["visibleScope"], members["items"]) == ("none", [])
+    groups = await world.groups_list(cast.grace, status="all")
+    assert (groups["visibleScope"], groups["items"]) == ("none", [])
+    for filters in ({"unassigned": True}, {"group_id": cast.young_adults}, {"name": "grace"}, {"role": "member"}):
+        assert (await world.members(cast.grace, **filters))["items"] == [], filters
+    for group_id in (cast.young_adults, cast.couples):
+        await expect_error(world.group(cast.grace, group_id), 403, FellowshipErrorCode.PERMISSION_DENIED)
+
+
+@pytest.mark.asyncio
+async def test_filters_only_narrow_a_group_scoped_directory(monkeypatch) -> None:
+    world = World(monkeypatch)
+    cast = await Directory(world).build()
+    mark = cast.mark
+
+    assert (await world.members(mark, group_id=cast.couples))["items"] == []
+    assert (await world.members(mark, unassigned=True))["items"] == []
+    assert member_names(await world.members(mark, unassigned=False)) == ["Ada", "Lydia", "Mark"]
+    assert member_names(await world.members(mark, group_id=cast.young_adults)) == ["Ada", "Lydia", "Mark"]
+    assert member_names(await world.members(mark, name="a")) == ["Ada", "Lydia", "Mark"]
+    assert member_names(await world.members(mark, name="ann")) == []
+    assert member_names(await world.members(mark, role="owner")) == []
+    assert member_names(await world.members(mark, role="admin")) == ["Ada"]
+    assert member_names(await world.members(mark, role="group_leader")) == ["Ada", "Lydia"]
+    assert member_names(await world.members(mark, role="member", name="mar")) == ["Mark"]
+    assert (await world.groups_list(mark, status="archived"))["items"] == []
+    assert group_names(await world.groups_list(mark, status="all")) == ["Young adults"]
+    assert (await world.groups_list(mark, name="couples"))["items"] == []
+    await expect_error(world.members(mark, role="owner_admin"), 400, FellowshipErrorCode.INVALID_ROLE)
+    await expect_error(world.groups_list(mark, status="closed"), 400, FellowshipErrorCode.INVALID_GROUP_STATUS)
+
+
+@pytest.mark.asyncio
+async def test_guessed_group_ids_answer_not_found_before_any_visibility_check(monkeypatch) -> None:
+    world = World(monkeypatch)
+    cast = await Directory(world).build()
+    other_fellowship = world.add_fellowship("Elsewhere")
+    outsider = world.member_with_role(FellowshipRole.OWNER, fellowship_id=other_fellowship)
+    foreign = (await world.create_group(outsider, "Foreign", outsider, fellowship_id=other_fellowship))["id"]
+
+    for reader in (cast.mark, cast.grace):
+        await expect_error(world.group(reader, foreign), 404, FellowshipErrorCode.GROUP_NOT_FOUND)
+        await expect_error(world.group(reader, str(uuid4())), 404, FellowshipErrorCode.GROUP_NOT_FOUND)
+        assert (await world.members(reader, group_id=foreign))["items"] == []
+
+
+@pytest.mark.asyncio
+async def test_role_changes_apply_to_the_next_directory_read(monkeypatch) -> None:
+    world = World(monkeypatch)
+    cast = await Directory(world).build()
+
+    await world.change_role(cast.owner, cast.mark, "admin")
+    assert (await world.members(cast.mark))["visibleScope"] == "fellowship"
+    assert (await world.group(cast.mark, cast.couples))["name"] == "Couples"
+
+    await world.change_role(cast.owner, cast.ada, "member")
+    assert member_names(await world.members(cast.ada)) == ["Ada", "Lydia", "Mark"]
+    await expect_error(world.group(cast.ada, cast.couples), 403, FellowshipErrorCode.PERMISSION_DENIED)
+
+    await world.change_role(cast.owner, cast.tim, "member")
+    assert (await world.members(cast.tim))["visibleScope"] == "none"
+    await expect_error(world.group(cast.tim, cast.young_adults), 403, FellowshipErrorCode.PERMISSION_DENIED)

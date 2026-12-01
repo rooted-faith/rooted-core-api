@@ -201,7 +201,7 @@ def member_result_to_api(result: MemberResult) -> MemberResponse:
 
 
 def member_list_to_api(result: MemberListResult) -> MemberListResponse:
-    return MemberListResponse(items=[member_result_to_api(item) for item in result.items])
+    return MemberListResponse(items=[member_result_to_api(item) for item in result.items], visible_scope=result.visible_scope.value)
 
 
 def group_list_to_api(result: GroupListResult) -> GroupListResponse:

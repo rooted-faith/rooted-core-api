@@ -1,6 +1,6 @@
 # Fellowship Groups and roles: HTTP contract
 
-Contract for Member and Group lists, Group creation, assignment, transfer, and archive, Fellowship roles, and ownership transfer ([ADR 0017](../adr/0017-fellowship-and-group-boundaries.md), ROO-127, ROO-129). Leaving, removal, reentry restrictions, and dissolution are in [fellowship-departure.md](fellowship-departure.md). The Flutter Member and Group pages (ROO-128) and the API specification in `rooted-docs` depend on this page. Persistence rollout steps are in [docs/migrations/roo-127-fellowship-groups-checklist.md](../migrations/roo-127-fellowship-groups-checklist.md).
+Contract for the Member and Group directory, Group creation, assignment, transfer, and archive, Fellowship roles, and ownership transfer ([ADR 0017](../adr/0017-fellowship-and-group-boundaries.md), ROO-127, ROO-129, ROO-190). Leaving, removal, reentry restrictions, and dissolution are in [fellowship-departure.md](fellowship-departure.md). The Flutter Member and Group pages (ROO-128) and the API specification in `rooted-docs` depend on this page. Persistence rollout steps are in [docs/migrations/roo-127-fellowship-groups-checklist.md](../migrations/roo-127-fellowship-groups-checklist.md).
 
 Every route needs a signed-in End user (`Authorization: Bearer …`). Responses are camelCase JSON with no `data` wrapper. Requests may use snake_case. `userId` is always the End user id (`app.user.id`), the same id that admission applications return.
 
@@ -9,12 +9,18 @@ Every route needs a signed-in End user (`Authorization: Bearer …`). Responses 
 - **Roles.** A Fellowship has one `owner`. `admin`, `group_leader`, and `member` may be plural. Roles come only from the server. Nobody can grant a role to themselves, and no request carries the caller's role.
 - **One Group per person.** Each member belongs to at most one Group in a Fellowship. A member with no Group is an **Unassigned Member**. That is a normal state: every admission starts there.
 - **Group Leader responsibility.** A `group_leader` always belongs to a Group. An `owner` or `admin` does not need a Group. If an Owner or Admin is in a Group, they also lead it: `isGroupLeader: true` while `role` stays `owner`/`admin`.
-- **Visibility.** Any member of the Fellowship can read the Member list, the Group list, and Group details. Owners and Admins see every Group without joining any. Filters only narrow this view. An id from another Fellowship never matches. **Planned (ROO-190):** Group Leaders and Members will see only their own Group, and Unassigned Members none. See [fellowship-prototype-gaps.md](fellowship-prototype-gaps.md#directory-visibility-roo-190).
+- **Directory visibility (ROO-190).** The Member list, Group list, and Group detail form the directory. What a caller reads depends on their current role and Group, read on every request:
+  - **Owners and Admins** read every member and every Group, archived ones included, with or without a Group of their own.
+  - **Group Leaders and Members** read only their current operating Group: its members (including any Owner or Admin in it) and that one Group.
+  - **Unassigned Members** read no directory entries. Both lists answer `200` with `items: []`.
+  - A transfer, role change, archive, departure, or removal applies to the next request.
+  - **The directory is separate from content and care.** It does not change who reads a publication, who publishes where, or who manages care.
+- **Filters only narrow.** The server first limits a list to the caller's scope, then applies the filters. A filter outside the scope answers `200` with an empty list, never `403` and never more rows. An id from another Fellowship never matches.
 - **Who may change what.**
 
   | Operation | Owner | Admin | Group Leader | Member |
   | --- | --- | --- | --- | --- |
-  | Read Member list, Group list, Group detail | Yes | Yes | Yes | Yes |
+  | Read Member list, Group list, Group detail | Whole Fellowship | Whole Fellowship | Own Group | Own Group (Unassigned: nothing) |
   | Create Group, assign Unassigned Member, transfer member, archive Group, appoint/remove Group Leader | Yes | Yes | No | No |
   | Appoint/remove Admin | Yes | No | No | No |
   | Transfer ownership | Yes | No | No | No |
@@ -61,6 +67,20 @@ Every route needs a signed-in End user (`Authorization: Bearer …`). Responses 
 
 `status` is `active` or `archived`. **Group detail** is a Group plus `"members": [Member, …]`.
 
+**List** (Member list and Group list):
+
+```json
+{"items": [Member, …], "visibleScope": "group"}
+```
+
+| `visibleScope` | Meaning | App |
+| --- | --- | --- |
+| `fellowship` | Owner or Admin: the whole Fellowship | Normal list |
+| `group` | Only the caller's Group | Say the list shows your Group |
+| `none` | Unassigned: no entries | "Not in a Group yet" state, not an error and not "no members" |
+
+A list is never a member count. It may be scoped. Use the Fellowship's counts instead.
+
 ## Member routes
 
 ### List members
@@ -73,10 +93,10 @@ All filters are optional and combine with AND:
 
 - `name`: case-insensitive part of the display name.
 - `role`: `owner`, `admin`, `member`, or `group_leader`. `group_leader` means **anyone leading a Group**, so it includes Owners/Admins who are in a Group.
-- `group_id`: members of that Group.
-- `unassigned`: `true` = no Group, `false` = in a Group.
+- `group_id`: members of that Group. Another Group (for a Group Leader or Member), or a Group of another Fellowship, gives an empty list.
+- `unassigned`: `true` = no Group, `false` = in a Group. `unassigned=true` for a Group Leader or Member gives an empty list.
 
-Response `200`: `{"items": [Member, …]}`, ordered Owner, Admins, Group Leaders, Members, then by name. The list is not paginated: a Fellowship holds at most `fellowship.max_active_members` (50) people.
+Response `200`: **List** of Member, ordered Owner, Admins, Group Leaders, Members, then by name. The list is not paginated: a Fellowship holds at most `fellowship.max_active_members` (50) people.
 
 ### Change another member's role
 
@@ -114,7 +134,7 @@ Owner only. The new Owner must be another member of this Fellowship. Response `2
 GET /api/v1/fellowships/{fellowshipId}/groups?name=youth&status=active
 ```
 
-`status`: `active` (default), `archived`, or `all`. `name`: case-insensitive part of the Group name. Response `200`: `{"items": [Group, …]}`, oldest first.
+`status`: `active` (default), `archived`, or `all`. `name`: case-insensitive part of the Group name. Response `200`: **List** of Group, oldest first. A Group Leader or Member gets at most their own Group, so `status=archived` gives them an empty list.
 
 ### Create group
 
@@ -132,6 +152,14 @@ GET /api/v1/fellowships/{fellowshipId}/groups/{groupId}
 ```
 
 Response `200`: **Group detail**.
+
+| Target | Owner/Admin | Leader/Member of that Group | Anyone else in the Fellowship |
+| --- | --- | --- | --- |
+| Operating Group | `200` | `200` | `403 FELLOWSHIP_PERMISSION_DENIED` |
+| Archived Group | `200` | (nobody is in it) | `403 FELLOWSHIP_PERMISSION_DENIED` |
+| Not a Group of this Fellowship | `404 FELLOWSHIP_GROUP_NOT_FOUND` | same | same |
+
+The `403` reveals only that the Group exists. Its name already appears in publication audiences, and its members never appear. After a transfer, the old Group's detail answers `403` at once. The App should drop the cached page and go back to the list.
 
 ### Assign a member
 
@@ -175,7 +203,7 @@ The usual error envelope: `{"detail": "…", "error_code": "…"}`. Every refusa
 | 400 | `FELLOWSHIP_INVALID_ROLE` | Unknown `role` filter, or a role change to anything but `admin`, `group_leader`, `member` (including `owner`) |
 | 400 | `FELLOWSHIP_INVALID_GROUP_STATUS` | Unknown `status` filter |
 | 403 | `FELLOWSHIP_NOT_MEMBER` | Caller is not in this Fellowship |
-| 403 | `FELLOWSHIP_PERMISSION_DENIED` | Caller's role may not do this (see the table above) |
+| 403 | `FELLOWSHIP_PERMISSION_DENIED` | Caller's role may not do this (see the table above), or Group detail outside the caller's directory |
 | 403 | `FELLOWSHIP_SELF_ROLE_CHANGE` | Caller targets their own role, or transfers ownership to themselves |
 | 404 | `FELLOWSHIP_NOT_FOUND` | The Fellowship no longer exists (mutations) |
 | 404 | `FELLOWSHIP_MEMBER_NOT_FOUND` | `userId` / `leader_user_id` / `new_owner_user_id` is not a member of this Fellowship |

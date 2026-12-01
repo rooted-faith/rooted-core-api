@@ -6,6 +6,8 @@ from uuid import UUID
 
 from pydantic import BaseModel, Field
 
+_VISIBLE_SCOPE_DESCRIPTION = "fellowship (Owner/Admin: everyone) | group (only the caller's Group) | none (Unassigned: no entries)"
+
 
 class CreateGroupRequest(BaseModel):
     """Create a Group with its first Group Leader (an Unassigned Member, possibly the caller)."""
@@ -51,9 +53,10 @@ class MemberResponse(BaseModel):
 
 
 class MemberListResponse(BaseModel):
-    """Members matching the filters."""
+    """Members the caller may read, matching the filters. Never a member count: the list may be scoped."""
 
     items: list[MemberResponse]
+    visible_scope: str = Field(..., serialization_alias="visibleScope", description=_VISIBLE_SCOPE_DESCRIPTION)
 
 
 class GroupLeaderResponse(BaseModel):
@@ -78,9 +81,10 @@ class GroupResponse(BaseModel):
 
 
 class GroupListResponse(BaseModel):
-    """Groups matching the filters, oldest first."""
+    """Groups the caller may read, matching the filters, oldest first."""
 
     items: list[GroupResponse]
+    visible_scope: str = Field(..., serialization_alias="visibleScope", description=_VISIBLE_SCOPE_DESCRIPTION)
 
 
 class GroupDetailResponse(GroupResponse):

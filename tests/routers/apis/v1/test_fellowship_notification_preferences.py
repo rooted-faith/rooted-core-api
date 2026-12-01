@@ -167,7 +167,9 @@ async def test_pausing_keeps_each_switch_and_does_not_limit_access(monkeypatch) 
     assert paused["paused"] is True
     assert switches(paused) == {**all_on(EVERYONE), "comments": False}
     assert world.in_fellowship(member)
-    assert "Mia" in [item["displayName"] for item in (await world.members(member))["items"]]
+    # Still a member: the directory answers (empty while Unassigned, ROO-190) instead of refusing.
+    assert (await world.members(member))["visibleScope"] == "none"
+    assert "Mia" in [item["displayName"] for item in (await world.members(world.owner))["items"]]
     resumed = await world.update(member, paused=False)
     assert resumed["paused"] is False and switches(resumed) == switches(paused)
 

@@ -23,9 +23,17 @@ from portal.application.fellowship.results import (
 )
 from portal.application.fellowship.succession import refuse_losing_last_group_leader
 from portal.domain.app.ports import EndUserRepositoryPort
-from portal.domain.fellowship.constants import DEFAULT_FELLOWSHIP_MAX_GROUP_MEMBERS, FELLOWSHIP_MANAGER_ROLES, FellowshipErrorCode, FellowshipRole, GroupStatus
+from portal.domain.fellowship.constants import (
+    DEFAULT_FELLOWSHIP_MAX_GROUP_MEMBERS,
+    FELLOWSHIP_MANAGER_ROLES,
+    DirectoryScope,
+    FellowshipErrorCode,
+    FellowshipRole,
+    GroupStatus,
+)
 from portal.domain.fellowship.entities import FellowshipGroup, FellowshipMember
 from portal.domain.fellowship.notifications import FellowshipNotificationEvent, NotificationType
+from portal.domain.fellowship.policies import can_read_group_directory, directory_scope
 from portal.domain.fellowship.ports import (
     FellowshipCapacitySettingsPort,
     FellowshipGroupRepositoryPort,
@@ -40,7 +48,7 @@ _ASSIGNABLE_ROLES = frozenset({FellowshipRole.ADMIN, FellowshipRole.GROUP_LEADER
 
 
 class FellowshipGroupService:
-    """Member/Group lists for every member; Group and role mutations for Owners and Admins.
+    """Member/Group directory scoped to each member (ROO-190); Group and role mutations for Owners and Admins.
 
     Every mutation locks the Fellowship row first (the same lock admission takes) and checks
     everything before writing. Refused requests still commit, so they must leave no partial writes.
@@ -184,16 +192,26 @@ class FellowshipGroupService:
             return False
         return True
 
+    async def _read_directory(self, caller: FellowshipMember) -> tuple[list[FellowshipGroup], list[FellowshipMember]]:
+        """The Groups and members the caller may read. Filters apply afterwards, so they only ever narrow this."""
+        groups = [group for group in await self._group_repository.list_groups(caller.fellowship_id) if can_read_group_directory(caller, group)]
+        members = await self._group_repository.list_members(caller.fellowship_id)
+        if directory_scope(caller) != DirectoryScope.FELLOWSHIP:
+            readable_group_ids = {group.id for group in groups}
+            members = [member for member in members if member.group_id in readable_group_ids]
+        return groups, members
+
     @distributed_trace()
     async def list_members(self, *, auth_user_id: UUID, fellowship_id: UUID, member_filter: MemberFilter) -> MemberListResult:
-        await self._require_member(auth_user_id=auth_user_id, fellowship_id=fellowship_id)
+        caller = await self._require_member(auth_user_id=auth_user_id, fellowship_id=fellowship_id)
         role = self._parse_role_filter(member_filter.role)
-        members = await self._group_repository.list_members(fellowship_id)
-        group_names = {group.id: group.name for group in await self._group_repository.list_groups(fellowship_id)}
+        groups, members = await self._read_directory(caller)
+        group_names = {group.id: group.name for group in groups}
         return MemberListResult(
             items=[
                 self._member_result(member, group_names) for member in _sorted_members(members) if self._matches(member, member_filter=member_filter, role=role)
-            ]
+            ],
+            visible_scope=directory_scope(caller),
         )
 
     @staticmethod
@@ -207,23 +225,27 @@ class FellowshipGroupService:
 
     @distributed_trace()
     async def list_groups(self, *, auth_user_id: UUID, fellowship_id: UUID, name: Optional[str], status: Optional[str]) -> GroupListResult:
-        await self._require_member(auth_user_id=auth_user_id, fellowship_id=fellowship_id)
+        caller = await self._require_member(auth_user_id=auth_user_id, fellowship_id=fellowship_id)
         parsed_status = self._parse_group_status(status)
-        groups = await self._group_repository.list_groups(fellowship_id)
-        members = await self._group_repository.list_members(fellowship_id)
+        groups, members = await self._read_directory(caller)
         max_members = await self._max_group_members()
         return GroupListResult(
             items=[
                 self._group_result(group, members, max_members)
                 for group in groups
                 if (parsed_status is None or group.status == parsed_status) and (not name or name.casefold() in group.name.casefold())
-            ]
+            ],
+            visible_scope=directory_scope(caller),
         )
 
     @distributed_trace()
     async def get_group(self, *, auth_user_id: UUID, fellowship_id: UUID, group_id: UUID) -> GroupDetailResult:
-        await self._require_member(auth_user_id=auth_user_id, fellowship_id=fellowship_id)
-        return await self._group_detail(await self._require_group(fellowship_id=fellowship_id, group_id=group_id))
+        """An unknown id is 404 for everyone; a Group outside the caller's directory is 403, which reveals only that it exists."""
+        caller = await self._require_member(auth_user_id=auth_user_id, fellowship_id=fellowship_id)
+        group = await self._require_group(fellowship_id=fellowship_id, group_id=group_id)
+        if not can_read_group_directory(caller, group):
+            raise ForbiddenException(detail="This Group is outside your directory", error_code=FellowshipErrorCode.PERMISSION_DENIED.value)
+        return await self._group_detail(group)
 
     # --- Group mutations -------------------------------------------------------------------
 

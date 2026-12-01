@@ -113,6 +113,14 @@ class NotificationCategory(str, Enum):
     CARE_REQUESTS = "care_requests"
 
 
+class DirectoryScope(str, Enum):
+    """How much of the Member and Group directory a caller reads (ROO-190)."""
+
+    FELLOWSHIP = "fellowship"
+    GROUP = "group"
+    NONE = "none"
+
+
 class GroupStatus(str, Enum):
     """Operating or archived. An archived Group keeps its identity and history but has no members."""
 
