@@ -374,6 +374,22 @@ async def test_member_publishes_a_fellowship_wide_post_with_a_camel_case_contrac
 
 
 @pytest.mark.asyncio
+async def test_a_scoped_directory_does_not_narrow_fellowship_wide_audiences(monkeypatch) -> None:
+    world, people, group_a, _ = await setup(monkeypatch)
+    # ROO-190: member_b and the Unassigned member cannot see member_a in the directory ...
+    assert str(people["member_a"].id) not in {item["userId"] for item in (await world.members(people["member_b"]))["items"]}
+    assert (await world.members(people["unassigned"]))["items"] == []
+    await expect_error(world.group(people["member_b"], group_a), 403, FellowshipErrorCode.PERMISSION_DENIED)
+
+    payload = await world.publish(people["member_a"], kind="post", title="Picnic", body="See you Saturday")
+
+    # ... yet everyone still reads what member_a publishes to the whole Fellowship.
+    assert await world.readers(payload["id"], people) == EVERYONE
+    unassigned_post = await world.publish(people["unassigned"], kind="post", title="Hello", body="New here")
+    assert await world.readers(unassigned_post["id"], people) == EVERYONE
+
+
+@pytest.mark.asyncio
 async def test_group_audience_reaches_its_current_members_and_the_owners_and_admins_only(monkeypatch) -> None:
     world, people, group_a, _ = await setup(monkeypatch)
 

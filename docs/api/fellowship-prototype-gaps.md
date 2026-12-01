@@ -17,7 +17,7 @@ Every rule from the existing pages still holds: signed-in End user (`Authorizati
 
 | Gap | Ticket | Today | Planned |
 | --- | --- | --- | --- |
-| [Directory visibility](#directory-visibility-roo-190) | [ROO-190](https://linear.app/jayhsia/issue/ROO-190) | Every member reads every Member, Group, and Group detail | Group Leaders and Members see their own Group only. Unassigned Members see none. New `visibleScope` |
+| [Directory visibility](fellowship-groups.md#rules) | [ROO-190](https://linear.app/jayhsia/issue/ROO-190) | **Shipped.** Group Leaders and Members see their own Group only. Unassigned Members see none. `visibleScope` on both lists | Contract now in [fellowship-groups.md](fellowship-groups.md) |
 | [Fellowship settings and description](#fellowship-settings-and-description-roo-191) | [ROO-191](https://linear.app/jayhsia/issue/ROO-191) | Name and discoverability set at creation only. No description | `PATCH /fellowships/{id}`. `description` on the Fellowship and on the invitation preview |
 | [Invitation names](#invitation-names-roo-192) | [ROO-192](https://linear.app/jayhsia/issue/ROO-192) | Invitations have no name | Required `name` on issue. Returned on issue, list, and revoke |
 | [Publication filters](#publication-scope-group-and-own-filters-roo-193) | [ROO-193](https://linear.app/jayhsia/issue/ROO-193) | `kind`, `pinned`, `gathering_schedule` | Adds `scope`, `group_id`, `own`, applied before paging and counting |
@@ -39,48 +39,6 @@ Every rule from the existing pages still holds: signed-in End user (`Authorizati
 | Report with `privacy_disclosure` | Any publication they read, except their own | Same | Same | Same | Same |
 
 "Unassigned Member" means a `member` with no Group. An Owner or Admin with no Group keeps the whole-Fellowship column. A Group Leader always has a Group. Roles and Group come from the server on every call. A transfer, role change, archive, departure, or removal applies to the next request.
-
-## Directory visibility (ROO-190)
-
-Routes stay the same: `GET …/members`, `GET …/groups`, `GET …/groups/{groupId}` ([fellowship-groups.md](fellowship-groups.md)). What they return changes.
-
-- **Owners and Admins** read every member and every Group, archived ones included. No change.
-- **Group Leaders and Members** read only their current operating Group: its members (including any Owner or Admin in it) and that one Group.
-- **Unassigned Members** read no directory entries. Both lists answer `200` with `items: []`.
-- **The directory is separate from content and care.** It does not change who reads a publication, who publishes where, or who manages care.
-
-**Lists.** Both list responses add `visibleScope`:
-
-```json
-{"items": [Member, …], "visibleScope": "group"}
-```
-
-| `visibleScope` | Meaning | App |
-| --- | --- | --- |
-| `fellowship` | Owner or Admin: the whole Fellowship | Normal list |
-| `group` | Only the caller's Group | Say the list shows your Group |
-| `none` | Unassigned: no entries | "Not in a Group yet" state, not an error and not "no members" |
-
-**Filters only narrow.** The server first limits the list to the caller's scope, then applies the filters. A filter outside the scope answers `200` with an empty list, never `403` and never more rows:
-
-- `group_id` of another Group, or of a Group in another Fellowship: empty.
-- `unassigned=true` for a Group-scoped caller: empty.
-- `status=archived` for a Group-scoped caller: empty (their Group is operating, or they would be unassigned).
-- `role`, `name`: as today, inside the scope.
-
-The list is never a member count. Use [homepage metadata](#homepage-metadata-roo-195).
-
-**Group detail.**
-
-| Target | Owner/Admin | Leader/Member of that Group | Anyone else in the Fellowship |
-| --- | --- | --- | --- |
-| Operating Group | `200` | `200` | `403 FELLOWSHIP_PERMISSION_DENIED` |
-| Archived Group | `200` | (nobody is in it) | `403 FELLOWSHIP_PERMISSION_DENIED` |
-| Not a Group of this Fellowship | `404 FELLOWSHIP_GROUP_NOT_FOUND` | same | same |
-
-The `403` reveals only that the Group exists. Its name already appears in publication audiences, and its members never appear. After a transfer, the old Group's detail answers `403` at once. The App should drop the cached page and go back to the list.
-
-Management routes (create, assign, transfer, archive, role change) keep their own rules. They already need Owner or Admin.
 
 ## Fellowship settings and description (ROO-191)
 

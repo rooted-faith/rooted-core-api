@@ -7,7 +7,7 @@
     {
       "name": "members.owner_sees_fellowship",
       "kind": "success",
-      "contractStatus": "planned",
+      "contractStatus": "implemented",
       "caller": "joy",
       "summary": "Owners and Admins list every member; visibleScope says the list is the whole Fellowship.",
       "request": {
@@ -92,7 +92,7 @@
     {
       "name": "members.member_sees_own_group",
       "kind": "success",
-      "contractStatus": "planned",
+      "contractStatus": "implemented",
       "caller": "mark",
       "summary": "A Member lists only their current operating Group, Owners/Admins outside it included only if they are in it.",
       "request": {
@@ -132,7 +132,7 @@
     {
       "name": "members.leader_filters_by_name",
       "kind": "success",
-      "contractStatus": "planned",
+      "contractStatus": "implemented",
       "caller": "lydia",
       "summary": "Filters narrow inside the authorized Group.",
       "request": {
@@ -165,7 +165,7 @@
     {
       "name": "groups.member_sees_own_group",
       "kind": "success",
-      "contractStatus": "planned",
+      "contractStatus": "implemented",
       "caller": "mark",
       "summary": "A Member's Group list holds only their own operating Group.",
       "request": {
@@ -203,7 +203,7 @@
     {
       "name": "groups.owner_sees_all",
       "kind": "success",
-      "contractStatus": "planned",
+      "contractStatus": "implemented",
       "caller": "joy",
       "summary": "Owners and Admins list every Group with status=all.",
       "request": {
@@ -323,7 +323,7 @@
     {
       "name": "members.unassigned_sees_none",
       "kind": "empty",
-      "contractStatus": "planned",
+      "contractStatus": "implemented",
       "caller": "grace",
       "summary": "An Unassigned Member gets no directory entries, not even unrelated Groups. Show the 'not in a Group yet' state, not an error.",
       "request": {
@@ -344,7 +344,7 @@
     {
       "name": "groups.unassigned_sees_none",
       "kind": "empty",
-      "contractStatus": "planned",
+      "contractStatus": "implemented",
       "caller": "grace",
       "summary": "An Unassigned Member's Group list is empty.",
       "request": {
@@ -365,7 +365,7 @@
     {
       "name": "members.filter_outside_scope_is_empty",
       "kind": "empty",
-      "contractStatus": "planned",
+      "contractStatus": "implemented",
       "caller": "mark",
       "summary": "A group_id outside the caller's scope narrows to nothing; it never widens or errors.",
       "request": {
@@ -388,7 +388,7 @@
     {
       "name": "members.unassigned_filter_for_member_is_empty",
       "kind": "empty",
-      "contractStatus": "planned",
+      "contractStatus": "implemented",
       "caller": "mark",
       "summary": "unassigned=true for a Group-scoped caller is empty.",
       "request": {
@@ -411,7 +411,7 @@
     {
       "name": "group_detail.other_group_denied",
       "kind": "denied",
-      "contractStatus": "planned",
+      "contractStatus": "implemented",
       "caller": "mark",
       "summary": "Another Group of the same Fellowship is a permission refusal, not a not-found.",
       "request": {
@@ -431,7 +431,7 @@
     {
       "name": "group_detail.unassigned_denied",
       "kind": "denied",
-      "contractStatus": "planned",
+      "contractStatus": "implemented",
       "caller": "grace",
       "summary": "An Unassigned Member reads no Group detail.",
       "request": {
@@ -491,7 +491,7 @@
     {
       "name": "group_detail.after_transfer_out",
       "kind": "stale",
-      "contractStatus": "planned",
+      "contractStatus": "implemented",
       "caller": "mark",
       "summary": "Mark was moved to Couples; the cached Young adults page now answers 403.",
       "request": {
@@ -511,7 +511,7 @@
     {
       "name": "members.after_transfer_in",
       "kind": "stale",
-      "contractStatus": "planned",
+      "contractStatus": "implemented",
       "caller": "mark",
       "summary": "After the transfer the member list follows the new Group at once.",
       "request": {

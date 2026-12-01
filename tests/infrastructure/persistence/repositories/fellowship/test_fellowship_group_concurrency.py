@@ -119,12 +119,14 @@ async def test_real_repository_reads_groups_and_members_through_the_service(comm
     async def read(service):
         group = await service.get_group(auth_user_id=member.auth_user_id, fellowship_id=committed.fellowship_id, group_id=group_id)
         unassigned = await service.list_members(
-            auth_user_id=member.auth_user_id, fellowship_id=committed.fellowship_id, member_filter=MemberFilter(unassigned=True)
+            auth_user_id=owner.auth_user_id, fellowship_id=committed.fellowship_id, member_filter=MemberFilter(unassigned=True)
         )
+        # ROO-190: a Member's directory is their own Group, so the unassigned Owner is outside it.
+        member_view = await service.list_members(auth_user_id=member.auth_user_id, fellowship_id=committed.fellowship_id, member_filter=MemberFilter())
         groups = await service.list_groups(auth_user_id=member.auth_user_id, fellowship_id=committed.fellowship_id, name="young", status="active")
-        return group, unassigned, groups
+        return group, unassigned, member_view, groups
 
-    group, unassigned, groups = await as_request(committed, read)
+    group, unassigned, member_view, groups = await as_request(committed, read)
 
     assert (group.name, group.member_count, [item.user_id for item in group.leaders]) == ("Young adults", 2, [leader.id])
     assert {(item.user_id, item.role.value, item.is_group_leader) for item in group.members} == {
@@ -132,6 +134,7 @@ async def test_real_repository_reads_groups_and_members_through_the_service(comm
         (member.id, "member", False),
     }
     assert [item.user_id for item in unassigned.items] == [owner.id]
+    assert (member_view.visible_scope.value, {item.user_id for item in member_view.items}) == ("group", {leader.id, member.id})
     assert [item.id for item in groups.items] == [group_id]
 
 

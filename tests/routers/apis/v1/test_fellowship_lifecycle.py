@@ -582,8 +582,8 @@ async def test_reorganization_creates_new_groups_then_archives_the_old_one_witho
     for released in (old_leader, staying):
         assert (world.membership_of(released).role, world.membership_of(released).group_id) == (FellowshipRole.MEMBER, None)
     assert world.membership_of(moving).group_id == UUID(new_group)
-    assert [item["id"] for item in (await world.groups_list(staying))["items"]] == [new_group]
-    assert [item["id"] for item in (await world.groups_list(staying, status="archived"))["items"]] == [old_group]
+    assert [item["id"] for item in (await world.groups_list(world.owner))["items"]] == [new_group]
+    assert [item["id"] for item in (await world.groups_list(world.owner, status="archived"))["items"]] == [old_group]
 
 
 @pytest.mark.asyncio
@@ -665,3 +665,70 @@ async def test_only_the_owner_dissolves(monkeypatch) -> None:
     await expect_error(world.dissolve(leader), 403, FellowshipErrorCode.PERMISSION_DENIED)
     await expect_error(world.dissolve(other_owner), 403, FellowshipErrorCode.NOT_MEMBER)
     assert world.fellowship_id in world.fellowships.fellowships
+
+
+# --- Directory visibility after lifecycle changes (ROO-190) ---------------------------------
+
+
+@pytest.mark.asyncio
+async def test_a_transfer_moves_the_directory_to_the_new_group_on_the_next_request(monkeypatch) -> None:
+    world = World(monkeypatch)
+    old_leader, mover, new_leader = (world.member_with_role(FellowshipRole.MEMBER) for _ in range(3))
+    old_group = await world.grouped(old_leader, mover, name="Young adults")
+    new_group = await world.grouped(new_leader, name="Couples")
+    assert (await world.group(mover, old_group))["id"] == old_group
+
+    await world.move(world.owner, mover, new_group)
+
+    await expect_error(world.group(mover, old_group), 403, FellowshipErrorCode.PERMISSION_DENIED)
+    assert (await world.group(mover, new_group))["memberCount"] == 2
+    assert [item["id"] for item in (await world.groups_list(mover, status="all"))["items"]] == [new_group]
+    assert {item["userId"] for item in (await world.members(mover))["items"]} == {str(mover.id), str(new_leader.id)}
+    assert (await world.members(mover, group_id=old_group))["items"] == []
+
+    await world.move(world.owner, mover, None)
+
+    assert (await world.members(mover))["visibleScope"] == "none"
+    assert (await world.groups_list(mover))["items"] == []
+    await expect_error(world.group(mover, new_group), 403, FellowshipErrorCode.PERMISSION_DENIED)
+
+
+@pytest.mark.asyncio
+async def test_archiving_a_group_leaves_its_former_members_unassigned_in_the_directory(monkeypatch) -> None:
+    world = World(monkeypatch)
+    leader, member = (world.member_with_role(FellowshipRole.MEMBER) for _ in range(2))
+    group_id = await world.grouped(leader, member)
+
+    await world.archive_group(world.owner, group_id)
+
+    for released in (leader, member):
+        assert (await world.members(released))["visibleScope"] == "none"
+        assert (await world.groups_list(released, status="archived"))["items"] == []
+        await expect_error(world.group(released, group_id), 403, FellowshipErrorCode.PERMISSION_DENIED)
+    assert (await world.group(world.owner, group_id))["status"] == "archived"
+
+
+@pytest.mark.asyncio
+async def test_a_departed_member_reads_no_directory_even_with_a_cached_group_id(monkeypatch) -> None:
+    world = World(monkeypatch)
+    leader, member = (world.member_with_role(FellowshipRole.MEMBER) for _ in range(2))
+    group_id = await world.grouped(leader, member)
+
+    await world.leave(member)
+
+    await expect_error(world.group(member, group_id), 403, FellowshipErrorCode.NOT_MEMBER)
+    await expect_error(world.members(member, group_id=group_id), 403, FellowshipErrorCode.NOT_MEMBER)
+
+
+@pytest.mark.asyncio
+async def test_a_removed_member_reads_no_directory_on_the_next_request(monkeypatch) -> None:
+    world = World(monkeypatch)
+    leader, member = (world.member_with_role(FellowshipRole.MEMBER) for _ in range(2))
+    group_id = await world.grouped(leader, member)
+    assert (await world.members(member))["visibleScope"] == "group"
+
+    await world.remove(world.owner, member)
+
+    await expect_error(world.members(member), 403, FellowshipErrorCode.NOT_MEMBER)
+    await expect_error(world.groups_list(member), 403, FellowshipErrorCode.NOT_MEMBER)
+    await expect_error(world.group(member, group_id), 403, FellowshipErrorCode.NOT_MEMBER)

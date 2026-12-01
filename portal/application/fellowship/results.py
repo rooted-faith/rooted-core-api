@@ -12,6 +12,7 @@ from portal.domain.fellowship.constants import (
     AudienceScope,
     CareRequestStatus,
     CareTrackingStatus,
+    DirectoryScope,
     FellowshipDiscoverability,
     FellowshipRole,
     GatheringFormat,
@@ -119,9 +120,10 @@ class MemberResult(BaseModel):
 
 
 class MemberListResult(BaseModel):
-    """Members of one Fellowship matching the filters."""
+    """Members of one Fellowship the caller may read, matching the filters."""
 
     items: list[MemberResult] = Field(default_factory=list)
+    visible_scope: DirectoryScope
 
 
 class GroupLeaderResult(BaseModel):
@@ -146,9 +148,10 @@ class GroupResult(BaseModel):
 
 
 class GroupListResult(BaseModel):
-    """Groups of one Fellowship matching the filters, oldest first."""
+    """Groups of one Fellowship the caller may read, matching the filters, oldest first."""
 
     items: list[GroupResult] = Field(default_factory=list)
+    visible_scope: DirectoryScope
 
 
 class GroupDetailResult(GroupResult):
