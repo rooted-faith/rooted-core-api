@@ -5,7 +5,7 @@ from enum import Enum
 from typing import Optional
 from uuid import UUID
 
-from portal.domain.fellowship.constants import CareRequestStatus, CareTrackingStatus
+from portal.domain.fellowship.constants import CARE_TRACKING_CLEARED_REASON, CareRequestStatus, CareTrackingStatus
 from portal.domain.fellowship.entities import FellowshipCareRequest, FellowshipCareTracking
 from portal.libs.database import Session
 from portal.models.fellowship import FellowshipCareRequest as FellowshipCareRequestModel
@@ -94,6 +94,15 @@ class FellowshipCareRepository:
             self._session.update(FellowshipCareTrackingModel)
             .values(status=status.value, status_updated_at=updated_at, status_updated_by_user_id=updated_by_user_id)
             .where(FellowshipCareTrackingModel.id == tracking_id)
+            .execute()
+        )
+
+    async def clear_tracking(self, *, tracking_id: UUID) -> None:
+        await (
+            self._session.update(FellowshipCareTrackingModel)
+            .values(is_deleted=True, delete_reason=CARE_TRACKING_CLEARED_REASON)
+            .where(FellowshipCareTrackingModel.id == tracking_id)
+            .where(FellowshipCareTrackingModel.is_deleted == False)
             .execute()
         )
 

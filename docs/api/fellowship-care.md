@@ -15,7 +15,7 @@ Every route needs a signed-in End user (`Authorization: Bearer …`). Responses 
   | Operation | Owner | Admin | Group Leader | Member |
   | --- | --- | --- | --- | --- |
   | Submit, read, cancel own request | Yes | Yes | Yes | Yes |
-  | List, read, acknowledge, track others | Whole Fellowship | Whole Fellowship | Members of the Group they lead | No |
+  | List, read, acknowledge, track, clear tracking of others | Whole Fellowship | Whole Fellowship | Members of the Group they lead | No |
 
   An Owner or Admin who is in a Group also leads it, but already has the whole Fellowship.
 - **Nobody manages their own care.** A manager's own request goes to the other managers. `…/care/members/{own id}` answers `403`, and the list leaves the caller out. So a Fellowship's only manager (an Owner with no Admin, not leading a Group with another leader) can still request care, but nobody in the App can acknowledge or track it. Appointing an Admin fixes that.
@@ -24,9 +24,10 @@ Every route needs a signed-in End user (`Authorization: Bearer …`). Responses 
 - **Authority follows the current membership on every call.** A transfer, a Group archive, a role change, leaving, or removal changes who may read and act at once. After a transfer the new Group's leaders see the record, and the old Group's leaders get `403`.
 - **Records belong to one membership.** When someone leaves or is removed, their care records leave every view. If they rejoin, they start with no request and no tracking.
 - **No free text and no inference.** Requests and tracking hold no notes. Nothing is derived from devotion counts, streaks, or other App activity.
-- **Retries are safe.** Submitting again returns the open request. A second acknowledgement keeps the first actor and time. Setting the same tracking status again changes nothing.
+- **Retries are safe.** Submitting again returns the open request. A second acknowledgement keeps the first actor and time. Setting the same tracking status again changes nothing. Clearing with no tracking answers the same record again.
+- **No tracking is not completed.** `tracking: null` means nobody is following up. `completed` means somebody did. Clearing soft-deletes the active row; the next identify starts a new one (`identified*` is that new write).
 - **Concurrency.** Every change locks the Fellowship first, the same lock admission, Group administration, and departure take.
-- **Notifications.** A new request pushes `care.requested` with generic text to the member's Group Leaders, or to Owners/Admins when the member has no Group or leads it alone. A retried submit sends nothing. See [fellowship-notifications.md](fellowship-notifications.md).
+- **Notifications.** A new request pushes `care.requested` with generic text to the member's Group Leaders, or to Owners/Admins when the member has no Group or leads it alone. A retried submit sends nothing. Clearing tracking never notifies. See [fellowship-notifications.md](fellowship-notifications.md).
 
 ## Errors
 
@@ -99,7 +100,21 @@ A **care record** is one member's request and tracking side by side:
 }
 ```
 
-`request` is `null` when there is no open request, and `tracking` is `null` before any manager has tracked this member. `groupId` is `null` for an Unassigned member. There is one tracking per membership and no history: `identified*` is the first tracking write ever, and stays the same even when tracking later goes from `completed` back to `pending`. `updated*` is the last status change.
+`request` is `null` when there is no open request, and `tracking` is `null` when nobody is following up (never identified, or cleared). `groupId` is `null` for an Unassigned member. There is one active tracking per membership and no history: while a row is active, `identified*` is the first write of that row and stays the same even when status moves from `completed` back to `pending`. After a clear, the next identify starts a new row. `updated*` is the last status change on the active row.
+
+### Status-to-UI mapping
+
+The request and tracking show as two separate rows. "Responded" is derived from `acknowledgedAt` only; there is no responded status.
+
+| Data | Manager sees | Member sees (own request only) |
+| --- | --- | --- |
+| `request: null` | 無主動請求 | 希望有人關心你嗎？ |
+| `request.status: open`, `acknowledgedAt: null` | 主動請求關懷 | 你已提出關懷請求 · 等待帶領者回應 |
+| `request.status: open`, `acknowledgedAt` set | 請求已回應 | 你已提出關懷請求 · 帶領者已回應 |
+| `tracking: null` | 尚無追蹤 | (never shown) |
+| `tracking.status: pending` | 待關懷 | (never shown) |
+| `tracking.status: following_up` | 跟進中 | (never shown) |
+| `tracking.status: completed` | 已完成 | (never shown) |
 
 ### List care records
 
@@ -127,8 +142,6 @@ No body. Records the first acknowledging manager and time. The request stays `op
 
 ### Identify a need or change tracking
 
-**Planned (ROO-194):** clearing tracking back to none. See [fellowship-prototype-gaps.md](fellowship-prototype-gaps.md#clear-care-tracking-roo-194).
-
 ```
 PUT /api/v1/fellowships/{fellowshipId}/care/members/{userId}/tracking
 ```
@@ -138,3 +151,16 @@ PUT /api/v1/fellowships/{fellowshipId}/care/members/{userId}/tracking
 ```
 
 `status` is `pending`, `following_up`, or `completed`. Works with or without an open request. The first write identifies the need. Later writes move between any two states, `completed` back to `pending` included. Response `200` with the care record.
+
+### Clear tracking
+
+```
+DELETE /api/v1/fellowships/{fellowshipId}/care/members/{userId}/tracking
+```
+
+No body. Response `200` with the care record and `tracking: null`.
+
+- The open or cancelled request and its acknowledgement stay exactly as they were.
+- Idempotent: clearing with no tracking answers `200` with the same record.
+- Does not send `care.requested` or any other notification.
+- Same authority as tracking. Takes the Fellowship lock.

@@ -21,7 +21,7 @@ Every rule from the existing pages still holds: signed-in End user (`Authorizati
 | [Fellowship settings and description](fellowship.md) | [ROO-191](https://linear.app/jayhsia/issue/ROO-191) | **Shipped.** Optional `description`; Owner/Admin `PATCH` for name, description, discoverability | Contract now in [fellowship.md](fellowship.md) |
 | [Invitation names](fellowship-admission.md#invitation-routes-owneradmin) | [ROO-192](https://linear.app/jayhsia/issue/ROO-192) | **Shipped.** Required `name` on issue; returned on issue, list, and revoke | Contract now in [fellowship-admission.md](fellowship-admission.md) |
 | [Publication filters](fellowship-publications.md#list-publications) | [ROO-193](https://linear.app/jayhsia/issue/ROO-193) | **Shipped.** `scope`, `group_id`, `own` before paging/counting | Contract now in [fellowship-publications.md](fellowship-publications.md) |
-| [Clear care tracking](#clear-care-tracking-roo-194) | [ROO-194](https://linear.app/jayhsia/issue/ROO-194) | Tracking can move between states, never back to none | `DELETE …/care/members/{userId}/tracking` |
+| [Clear care tracking](fellowship-care.md#clear-tracking) | [ROO-194](https://linear.app/jayhsia/issue/ROO-194) | **Shipped.** `DELETE …/care/members/{userId}/tracking` | Contract now in [fellowship-care.md](fellowship-care.md) |
 | [Homepage metadata](#homepage-metadata-roo-195) | [ROO-195](https://linear.app/jayhsia/issue/ROO-195) | Fellowship has no counts or capacity | `activeMemberCount`, `operatingGroupCount`, `capacity`, `myGroup` on every Fellowship object |
 | [Privacy report reason](#privacy-disclosure-report-reason-roo-196) | [ROO-196](https://linear.app/jayhsia/issue/ROO-196) | Six reasons | Adds `privacy_disclosure` |
 | Occurrence paging | [ROO-185](https://linear.app/jayhsia/issue/ROO-185) | `from`/`to` date range | Owned by ROO-185, not repeated here. See [below](#occurrence-paging-roo-185) |
@@ -35,7 +35,6 @@ Every rule from the existing pages still holds: signed-in End user (`Authorizati
 | Change name, description, discoverability | Yes | Yes | No | No | No |
 | Name an invitation | Yes | Yes | No | No | No |
 | Filter publications by scope, Group, own | Within what they read | Within what they read | Within what they read | Within what they read | Within what they read |
-| Clear care tracking | Whole Fellowship, not self | Whole Fellowship, not self | Members of the Group they lead, not self | No | No |
 | Report with `privacy_disclosure` | Any publication they read, except their own | Same | Same | Same | Same |
 
 "Unassigned Member" means a `member` with no Group. An Owner or Admin with no Group keeps the whole-Fellowship column. A Group Leader always has a Group. Roles and Group come from the server on every call. A transfer, role change, archive, departure, or removal applies to the next request.
@@ -43,43 +42,6 @@ Every rule from the existing pages still holds: signed-in End user (`Authorizati
 ## Occurrence paging (ROO-185)
 
 Regular-gathering occurrences move to cursor paging under [ROO-185](https://linear.app/jayhsia/issue/ROO-185): `GET …/gathering/occurrences?after=YYYY-MM-DD&limit=10` → `{"items": [...], "nextAfter": "YYYY-MM-DD"}`. That ticket owns the contract, its fixtures, and its errors in [fellowship-publications.md](fellowship-publications.md). This page adds nothing to it.
-
-## Clear care tracking (ROO-194)
-
-```
-DELETE /api/v1/fellowships/{fellowshipId}/care/members/{userId}/tracking
-```
-
-No body. Response `200`: the care record ([fellowship-care.md](fellowship-care.md)) with `tracking: null`.
-
-- **No tracking is not completed.** `null` means nobody is following up. `completed` means somebody did.
-- **The request is untouched.** An open request and its `acknowledgedAt`/`acknowledgedByUserId` stay exactly as they were. A cancelled request stays cancelled.
-- **Idempotent.** Clearing with no tracking answers `200` with the same record.
-- **No notification.** Clearing never sends `care.requested` or anything else.
-- **Fresh start.** The next `PUT …/tracking` identifies the need again: `identifiedAt` and `identifiedByUserId` are that new write.
-- **Same authority as tracking.** Owners and Admins for the whole Fellowship, a Group Leader for the Group they lead, nobody for themselves. Checked against the current membership on every call.
-- Takes the Fellowship lock.
-
-| Status | `error_code` | When |
-| --- | --- | --- |
-| 403 | `FELLOWSHIP_NOT_MEMBER` | Caller is not (or no longer) in this Fellowship |
-| 403 | `FELLOWSHIP_PERMISSION_DENIED` | Wrong role, another Group, an Unassigned member for a Group Leader, self, or the member was transferred away |
-| 404 | `FELLOWSHIP_MEMBER_NOT_FOUND` | `userId` is not a current member (for example, they left) |
-| 404 | `FELLOWSHIP_NOT_FOUND` | The Fellowship was dissolved |
-
-**Status-to-UI mapping** (accepted from the prototype). The request and tracking show as two separate rows:
-
-| Data | Manager sees | Member sees (own request only) |
-| --- | --- | --- |
-| `request: null` | 無主動請求 | 希望有人關心你嗎？ |
-| `request.status: open`, `acknowledgedAt: null` | 主動請求關懷 | 你已提出關懷請求 · 等待帶領者回應 |
-| `request.status: open`, `acknowledgedAt` set | 請求已回應 | 你已提出關懷請求 · 帶領者已回應 |
-| `tracking: null` | 尚無追蹤 | (never shown) |
-| `tracking.status: pending` | 待關懷 | (never shown) |
-| `tracking.status: following_up` | 跟進中 | (never shown) |
-| `tracking.status: completed` | 已完成 | (never shown) |
-
-"Responded" is derived from `acknowledgedAt` only. There is no responded status.
 
 ## Homepage metadata (ROO-195)
 
@@ -130,7 +92,7 @@ Representative JSON for each gap lives in [`docs/api/fixtures/fellowship-prototy
 | `settings.json` | ROO-191 (shipped; fixtures stay as the client fake-repository source) |
 | `invitations.json` | ROO-192 (shipped; fixtures stay as the client fake-repository source) |
 | `publications.json` | ROO-193 (shipped; fixtures stay as the client fake-repository source) |
-| `care.json` | ROO-194 |
+| `care.json` | ROO-194 (shipped; fixtures stay as the client fake-repository source) |
 | `homepage.json` | ROO-195 |
 | `reports.json` | ROO-196 |
 

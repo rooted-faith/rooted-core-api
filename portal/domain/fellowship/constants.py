@@ -162,6 +162,10 @@ class CareTrackingStatus(str, Enum):
     COMPLETED = "completed"
 
 
+# delete_reason when a care manager clears active tracking back to none (ROO-194).
+CARE_TRACKING_CLEARED_REASON = "cleared"
+
+
 class InvitationAdmissionPolicy(str, Enum):
     """Whether accepting an invitation admits directly or creates an application."""
 

@@ -7,7 +7,7 @@
     {
       "name": "clear.keeps_request",
       "kind": "success",
-      "contractStatus": "planned",
+      "contractStatus": "implemented",
       "caller": "lydia",
       "summary": "Clearing returns tracking to none. The open request and its acknowledgement stay as they were. No notification is sent.",
       "request": {
@@ -37,7 +37,7 @@
     {
       "name": "track.after_clear_starts_fresh",
       "kind": "success",
-      "contractStatus": "planned",
+      "contractStatus": "implemented",
       "caller": "lydia",
       "summary": "Tracking again after a clear identifies anew: identified* is the new first write.",
       "request": {
@@ -101,7 +101,7 @@
     {
       "name": "clear.retry_is_idempotent",
       "kind": "empty",
-      "contractStatus": "planned",
+      "contractStatus": "implemented",
       "caller": "lydia",
       "summary": "Clearing when there is no tracking answers 200 with the same record.",
       "request": {
@@ -131,7 +131,7 @@
     {
       "name": "clear.no_request_no_tracking",
       "kind": "empty",
-      "contractStatus": "planned",
+      "contractStatus": "implemented",
       "caller": "joy",
       "summary": "Both sides empty: request and tracking are null.",
       "request": {
@@ -155,7 +155,7 @@
     {
       "name": "clear.other_group_denied",
       "kind": "denied",
-      "contractStatus": "planned",
+      "contractStatus": "implemented",
       "caller": "paul",
       "summary": "A Group Leader manages only the Group they lead.",
       "request": {
@@ -175,7 +175,7 @@
     {
       "name": "clear.self_denied",
       "kind": "denied",
-      "contractStatus": "planned",
+      "contractStatus": "implemented",
       "caller": "lydia",
       "summary": "Nobody manages their own care.",
       "request": {
@@ -195,7 +195,7 @@
     {
       "name": "clear.after_member_left",
       "kind": "stale",
-      "contractStatus": "planned",
+      "contractStatus": "implemented",
       "caller": "lydia",
       "summary": "Mark left the Fellowship; his care records left every view.",
       "request": {
@@ -215,7 +215,7 @@
     {
       "name": "clear.after_member_transferred",
       "kind": "stale",
-      "contractStatus": "planned",
+      "contractStatus": "implemented",
       "caller": "lydia",
       "summary": "Mark moved to Couples; Lydia no longer manages him.",
       "request": {

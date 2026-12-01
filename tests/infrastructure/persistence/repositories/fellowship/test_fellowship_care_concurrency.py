@@ -16,7 +16,7 @@ from portal.application.fellowship.fellowship_care_service import FellowshipCare
 from portal.application.fellowship.fellowship_departure_service import FellowshipDepartureService
 from portal.application.fellowship.fellowship_group_service import FellowshipGroupService
 from portal.domain.app.entities import EndUser
-from portal.domain.fellowship.constants import CareRequestStatus, CareTrackingStatus, FellowshipErrorCode
+from portal.domain.fellowship.constants import CARE_TRACKING_CLEARED_REASON, CareRequestStatus, CareTrackingStatus, FellowshipErrorCode
 from portal.exceptions.responses import ApiBaseException
 from portal.infrastructure.fellowship.primary_fellowship_store import PrimaryFellowshipStore
 from portal.infrastructure.persistence.repositories.app.end_user_repository import PreferencesRepository
@@ -101,14 +101,22 @@ def track(manager: EndUser, fellowship_id: UUID, member: EndUser, status: str):
     return call
 
 
+def clear_tracking(manager: EndUser, fellowship_id: UUID, member: EndUser):
+    async def call(services):
+        record = await services.care.clear_tracking(auth_user_id=manager.auth_user_id, fellowship_id=fellowship_id, user_id=member.id)
+        return None if record.tracking is None else record.tracking.status.value
+
+    return call
+
+
 async def care_rows(committed: Committed, member: EndUser) -> tuple[int, int, int]:
-    """(open requests, all requests, tracking rows) stored for the member in this Fellowship, ended memberships included."""
+    """(open requests, all requests, active tracking rows) stored for the member in this Fellowship, ended memberships included."""
     row_filter = "membership_id IN (SELECT id FROM fellowship.membership WHERE fellowship_id = $1 AND user_id = $2)"
     counts = []
     for query in (
         f"SELECT count(*) FROM fellowship.care_request WHERE status = 'open' AND {row_filter}",
         f"SELECT count(*) FROM fellowship.care_request WHERE {row_filter}",
-        f"SELECT count(*) FROM fellowship.care_tracking WHERE {row_filter}",
+        f"SELECT count(*) FROM fellowship.care_tracking WHERE is_deleted = false AND {row_filter}",
     ):
         counts.append(await committed.session.fetchval(query, committed.fellowship_id, member.id))
     return tuple(counts)
@@ -152,6 +160,41 @@ async def test_real_repository_keeps_request_and_tracking_independent(committed)
         "SELECT status || ':' || (cancelled_at IS NOT NULL) || ':' || (acknowledged_at IS NOT NULL) FROM fellowship.care_request WHERE id = $1", request_id
     )
     assert cancelled == "cancelled:true:true"
+
+
+@pytest.mark.asyncio
+async def test_real_repository_clears_tracking_without_touching_request_and_recreate_starts_fresh(committed) -> None:
+    owner = await committed.fellowship_with_owner()
+    member = await add_member(committed)
+    fellowship_id = committed.fellowship_id
+
+    request_id = await as_request(committed, submit(member, fellowship_id))
+    assert await as_request(committed, acknowledge(owner, fellowship_id, member)) == owner.id
+    assert await as_request(committed, track(owner, fellowship_id, member, "following_up")) == "following_up"
+    assert await as_request(committed, clear_tracking(owner, fellowship_id, member)) is None
+    assert await as_request(committed, clear_tracking(owner, fellowship_id, member)) is None
+
+    async def read(services):
+        return await services.care.get_record(auth_user_id=owner.auth_user_id, fellowship_id=fellowship_id, user_id=member.id)
+
+    record = await as_request(committed, read)
+    assert record.tracking is None
+    assert (record.request.id, record.request.status, record.request.acknowledged_by_user_id) == (request_id, CareRequestStatus.OPEN, owner.id)
+    assert await care_rows(committed, member) == (1, 1, 0)
+    soft_deleted = await committed.session.fetchval(
+        "SELECT count(*) FROM fellowship.care_tracking WHERE is_deleted = true AND delete_reason = $3"
+        " AND membership_id IN (SELECT id FROM fellowship.membership WHERE fellowship_id = $1 AND user_id = $2)",
+        fellowship_id,
+        member.id,
+        CARE_TRACKING_CLEARED_REASON,
+    )
+    assert soft_deleted == 1
+
+    assert await as_request(committed, track(owner, fellowship_id, member, "pending")) == "pending"
+    again = await as_request(committed, read)
+    assert again.tracking.status == CareTrackingStatus.PENDING and again.tracking.identified_by_user_id == owner.id
+    assert again.request.id == request_id and again.request.acknowledged_by_user_id == owner.id
+    assert await care_rows(committed, member) == (1, 1, 1)
 
 
 @pytest.mark.asyncio

@@ -1,8 +1,9 @@
-"""Member care (ADR 0017 / ROO-141).
+"""Member care (ADR 0017 / ROO-141 / ROO-194).
 
 Mounted under `/fellowships`. Every member manages only their own request at `/care/request`.
 Owners and Admins manage care across the Fellowship, Group Leaders within their own Group, under
-`/care/members`; nobody manages their own care there.
+`/care/members`; nobody manages their own care there. Managers clear tracking with DELETE on
+`…/tracking` without changing the member's request.
 """
 
 from uuid import UUID
@@ -142,3 +143,18 @@ async def update_care_tracking(
 ) -> CareRecordResponse:
     command = update_care_tracking_to_command(fellowship_id, user_id, request)
     return care_record_to_api(await care_service.update_tracking(auth_user_id=_auth_user_id(), command=command))
+
+
+@router.delete(
+    "/{fellowship_id}/care/members/{user_id}/tracking",
+    response_model=CareRecordResponse,
+    response_model_by_alias=True,
+    dependencies=[*WRITE_RATE_LIMITERS],
+    operation_id="clear_care_tracking",
+    summary="Clear follow-up back to no tracking without changing the member's request (care managers)",
+)
+@inject
+async def clear_care_tracking(
+    fellowship_id: UUID, user_id: UUID, care_service: FellowshipCareService = Depends(Provide[Container.fellowship_care_service])
+) -> CareRecordResponse:
+    return care_record_to_api(await care_service.clear_tracking(auth_user_id=_auth_user_id(), fellowship_id=fellowship_id, user_id=user_id))
