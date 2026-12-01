@@ -53,6 +53,7 @@ class IssueInvitationCommand(BaseModel):
     fellowship_id: UUID
     admission_policy: str
     validity: str = "7d"
+    name: str
 
 
 class JoinByInvitationCommand(BaseModel):

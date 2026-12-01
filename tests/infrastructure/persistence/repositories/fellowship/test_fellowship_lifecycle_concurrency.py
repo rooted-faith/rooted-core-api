@@ -23,7 +23,7 @@ from portal.infrastructure.persistence.repositories.fellowship.fellowship_admiss
 from portal.infrastructure.persistence.repositories.fellowship.fellowship_group_repository import FellowshipGroupRepository
 from portal.infrastructure.persistence.repositories.fellowship.fellowship_repository import FellowshipRepository
 from tests.application.fellowship.test_fellowship_service import StubCapacitySettings
-from tests.infrastructure.persistence.db import open_session_or_skip
+from tests.infrastructure.persistence.db import open_session_or_skip, skip_unless_invitation_name
 from tests.infrastructure.persistence.repositories.fellowship.test_fellowship_admission_concurrency import Committed, EndUsers
 from tests.infrastructure.persistence.repositories.fellowship.test_fellowship_group_concurrency import add_member, assign, committed, create_group
 
@@ -104,8 +104,10 @@ def join(end_user: EndUser, token: str):
 
 
 async def invite(committed: Committed, owner: EndUser, policy: str = "direct") -> str:
+    await skip_unless_invitation_name(committed.session)
+
     async def call(services):
-        command = IssueInvitationCommand(fellowship_id=committed.fellowship_id, admission_policy=policy)
+        command = IssueInvitationCommand(fellowship_id=committed.fellowship_id, admission_policy=policy, name=f"{policy} invite")
         return (await services.admission.issue_invitation(auth_user_id=owner.auth_user_id, command=command)).token
 
     return await as_request(committed, call)

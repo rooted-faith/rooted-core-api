@@ -142,6 +142,7 @@ class World:
 
     async def issue(self, actor: EndUser, **body):
         self.act_as(actor)
+        body.setdefault("name", "Test invitation")
         response = await issue_invitation(fellowship_id=self.fellowship_id, request=IssueInvitationRequest(**body), admission_service=self.service)
         return response.model_dump(mode="json", by_alias=True)
 
@@ -240,6 +241,47 @@ async def test_issue_rejects_unknown_policy_and_validity(monkeypatch) -> None:
 
     await expect_error(world.issue(world.owner, admission_policy="open"), 400, FellowshipErrorCode.INVALID_ADMISSION_POLICY)
     await expect_error(world.issue(world.owner, admission_policy="direct", validity="90d"), 400, FellowshipErrorCode.INVALID_INVITATION_VALIDITY)
+
+
+@pytest.mark.asyncio
+async def test_issue_trims_and_returns_invitation_name(monkeypatch) -> None:
+    world = World(monkeypatch)
+
+    payload = await world.issue(world.owner, admission_policy="approval", validity="30d", name=" Sunday newcomers ")
+
+    assert payload["name"] == "Sunday newcomers"
+    assert world.admission.invitations[UUID(payload["id"])].name == "Sunday newcomers"
+
+
+@pytest.mark.asyncio
+async def test_issue_rejects_blank_or_too_long_invitation_name(monkeypatch) -> None:
+    world = World(monkeypatch)
+
+    with pytest.raises(ApiBaseException) as blank:
+        await world.issue(world.owner, admission_policy="direct", name="   ")
+    assert blank.value.status_code == 422
+
+    with pytest.raises(ApiBaseException) as too_long:
+        await world.issue(world.owner, admission_policy="direct", name="x" * 41)
+    assert too_long.value.status_code == 422
+    assert world.admission.invitations == {}
+
+
+@pytest.mark.asyncio
+async def test_list_and_revoke_keep_invitation_name_and_preview_omits_it(monkeypatch) -> None:
+    world = World(monkeypatch)
+    invitee = world.end_users.add()
+    issued = await world.issue(world.owner, admission_policy="approval", name="Church website")
+
+    listed = await world.list_invitations(world.owner)
+    assert listed["items"][0]["name"] == "Church website"
+
+    preview = await world.resolve(invitee, issued["token"])
+    assert "name" not in preview
+
+    revoked = await world.revoke(world.owner, issued["id"])
+    assert revoked["name"] == "Church website"
+    assert revoked["status"] == "revoked"
 
 
 @pytest.mark.asyncio
@@ -581,10 +623,12 @@ async def test_http_manager_routes_issue_list_and_revoke(monkeypatch, http_clien
     world.act_as(world.owner)
     base = f"/api/v1/fellowships/{world.fellowship_id}"
 
-    issued = client.post(f"{base}/invitations", json={"admission_policy": "approval"})
+    issued = client.post(f"{base}/invitations", json={"admission_policy": "approval", "name": " Sunday newcomers "})
     assert issued.status_code == 200
     assert issued.json()["validity"] == "7d"
-    assert client.get(f"{base}/invitations").json()["items"][0]["id"] == issued.json()["id"]
+    assert issued.json()["name"] == "Sunday newcomers"
+    assert client.get(f"{base}/invitations").json()["items"][0]["name"] == "Sunday newcomers"
     revoked = client.post(f"{base}/invitations/{issued.json()['id']}/revoke")
     assert revoked.json()["status"] == "revoked"
+    assert revoked.json()["name"] == "Sunday newcomers"
     assert client.get(f"{base}/applications", params={"status": "all"}).json() == {"items": []}

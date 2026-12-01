@@ -198,7 +198,9 @@ class World(GroupWorld):
     async def invite(self, actor: EndUser, policy: str = "direct") -> str:
         self.act_as(actor)
         response = await issue_invitation(
-            fellowship_id=self.fellowship_id, request=IssueInvitationRequest(admission_policy=policy), admission_service=self.admissions
+            fellowship_id=self.fellowship_id,
+            request=IssueInvitationRequest(admission_policy=policy, name="Lifecycle invitation"),
+            admission_service=self.admissions,
         )
         return response.token
 

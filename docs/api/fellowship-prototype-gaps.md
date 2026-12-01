@@ -19,7 +19,7 @@ Every rule from the existing pages still holds: signed-in End user (`Authorizati
 | --- | --- | --- | --- |
 | [Directory visibility](fellowship-groups.md#rules) | [ROO-190](https://linear.app/jayhsia/issue/ROO-190) | **Shipped.** Group Leaders and Members see their own Group only. Unassigned Members see none. `visibleScope` on both lists | Contract now in [fellowship-groups.md](fellowship-groups.md) |
 | [Fellowship settings and description](fellowship.md) | [ROO-191](https://linear.app/jayhsia/issue/ROO-191) | **Shipped.** Optional `description`; Owner/Admin `PATCH` for name, description, discoverability | Contract now in [fellowship.md](fellowship.md) |
-| [Invitation names](#invitation-names-roo-192) | [ROO-192](https://linear.app/jayhsia/issue/ROO-192) | Invitations have no name | Required `name` on issue. Returned on issue, list, and revoke |
+| [Invitation names](fellowship-admission.md#invitation-routes-owneradmin) | [ROO-192](https://linear.app/jayhsia/issue/ROO-192) | **Shipped.** Required `name` on issue; returned on issue, list, and revoke | Contract now in [fellowship-admission.md](fellowship-admission.md) |
 | [Publication filters](#publication-scope-group-and-own-filters-roo-193) | [ROO-193](https://linear.app/jayhsia/issue/ROO-193) | `kind`, `pinned`, `gathering_schedule` | Adds `scope`, `group_id`, `own`, applied before paging and counting |
 | [Clear care tracking](#clear-care-tracking-roo-194) | [ROO-194](https://linear.app/jayhsia/issue/ROO-194) | Tracking can move between states, never back to none | `DELETE …/care/members/{userId}/tracking` |
 | [Homepage metadata](#homepage-metadata-roo-195) | [ROO-195](https://linear.app/jayhsia/issue/ROO-195) | Fellowship has no counts or capacity | `activeMemberCount`, `operatingGroupCount`, `capacity`, `myGroup` on every Fellowship object |
@@ -39,31 +39,6 @@ Every rule from the existing pages still holds: signed-in End user (`Authorizati
 | Report with `privacy_disclosure` | Any publication they read, except their own | Same | Same | Same | Same |
 
 "Unassigned Member" means a `member` with no Group. An Owner or Admin with no Group keeps the whole-Fellowship column. A Group Leader always has a Group. Roles and Group come from the server on every call. A transfer, role change, archive, departure, or removal applies to the next request.
-
-## Invitation names (ROO-192)
-
-**Issue** requires a `name`:
-
-```
-POST /api/v1/fellowships/{fellowshipId}/invitations
-{"admission_policy": "approval", "validity": "30d", "name": "Sunday newcomers"}
-```
-
-- `name`: required. Trimmed, then 1–40 characters. Missing, `null`, blank, or longer is `422`. No released App issues invitations yet, so no older client has to be kept working.
-
-**Invitation** (issue, list, revoke) adds `name`, always a string:
-
-```json
-{"id": "0193…", "fellowshipId": "0193…", "name": "Sunday newcomers", "token": "q3V…", "admissionPolicy": "approval", "validity": "30d", "status": "active", "expiresAt": "2026-12-30T09:00:00Z", "revokedAt": null, "createdAt": "2026-11-30T09:00:00Z"}
-```
-
-- **No unnamed invitations.** The unnamed development and staging invitations were deleted (product decision, 2026-11-30). No fallback label is needed.
-- Revoking or expiring keeps the name, so the list still says which link stopped working.
-- **Only managers see the name.** The invitee preview never carries it. It is an internal label, not a greeting.
-- Nothing else changes: direct/approval, validity, token, QR, revocation, capacity, Covenant, and reentry rules are as in [fellowship-admission.md](fellowship-admission.md).
-- No rename route yet.
-
-Schema handoff: `fellowship_invitation.name` `String(40)` NOT NULL, no default. The table has no unnamed rows to backfill. If one appears, the migration should fail instead of inventing a name.
 
 ## Publication scope, Group, and own filters (ROO-193)
 
@@ -181,7 +156,7 @@ Representative JSON for each gap lives in [`docs/api/fixtures/fellowship-prototy
 | `cast.json` | Shared people, Groups, and ids |
 | `directory.json` | ROO-190 |
 | `settings.json` | ROO-191 (shipped; fixtures stay as the client fake-repository source) |
-| `invitations.json` | ROO-192 |
+| `invitations.json` | ROO-192 (shipped; fixtures stay as the client fake-repository source) |
 | `publications.json` | ROO-193 |
 | `care.json` | ROO-194 |
 | `homepage.json` | ROO-195 |

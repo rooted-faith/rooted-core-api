@@ -57,6 +57,7 @@ class InvitationResult(BaseModel):
 
     id: UUID
     fellowship_id: UUID
+    name: str
     token: str
     admission_policy: InvitationAdmissionPolicy
     validity: InvitationValidity

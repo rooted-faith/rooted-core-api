@@ -64,6 +64,7 @@ class FellowshipInvitation(ModelBase, AuditMixin, DeletedMixin):
     )
 
     fellowship_id = Column(UUID, sa.ForeignKey(FellowshipFellowship.id, ondelete="CASCADE"), nullable=False, index=True, comment="FK to fellowship.fellowship")
+    name = Column(sa.String(40), nullable=False, comment="Internal label for Owners/Admins; 1–40 after trim (ROO-192)")
     token = Column(sa.String(64), nullable=False, unique=True, comment="Shareable credential used by both the link and the QR code")
     admission_policy = Column(sa.String(16), nullable=False, comment="direct|approval")
     validity = Column(sa.String(16), nullable=False, comment="7d|30d|permanent")

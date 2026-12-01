@@ -164,7 +164,7 @@ def fellowship_list_to_api(result: FellowshipListResult) -> FellowshipListRespon
 
 
 def issue_invitation_to_command(fellowship_id: UUID, request: IssueInvitationRequest) -> IssueInvitationCommand:
-    return IssueInvitationCommand(fellowship_id=fellowship_id, admission_policy=request.admission_policy, validity=request.validity)
+    return IssueInvitationCommand(fellowship_id=fellowship_id, admission_policy=request.admission_policy, validity=request.validity, name=request.name)
 
 
 def invitation_result_to_api(result: InvitationResult) -> InvitationResponse:

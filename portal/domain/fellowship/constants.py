@@ -94,6 +94,8 @@ FELLOWSHIP_MANAGER_ROLES = frozenset({FellowshipRole.OWNER, FellowshipRole.ADMIN
 # Display name: new writes are 1–30 after trimming. The column stays String(100) for longer pre-ROO-191 names.
 FELLOWSHIP_NAME_MAX_LENGTH = 30
 FELLOWSHIP_DESCRIPTION_MAX_LENGTH = 300
+# Invitation label for Owners/Admins (ROO-192); column is String(40) NOT NULL.
+INVITATION_NAME_MAX_LENGTH = 40
 
 # An Owner or Admin who joins a Group also holds Group Leader responsibility for it.
 GROUP_LEADING_ROLES = frozenset({FellowshipRole.OWNER, FellowshipRole.ADMIN, FellowshipRole.GROUP_LEADER})

@@ -50,5 +50,5 @@ COMMENT ON COLUMN fellowship.fellowship.description IS
 
 - Editing `alembic/versions/**` in an agent PR
 - Homepage counts / capacity / `myGroup` (ROO-195)
-- Invitation `name` (ROO-192)
+- Invitation `name` (ROO-192) — see [roo-192-invitation-name-checklist.md](roo-192-invitation-name-checklist.md)
 - Public search or discovery

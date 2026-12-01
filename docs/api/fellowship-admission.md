@@ -23,16 +23,16 @@ Every route needs a signed-in End user (`Authorization: Bearer …`). Responses 
 
 ## Invitation routes (Owner/Admin)
 
-**Planned (ROO-192):** invitation `name`. **Shipped (ROO-191):** `fellowshipDescription` on the preview; see [fellowship.md](fellowship.md).
+**Shipped (ROO-192):** invitation `name`. **Shipped (ROO-191):** `fellowshipDescription` on the preview; see [fellowship.md](fellowship.md). Persistence of `name`: [docs/migrations/roo-192-invitation-name-checklist.md](../migrations/roo-192-invitation-name-checklist.md).
 
 ### Issue
 
 ```
 POST /api/v1/fellowships/{fellowshipId}/invitations
-{"admission_policy": "approval", "validity": "30d"}
+{"admission_policy": "approval", "validity": "30d", "name": "Sunday newcomers"}
 ```
 
-`admission_policy` is required. `validity` defaults to `7d`.
+`admission_policy` and `name` are required. `validity` defaults to `7d`. `name` is trimmed, then must be 1–40 characters; missing, `null`, blank, or longer is `422`. It is an internal Owner/Admin label, not a greeting.
 
 Response `200` — **Invitation**:
 
@@ -40,6 +40,7 @@ Response `200` — **Invitation**:
 {
   "id": "0193…",
   "fellowshipId": "0193…",
+  "name": "Sunday newcomers",
   "token": "q3V…",
   "admissionPolicy": "approval",
   "validity": "30d",
@@ -50,7 +51,7 @@ Response `200` — **Invitation**:
 }
 ```
 
-`status` is computed on every read: `revoked` if `revokedAt` is set, else `expired` once `expiresAt` has passed, else `active`.
+`status` is computed on every read: `revoked` if `revokedAt` is set, else `expired` once `expiresAt` has passed, else `active`. Revoking or expiring keeps the name.
 
 ### List
 
@@ -58,7 +59,7 @@ Response `200` — **Invitation**:
 GET /api/v1/fellowships/{fellowshipId}/invitations
 ```
 
-Response `200`: `{"items": [Invitation, …]}`, newest first, including expired and revoked ones.
+Response `200`: `{"items": [Invitation, …]}`, newest first, including expired and revoked ones. Every invitation has a `name`.
 
 ### Revoke
 
@@ -66,7 +67,7 @@ Response `200`: `{"items": [Invitation, …]}`, newest first, including expired 
 POST /api/v1/fellowships/{fellowshipId}/invitations/{invitationId}/revoke
 ```
 
-Response `200`: the Invitation with `status: "revoked"`. Idempotent: revoking again keeps the first `revokedAt`.
+Response `200`: the Invitation with `status: "revoked"` and its `name`. Idempotent: revoking again keeps the first `revokedAt`.
 
 ## Invitee routes
 
@@ -89,7 +90,7 @@ Response `200` — **Invitation preview**:
 }
 ```
 
-`fellowshipDescription` is the Fellowship introduction (`string` or `null`). `viewerState` is `can_join`, `member`, `pending_application`, or `reentry_restricted`. Resolving never shows member lists or other invitations.
+`fellowshipDescription` is the Fellowship introduction (`string` or `null`). `viewerState` is `can_join`, `member`, `pending_application`, or `reentry_restricted`. Resolving never shows the invitation `name`, member lists, or other invitations.
 
 ### Join (direct) or apply (approval)
 
@@ -141,6 +142,7 @@ The usual error envelope: `{"detail": "…", "error_code": "…"}`. Every refusa
 | 400 | `FELLOWSHIP_INVALID_ADMISSION_POLICY` | `admission_policy` not `direct` or `approval` |
 | 400 | `FELLOWSHIP_INVALID_INVITATION_VALIDITY` | `validity` not `7d`, `30d`, or `permanent` |
 | 400 | `FELLOWSHIP_INVALID_APPLICATION_STATUS` | Unknown `status` filter |
+| 422 | — | Invitation `name` missing, blank after trim, or longer than 40 characters |
 | 403 | `FELLOWSHIP_NOT_MEMBER` | Caller is not in this Fellowship (management routes) |
 | 403 | `FELLOWSHIP_PERMISSION_DENIED` | Caller is a Group Leader or Member, not an Owner/Admin |
 | 404 | `FELLOWSHIP_INVITATION_NOT_FOUND` | Unknown token, or invitation id not in this Fellowship |
@@ -159,4 +161,5 @@ The usual error envelope: `{"detail": "…", "error_code": "…"}`. Every refusa
 - Leaving, removing members, and lifting reentry restrictions: [fellowship-departure.md](fellowship-departure.md).
 - Group assignment after admission: see [fellowship-groups.md](fellowship-groups.md) (ROO-127).
 - Notifications for applications and outcomes: [fellowship-notifications.md](fellowship-notifications.md).
+- Renaming an invitation after issue.
 - Anonymous invitation preview before sign-in.

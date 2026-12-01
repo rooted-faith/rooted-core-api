@@ -19,6 +19,7 @@ from portal.models.fellowship import FellowshipReentryRestriction
 _INVITATION_COLUMNS = (
     FellowshipInvitationModel.id,
     FellowshipInvitationModel.fellowship_id,
+    FellowshipInvitationModel.name,
     FellowshipInvitationModel.token,
     FellowshipInvitationModel.admission_policy,
     FellowshipInvitationModel.validity,
