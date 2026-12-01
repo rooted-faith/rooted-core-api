@@ -10,10 +10,15 @@ from portal.serializers.apis.v1.fellowship import FellowshipResponse
 
 
 class IssueInvitationRequest(BaseModel):
-    """Issue a reusable Fellowship invitation."""
+    """Issue a reusable Fellowship invitation.
+
+    Length limits for `name` are enforced after trimming in FellowshipAdmissionService (1–40).
+    Wire max length leaves room for surrounding whitespace.
+    """
 
     admission_policy: str = Field(..., description="direct | approval")
     validity: str = Field(default="7d", description="7d | 30d | permanent (default 7d)")
+    name: str = Field(..., min_length=1, max_length=80, description="Internal label for Owners/Admins; 1–40 after trim")
 
 
 class InvitationResponse(BaseModel):
@@ -21,6 +26,7 @@ class InvitationResponse(BaseModel):
 
     id: UUID
     fellowship_id: UUID = Field(..., serialization_alias="fellowshipId")
+    name: str
     token: str
     admission_policy: str = Field(..., serialization_alias="admissionPolicy")
     validity: str

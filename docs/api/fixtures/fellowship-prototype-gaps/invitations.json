@@ -7,7 +7,7 @@
     {
       "name": "issue.named",
       "kind": "success",
-      "contractStatus": "planned",
+      "contractStatus": "implemented",
       "caller": "joy",
       "summary": "name is trimmed and stored; everything else behaves as today.",
       "request": {
@@ -40,7 +40,7 @@
     {
       "name": "list.named",
       "kind": "success",
-      "contractStatus": "planned",
+      "contractStatus": "implemented",
       "caller": "tim",
       "summary": "Newest first. Every invitation has a name.",
       "request": {
@@ -113,7 +113,8 @@
         "path": "/api/v1/fellowships/0193f0a0-0000-7000-8000-f00000000001/invitations",
         "query": {},
         "body": {
-          "admission_policy": "direct"
+          "admission_policy": "direct",
+          "name": "Member attempt"
         }
       },
       "response": {
@@ -127,7 +128,7 @@
     {
       "name": "revoke.keeps_name",
       "kind": "stale",
-      "contractStatus": "planned",
+      "contractStatus": "implemented",
       "caller": "tim",
       "summary": "Revoking keeps the name, so the list still says which link stopped working.",
       "request": {

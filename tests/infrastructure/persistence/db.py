@@ -37,3 +37,21 @@ async def skip_unless_fellowship_description(session: Session, *, close_on_skip:
     if close_on_skip:
         await session.close()
     pytest.skip("ROO-191 description column is not migrated yet (docs/migrations/roo-191-fellowship-description-checklist.md)")
+
+
+async def invitation_name_column_present(session: Session) -> bool:
+    """Whether fellowship.invitation.name exists (ROO-192 human migration)."""
+    return bool(
+        await session.fetchval(
+            "SELECT EXISTS ( SELECT 1 FROM information_schema.columns WHERE table_schema = 'fellowship' AND table_name = 'invitation' AND column_name = 'name')"
+        )
+    )
+
+
+async def skip_unless_invitation_name(session: Session, *, close_on_skip: bool = False) -> None:
+    """ROO-192 selects invitation.name; skip until the human migration checklist is applied."""
+    if await invitation_name_column_present(session):
+        return
+    if close_on_skip:
+        await session.close()
+    pytest.skip("ROO-192 invitation name column is not migrated yet (docs/migrations/roo-192-invitation-name-checklist.md)")

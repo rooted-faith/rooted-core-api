@@ -28,6 +28,9 @@ def test_admission_tables_live_in_the_fellowship_schema() -> None:
         ("fellowship", "application"),
         ("fellowship", "reentry_restriction"),
     }
+    assert "name" in FellowshipInvitation.__table__.columns.keys()
+    assert FellowshipInvitation.__table__.columns["name"].nullable is False
+    assert FellowshipInvitation.__table__.columns["name"].type.length == 40
 
 
 def test_group_table_and_membership_group_affiliation() -> None:

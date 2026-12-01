@@ -19,6 +19,7 @@ from portal.domain.app.ports import EndUserRepositoryPort
 from portal.domain.fellowship.constants import (
     DEFAULT_FELLOWSHIP_MAX_ACTIVE_MEMBERS,
     FELLOWSHIP_MANAGER_ROLES,
+    INVITATION_NAME_MAX_LENGTH,
     INVITATION_VALIDITY_DAYS,
     AdmissionOutcome,
     ApplicationStatus,
@@ -38,7 +39,15 @@ from portal.domain.fellowship.ports import (
     FellowshipRepositoryPort,
     NullFellowshipNotificationPublisher,
 )
-from portal.exceptions.responses import BadRequestException, ConflictErrorException, ForbiddenException, GoneException, NotFoundException, UnauthorizedException
+from portal.exceptions.responses import (
+    ApiBaseException,
+    BadRequestException,
+    ConflictErrorException,
+    ForbiddenException,
+    GoneException,
+    NotFoundException,
+    UnauthorizedException,
+)
 from portal.libs.tracing.distributed_trace import distributed_trace
 
 
@@ -100,10 +109,20 @@ class FellowshipAdmissionService:
                 detail="validity must be 7d, 30d, or permanent", error_code=FellowshipErrorCode.INVALID_INVITATION_VALIDITY.value
             ) from exc
 
+    @staticmethod
+    def _normalize_name(value: Optional[str]) -> str:
+        if value is None:
+            raise ApiBaseException(status_code=422, detail="name must be 1–40 characters after trimming")
+        stripped = value.strip()
+        if not stripped or len(stripped) > INVITATION_NAME_MAX_LENGTH:
+            raise ApiBaseException(status_code=422, detail="name must be 1–40 characters after trimming")
+        return stripped
+
     def _invitation_result(self, invitation: FellowshipInvitation) -> InvitationResult:
         return InvitationResult(
             id=invitation.id,
             fellowship_id=invitation.fellowship_id,
+            name=invitation.name,
             token=invitation.token,
             admission_policy=invitation.admission_policy,
             validity=invitation.validity,
@@ -118,11 +137,13 @@ class FellowshipAdmissionService:
         manager = await self._require_manager(auth_user_id=auth_user_id, fellowship_id=command.fellowship_id)
         policy = self._parse_policy(command.admission_policy)
         validity = self._parse_validity(command.validity)
+        name = self._normalize_name(command.name)
         now = self._clock()
         days = INVITATION_VALIDITY_DAYS[validity]
         invitation = FellowshipInvitation(
             id=uuid4(),
             fellowship_id=command.fellowship_id,
+            name=name,
             token=self._token_factory(),
             admission_policy=policy,
             validity=validity,

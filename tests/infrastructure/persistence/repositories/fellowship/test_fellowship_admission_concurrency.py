@@ -19,7 +19,7 @@ from portal.infrastructure.persistence.repositories.fellowship.fellowship_admiss
 from portal.infrastructure.persistence.repositories.fellowship.fellowship_repository import FellowshipRepository
 from portal.libs.database import Session
 from tests.application.fellowship.test_fellowship_service import StubCapacitySettings
-from tests.infrastructure.persistence.db import open_session_or_skip, skip_unless_fellowship_description
+from tests.infrastructure.persistence.db import open_session_or_skip, skip_unless_fellowship_description, skip_unless_invitation_name
 
 
 class EndUsers:
@@ -78,6 +78,7 @@ async def committed():
         await session.close()
         pytest.skip("ROO-125 tables are not migrated yet (docs/migrations/roo-125-fellowship-invitations-checklist.md)")
     await skip_unless_fellowship_description(session, close_on_skip=True)
+    await skip_unless_invitation_name(session, close_on_skip=True)
     rows = Committed(session)
     try:
         yield rows
@@ -111,7 +112,8 @@ async def issue(committed: Committed, owner: EndUser, policy: str) -> str:
 
     async def call(service):
         return await service.issue_invitation(
-            auth_user_id=owner.auth_user_id, command=IssueInvitationCommand(fellowship_id=committed.fellowship_id, admission_policy=policy)
+            auth_user_id=owner.auth_user_id,
+            command=IssueInvitationCommand(fellowship_id=committed.fellowship_id, admission_policy=policy, name=f"{policy} invite"),
         )
 
     return (await as_request(committed, 50, call)).token
