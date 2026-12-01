@@ -1,0 +1,208 @@
+{
+  "area": "invitations",
+  "tickets": [
+    "ROO-192"
+  ],
+  "cases": [
+    {
+      "name": "issue.named",
+      "kind": "success",
+      "contractStatus": "planned",
+      "caller": "joy",
+      "summary": "name is trimmed and stored; everything else behaves as today.",
+      "request": {
+        "method": "POST",
+        "path": "/api/v1/fellowships/0193f0a0-0000-7000-8000-f00000000001/invitations",
+        "query": {},
+        "body": {
+          "admission_policy": "approval",
+          "validity": "30d",
+          "name": " Sunday newcomers "
+        }
+      },
+      "response": {
+        "status": 200,
+        "model": "portal.serializers.apis.v1.fellowship_admission:InvitationResponse",
+        "body": {
+          "id": "0193f0a0-0000-7000-8000-c00000000001",
+          "fellowshipId": "0193f0a0-0000-7000-8000-f00000000001",
+          "name": "Sunday newcomers",
+          "token": "q3V-named-token",
+          "admissionPolicy": "approval",
+          "validity": "30d",
+          "status": "active",
+          "expiresAt": "2026-12-30T09:00:00Z",
+          "revokedAt": null,
+          "createdAt": "2026-11-30T09:00:00Z"
+        }
+      }
+    },
+    {
+      "name": "list.named_and_legacy",
+      "kind": "success",
+      "contractStatus": "planned",
+      "caller": "tim",
+      "summary": "Newest first. A legacy invitation has name: null; the App shows its fallback label.",
+      "request": {
+        "method": "GET",
+        "path": "/api/v1/fellowships/0193f0a0-0000-7000-8000-f00000000001/invitations",
+        "query": {},
+        "body": null
+      },
+      "response": {
+        "status": 200,
+        "model": "portal.serializers.apis.v1.fellowship_admission:InvitationListResponse",
+        "body": {
+          "items": [
+            {
+              "id": "0193f0a0-0000-7000-8000-c00000000001",
+              "fellowshipId": "0193f0a0-0000-7000-8000-f00000000001",
+              "name": "Sunday newcomers",
+              "token": "q3V-named-token",
+              "admissionPolicy": "approval",
+              "validity": "30d",
+              "status": "active",
+              "expiresAt": "2026-12-30T09:00:00Z",
+              "revokedAt": null,
+              "createdAt": "2026-11-30T09:00:00Z"
+            },
+            {
+              "id": "0193f0a0-0000-7000-8000-c00000000002",
+              "fellowshipId": "0193f0a0-0000-7000-8000-f00000000001",
+              "name": null,
+              "token": "Zk1-legacy-token",
+              "admissionPolicy": "direct",
+              "validity": "permanent",
+              "status": "active",
+              "expiresAt": null,
+              "revokedAt": null,
+              "createdAt": "2026-11-30T09:00:00Z"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "issue.without_name",
+      "kind": "success",
+      "contractStatus": "planned",
+      "caller": "joy",
+      "summary": "Omitting name stays valid for clients built before ROO-192.",
+      "request": {
+        "method": "POST",
+        "path": "/api/v1/fellowships/0193f0a0-0000-7000-8000-f00000000001/invitations",
+        "query": {},
+        "body": {
+          "admission_policy": "direct"
+        }
+      },
+      "response": {
+        "status": 200,
+        "model": "portal.serializers.apis.v1.fellowship_admission:InvitationResponse",
+        "body": {
+          "id": "0193f0a0-0000-7000-8000-c00000000001",
+          "fellowshipId": "0193f0a0-0000-7000-8000-f00000000001",
+          "name": null,
+          "token": "Hn8-unnamed-token",
+          "admissionPolicy": "direct",
+          "validity": "7d",
+          "status": "active",
+          "expiresAt": "2026-12-07T09:00:00Z",
+          "revokedAt": null,
+          "createdAt": "2026-11-30T09:00:00Z"
+        }
+      }
+    },
+    {
+      "name": "list.none",
+      "kind": "empty",
+      "contractStatus": "implemented",
+      "caller": "joy",
+      "summary": "No invitations yet.",
+      "request": {
+        "method": "GET",
+        "path": "/api/v1/fellowships/0193f0a0-0000-7000-8000-f00000000001/invitations",
+        "query": {},
+        "body": null
+      },
+      "response": {
+        "status": 200,
+        "model": "portal.serializers.apis.v1.fellowship_admission:InvitationListResponse",
+        "body": {
+          "items": []
+        }
+      }
+    },
+    {
+      "name": "issue.member_denied",
+      "kind": "denied",
+      "contractStatus": "implemented",
+      "caller": "mark",
+      "summary": "Only Owners and Admins issue invitations.",
+      "request": {
+        "method": "POST",
+        "path": "/api/v1/fellowships/0193f0a0-0000-7000-8000-f00000000001/invitations",
+        "query": {},
+        "body": {
+          "admission_policy": "direct"
+        }
+      },
+      "response": {
+        "status": 403,
+        "body": {
+          "detail": "Only Owners and Admins manage admission",
+          "error_code": "FELLOWSHIP_PERMISSION_DENIED"
+        }
+      }
+    },
+    {
+      "name": "revoke.keeps_name",
+      "kind": "stale",
+      "contractStatus": "planned",
+      "caller": "tim",
+      "summary": "Revoking keeps the name, so the list still says which link stopped working.",
+      "request": {
+        "method": "POST",
+        "path": "/api/v1/fellowships/0193f0a0-0000-7000-8000-f00000000001/invitations/0193f0a0-0000-7000-8000-c00000000001/revoke",
+        "query": {},
+        "body": null
+      },
+      "response": {
+        "status": 200,
+        "model": "portal.serializers.apis.v1.fellowship_admission:InvitationResponse",
+        "body": {
+          "id": "0193f0a0-0000-7000-8000-c00000000001",
+          "fellowshipId": "0193f0a0-0000-7000-8000-f00000000001",
+          "name": "Sunday newcomers",
+          "token": "q3V-named-token",
+          "admissionPolicy": "approval",
+          "validity": "30d",
+          "status": "revoked",
+          "expiresAt": "2026-12-30T09:00:00Z",
+          "revokedAt": "2026-11-30T10:00:00Z",
+          "createdAt": "2026-11-30T09:00:00Z"
+        }
+      }
+    },
+    {
+      "name": "preview.revoked_token",
+      "kind": "stale",
+      "contractStatus": "implemented",
+      "caller": "ruth",
+      "summary": "A shared link that was revoked since.",
+      "request": {
+        "method": "GET",
+        "path": "/api/v1/fellowship-invitations/q3V-named-token",
+        "query": {},
+        "body": null
+      },
+      "response": {
+        "status": 410,
+        "body": {
+          "detail": "This invitation was revoked",
+          "error_code": "FELLOWSHIP_INVITATION_REVOKED"
+        }
+      }
+    }
+  ]
+}

@@ -23,6 +23,8 @@ Every route needs a signed-in End user (`Authorization: Bearer …`). Responses 
 
 ## Invitation routes (Owner/Admin)
 
+**Planned (ROO-191, ROO-192):** invitation `name`, and `fellowshipDescription` on the preview. See [fellowship-prototype-gaps.md](fellowship-prototype-gaps.md#invitation-names-roo-192).
+
 ### Issue
 
 ```

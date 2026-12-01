@@ -40,7 +40,7 @@ Responses are camelCase JSON with no `data` wrapper. Requests may use snake_case
 {"reason": "harassment", "details": "Optional context for the reviewer"}
 ```
 
-- `reason`: `spam` | `harassment` | `hate` | `sexual_content` | `violence_or_harm` | `other` (show them in this order).
+- `reason`: `spam` | `harassment` | `hate` | `sexual_content` | `violence_or_harm` | `other` (show them in this order). **Planned (ROO-196):** `privacy_disclosure`, shown before `other`. See [fellowship-prototype-gaps.md](fellowship-prototype-gaps.md#privacy-disclosure-report-reason-roo-196).
 - `details`: optional, at most 1000 characters, trimmed; blank is stored as none. Unknown fields answer `422`.
 
 ```json

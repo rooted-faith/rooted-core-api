@@ -288,6 +288,8 @@ All under `/api/v1/fellowships/{fellowship_id}`.
 
 Filters only narrow what the caller may read.
 
+**Planned (ROO-193):** `scope`, `group_id`, and `own` filters. See [fellowship-prototype-gaps.md](fellowship-prototype-gaps.md#publication-scope-group-and-own-filters-roo-193).
+
 ### Audience options
 
 `GET /publications/audience-options?kind=post` → Audience options.

@@ -1,0 +1,610 @@
+{
+  "area": "publications",
+  "tickets": [
+    "ROO-193"
+  ],
+  "cases": [
+    {
+      "name": "list.fellowship_scope",
+      "kind": "success",
+      "contractStatus": "planned",
+      "caller": "mark",
+      "summary": "scope=fellowship: Fellowship-wide audience only. total counts after filtering.",
+      "request": {
+        "method": "GET",
+        "path": "/api/v1/fellowships/0193f0a0-0000-7000-8000-f00000000001/publications",
+        "query": {
+          "scope": "fellowship",
+          "page": "0",
+          "page_size": "20"
+        },
+        "body": null
+      },
+      "response": {
+        "status": 200,
+        "model": "portal.serializers.apis.v1.fellowship_publications:PublicationPageResponse",
+        "body": {
+          "page": 0,
+          "pageSize": 20,
+          "total": 1,
+          "totalPages": 1,
+          "items": [
+            {
+              "id": "0193f0a0-0000-7000-8000-d00000000001",
+              "fellowshipId": "0193f0a0-0000-7000-8000-f00000000001",
+              "kind": "post",
+              "title": "Picnic photos",
+              "body": "Picnic photos body.",
+              "lessonDate": null,
+              "audience": {
+                "scope": "fellowship",
+                "groups": [],
+                "visibleToManagers": true
+              },
+              "visibility": "internal",
+              "author": {
+                "userId": "0193f0a0-0000-7000-8000-a00000000007",
+                "displayName": "Anna"
+              },
+              "status": "active",
+              "isPinned": false,
+              "pinnedAt": null,
+              "createdAt": "2026-11-30T09:00:00Z",
+              "editedAt": null,
+              "prayer": null,
+              "gathering": null,
+              "rsvp": null,
+              "commentCount": 3,
+              "viewer": {
+                "canEdit": false,
+                "canWithdraw": false,
+                "canHide": false,
+                "canReport": true,
+                "canPin": false,
+                "canComment": true,
+                "canPray": false,
+                "hasPrayed": false,
+                "canUpdatePrayerOutcome": false,
+                "canRsvp": false
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "list.own_group",
+      "kind": "success",
+      "contractStatus": "planned",
+      "caller": "mark",
+      "summary": "scope=groups&group_id: publications whose audience includes that Group.",
+      "request": {
+        "method": "GET",
+        "path": "/api/v1/fellowships/0193f0a0-0000-7000-8000-f00000000001/publications",
+        "query": {
+          "scope": "groups",
+          "group_id": "0193f0a0-0000-7000-8000-b00000000001"
+        },
+        "body": null
+      },
+      "response": {
+        "status": 200,
+        "model": "portal.serializers.apis.v1.fellowship_publications:PublicationPageResponse",
+        "body": {
+          "page": 0,
+          "pageSize": 20,
+          "total": 1,
+          "totalPages": 1,
+          "items": [
+            {
+              "id": "0193f0a0-0000-7000-8000-d00000000002",
+              "fellowshipId": "0193f0a0-0000-7000-8000-f00000000001",
+              "kind": "announcement",
+              "title": "Room change",
+              "body": "Room change body.",
+              "lessonDate": null,
+              "audience": {
+                "scope": "groups",
+                "groups": [
+                  {
+                    "id": "0193f0a0-0000-7000-8000-b00000000001",
+                    "name": "Young adults",
+                    "status": "active"
+                  }
+                ],
+                "visibleToManagers": true
+              },
+              "visibility": "internal",
+              "author": {
+                "userId": "0193f0a0-0000-7000-8000-a00000000003",
+                "displayName": "Lydia"
+              },
+              "status": "active",
+              "isPinned": true,
+              "pinnedAt": "2026-11-30T09:00:00Z",
+              "createdAt": "2026-11-30T09:00:00Z",
+              "editedAt": null,
+              "prayer": null,
+              "gathering": null,
+              "rsvp": null,
+              "commentCount": 0,
+              "viewer": {
+                "canEdit": false,
+                "canWithdraw": false,
+                "canHide": false,
+                "canReport": true,
+                "canPin": false,
+                "canComment": true,
+                "canPray": false,
+                "hasPrayed": false,
+                "canUpdatePrayerOutcome": false,
+                "canRsvp": false
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "list.own_prayers",
+      "kind": "success",
+      "contractStatus": "planned",
+      "caller": "mark",
+      "summary": "own=true combines with kind. Hidden own content is included for its author.",
+      "request": {
+        "method": "GET",
+        "path": "/api/v1/fellowships/0193f0a0-0000-7000-8000-f00000000001/publications",
+        "query": {
+          "own": "true",
+          "kind": "prayer"
+        },
+        "body": null
+      },
+      "response": {
+        "status": 200,
+        "model": "portal.serializers.apis.v1.fellowship_publications:PublicationPageResponse",
+        "body": {
+          "page": 0,
+          "pageSize": 20,
+          "total": 1,
+          "totalPages": 1,
+          "items": [
+            {
+              "id": "0193f0a0-0000-7000-8000-d00000000004",
+              "fellowshipId": "0193f0a0-0000-7000-8000-f00000000001",
+              "kind": "prayer",
+              "title": "Exams",
+              "body": "Exams body.",
+              "lessonDate": null,
+              "audience": {
+                "scope": "groups",
+                "groups": [
+                  {
+                    "id": "0193f0a0-0000-7000-8000-b00000000001",
+                    "name": "Young adults",
+                    "status": "active"
+                  }
+                ],
+                "visibleToManagers": true
+              },
+              "visibility": "internal",
+              "author": {
+                "userId": "0193f0a0-0000-7000-8000-a00000000004",
+                "displayName": "Mark"
+              },
+              "status": "hidden",
+              "isPinned": false,
+              "pinnedAt": null,
+              "createdAt": "2026-11-30T09:00:00Z",
+              "editedAt": null,
+              "prayer": {
+                "outcome": "ongoing",
+                "answeredAt": null,
+                "answerNote": null,
+                "prayerCount": null
+              },
+              "gathering": null,
+              "rsvp": null,
+              "commentCount": null,
+              "viewer": {
+                "canEdit": false,
+                "canWithdraw": true,
+                "canHide": false,
+                "canReport": false,
+                "canPin": false,
+                "canComment": false,
+                "canPray": false,
+                "hasPrayed": false,
+                "canUpdatePrayerOutcome": false,
+                "canRsvp": false
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "list.second_page_total",
+      "kind": "success",
+      "contractStatus": "planned",
+      "caller": "joy",
+      "summary": "Totals are computed after every filter, so page 1 of a filtered list is correct.",
+      "request": {
+        "method": "GET",
+        "path": "/api/v1/fellowships/0193f0a0-0000-7000-8000-f00000000001/publications",
+        "query": {
+          "scope": "groups",
+          "page": "1",
+          "page_size": "1"
+        },
+        "body": null
+      },
+      "response": {
+        "status": 200,
+        "model": "portal.serializers.apis.v1.fellowship_publications:PublicationPageResponse",
+        "body": {
+          "page": 1,
+          "pageSize": 1,
+          "total": 3,
+          "totalPages": 3,
+          "items": [
+            {
+              "id": "0193f0a0-0000-7000-8000-d00000000002",
+              "fellowshipId": "0193f0a0-0000-7000-8000-f00000000001",
+              "kind": "announcement",
+              "title": "Room change",
+              "body": "Room change body.",
+              "lessonDate": null,
+              "audience": {
+                "scope": "groups",
+                "groups": [
+                  {
+                    "id": "0193f0a0-0000-7000-8000-b00000000001",
+                    "name": "Young adults",
+                    "status": "active"
+                  }
+                ],
+                "visibleToManagers": true
+              },
+              "visibility": "internal",
+              "author": {
+                "userId": "0193f0a0-0000-7000-8000-a00000000003",
+                "displayName": "Lydia"
+              },
+              "status": "active",
+              "isPinned": true,
+              "pinnedAt": "2026-11-30T09:00:00Z",
+              "createdAt": "2026-11-30T09:00:00Z",
+              "editedAt": null,
+              "prayer": null,
+              "gathering": null,
+              "rsvp": null,
+              "commentCount": 0,
+              "viewer": {
+                "canEdit": false,
+                "canWithdraw": false,
+                "canHide": true,
+                "canReport": true,
+                "canPin": true,
+                "canComment": true,
+                "canPray": false,
+                "hasPrayed": false,
+                "canUpdatePrayerOutcome": false,
+                "canRsvp": false
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "list.owner_reads_archived_group",
+      "kind": "success",
+      "contractStatus": "planned",
+      "caller": "joy",
+      "summary": "Owners/Admins may filter by an archived Group to read its history.",
+      "request": {
+        "method": "GET",
+        "path": "/api/v1/fellowships/0193f0a0-0000-7000-8000-f00000000001/publications",
+        "query": {
+          "group_id": "0193f0a0-0000-7000-8000-b00000000003"
+        },
+        "body": null
+      },
+      "response": {
+        "status": 200,
+        "model": "portal.serializers.apis.v1.fellowship_publications:PublicationPageResponse",
+        "body": {
+          "page": 0,
+          "pageSize": 20,
+          "total": 1,
+          "totalPages": 1,
+          "items": [
+            {
+              "id": "0193f0a0-0000-7000-8000-d00000000003",
+              "fellowshipId": "0193f0a0-0000-7000-8000-f00000000001",
+              "kind": "post",
+              "title": "Last term recap",
+              "body": "Last term recap body.",
+              "lessonDate": null,
+              "audience": {
+                "scope": "groups",
+                "groups": [
+                  {
+                    "id": "0193f0a0-0000-7000-8000-b00000000003",
+                    "name": "Students 2025",
+                    "status": "archived"
+                  }
+                ],
+                "visibleToManagers": true
+              },
+              "visibility": "internal",
+              "author": {
+                "userId": "0193f0a0-0000-7000-8000-a00000000002",
+                "displayName": "Tim"
+              },
+              "status": "active",
+              "isPinned": false,
+              "pinnedAt": null,
+              "createdAt": "2026-11-30T09:00:00Z",
+              "editedAt": null,
+              "prayer": null,
+              "gathering": null,
+              "rsvp": null,
+              "commentCount": 5,
+              "viewer": {
+                "canEdit": false,
+                "canWithdraw": false,
+                "canHide": true,
+                "canReport": true,
+                "canPin": false,
+                "canComment": false,
+                "canPray": false,
+                "hasPrayed": false,
+                "canUpdatePrayerOutcome": false,
+                "canRsvp": false
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "list.other_group_is_empty",
+      "kind": "empty",
+      "contractStatus": "planned",
+      "caller": "mark",
+      "summary": "A Group outside the caller's reach narrows to an empty page; it never widens.",
+      "request": {
+        "method": "GET",
+        "path": "/api/v1/fellowships/0193f0a0-0000-7000-8000-f00000000001/publications",
+        "query": {
+          "group_id": "0193f0a0-0000-7000-8000-b00000000002"
+        },
+        "body": null
+      },
+      "response": {
+        "status": 200,
+        "model": "portal.serializers.apis.v1.fellowship_publications:PublicationPageResponse",
+        "body": {
+          "page": 0,
+          "pageSize": 20,
+          "total": 0,
+          "totalPages": 0,
+          "items": []
+        }
+      }
+    },
+    {
+      "name": "list.own_after_rejoin",
+      "kind": "empty",
+      "contractStatus": "planned",
+      "caller": "grace",
+      "summary": "Grace left and rejoined. Her earlier publications belong to the old membership, so own=true is empty.",
+      "request": {
+        "method": "GET",
+        "path": "/api/v1/fellowships/0193f0a0-0000-7000-8000-f00000000001/publications",
+        "query": {
+          "own": "true"
+        },
+        "body": null
+      },
+      "response": {
+        "status": 200,
+        "model": "portal.serializers.apis.v1.fellowship_publications:PublicationPageResponse",
+        "body": {
+          "page": 0,
+          "pageSize": 20,
+          "total": 0,
+          "totalPages": 0,
+          "items": []
+        }
+      }
+    },
+    {
+      "name": "list.non_member_denied",
+      "kind": "denied",
+      "contractStatus": "implemented",
+      "caller": "ruth",
+      "summary": "Not in this Fellowship.",
+      "request": {
+        "method": "GET",
+        "path": "/api/v1/fellowships/0193f0a0-0000-7000-8000-f00000000001/publications",
+        "query": {},
+        "body": null
+      },
+      "response": {
+        "status": 403,
+        "body": {
+          "detail": "Fellowship is not accessible",
+          "error_code": "FELLOWSHIP_NOT_MEMBER"
+        }
+      }
+    },
+    {
+      "name": "list.unknown_group",
+      "kind": "denied",
+      "contractStatus": "planned",
+      "caller": "joy",
+      "summary": "A group_id that is not a Group of this Fellowship.",
+      "request": {
+        "method": "GET",
+        "path": "/api/v1/fellowships/0193f0a0-0000-7000-8000-f00000000001/publications",
+        "query": {
+          "group_id": "0193f0a0-0000-7000-8000-b00000000999"
+        },
+        "body": null
+      },
+      "response": {
+        "status": 404,
+        "body": {
+          "detail": "Group not found",
+          "error_code": "FELLOWSHIP_GROUP_NOT_FOUND"
+        }
+      }
+    },
+    {
+      "name": "list.own_after_transfer",
+      "kind": "stale",
+      "contractStatus": "planned",
+      "caller": "mark",
+      "summary": "Mark moved to Couples. own=true still lists his old Young adults post (view and withdraw only); commentCount is null and the thread stays closed.",
+      "request": {
+        "method": "GET",
+        "path": "/api/v1/fellowships/0193f0a0-0000-7000-8000-f00000000001/publications",
+        "query": {
+          "own": "true"
+        },
+        "body": null
+      },
+      "response": {
+        "status": 200,
+        "model": "portal.serializers.apis.v1.fellowship_publications:PublicationPageResponse",
+        "body": {
+          "page": 0,
+          "pageSize": 20,
+          "total": 1,
+          "totalPages": 1,
+          "items": [
+            {
+              "id": "0193f0a0-0000-7000-8000-d00000000005",
+              "fellowshipId": "0193f0a0-0000-7000-8000-f00000000001",
+              "kind": "post",
+              "title": "Thanks, Young adults",
+              "body": "Thanks, Young adults body.",
+              "lessonDate": null,
+              "audience": {
+                "scope": "groups",
+                "groups": [
+                  {
+                    "id": "0193f0a0-0000-7000-8000-b00000000001",
+                    "name": "Young adults",
+                    "status": "active"
+                  }
+                ],
+                "visibleToManagers": true
+              },
+              "visibility": "internal",
+              "author": {
+                "userId": "0193f0a0-0000-7000-8000-a00000000004",
+                "displayName": "Mark"
+              },
+              "status": "active",
+              "isPinned": false,
+              "pinnedAt": null,
+              "createdAt": "2026-11-30T09:00:00Z",
+              "editedAt": null,
+              "prayer": null,
+              "gathering": null,
+              "rsvp": null,
+              "commentCount": null,
+              "viewer": {
+                "canEdit": false,
+                "canWithdraw": true,
+                "canHide": false,
+                "canReport": false,
+                "canPin": false,
+                "canComment": false,
+                "canPray": false,
+                "hasPrayed": false,
+                "canUpdatePrayerOutcome": false,
+                "canRsvp": false
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "list.former_group_after_transfer",
+      "kind": "stale",
+      "contractStatus": "planned",
+      "caller": "mark",
+      "summary": "Without own=true, the former Group's content is gone after the transfer: the filter narrows to nothing.",
+      "request": {
+        "method": "GET",
+        "path": "/api/v1/fellowships/0193f0a0-0000-7000-8000-f00000000001/publications",
+        "query": {
+          "group_id": "0193f0a0-0000-7000-8000-b00000000001"
+        },
+        "body": null
+      },
+      "response": {
+        "status": 200,
+        "model": "portal.serializers.apis.v1.fellowship_publications:PublicationPageResponse",
+        "body": {
+          "page": 0,
+          "pageSize": 20,
+          "total": 0,
+          "totalPages": 0,
+          "items": []
+        }
+      }
+    },
+    {
+      "name": "list.fellowship_scope_with_group",
+      "kind": "invalid",
+      "contractStatus": "planned",
+      "caller": "mark",
+      "summary": "scope=fellowship cannot be combined with group_id.",
+      "request": {
+        "method": "GET",
+        "path": "/api/v1/fellowships/0193f0a0-0000-7000-8000-f00000000001/publications",
+        "query": {
+          "scope": "fellowship",
+          "group_id": "0193f0a0-0000-7000-8000-b00000000001"
+        },
+        "body": null
+      },
+      "response": {
+        "status": 400,
+        "body": {
+          "detail": "group_id needs scope=groups or no scope",
+          "error_code": "FELLOWSHIP_INVALID_PUBLICATION_FILTER"
+        }
+      }
+    },
+    {
+      "name": "list.unknown_scope",
+      "kind": "invalid",
+      "contractStatus": "planned",
+      "caller": "mark",
+      "summary": "Unknown scope value (public is a visibility, not a scope).",
+      "request": {
+        "method": "GET",
+        "path": "/api/v1/fellowships/0193f0a0-0000-7000-8000-f00000000001/publications",
+        "query": {
+          "scope": "public"
+        },
+        "body": null
+      },
+      "response": {
+        "status": 400,
+        "body": {
+          "detail": "scope must be fellowship or groups",
+          "error_code": "FELLOWSHIP_INVALID_PUBLICATION_FILTER"
+        }
+      }
+    }
+  ]
+}
