@@ -18,7 +18,7 @@ Every rule from the existing pages still holds: signed-in End user (`Authorizati
 | Gap | Ticket | Today | Planned |
 | --- | --- | --- | --- |
 | [Directory visibility](fellowship-groups.md#rules) | [ROO-190](https://linear.app/jayhsia/issue/ROO-190) | **Shipped.** Group Leaders and Members see their own Group only. Unassigned Members see none. `visibleScope` on both lists | Contract now in [fellowship-groups.md](fellowship-groups.md) |
-| [Fellowship settings and description](#fellowship-settings-and-description-roo-191) | [ROO-191](https://linear.app/jayhsia/issue/ROO-191) | Name and discoverability set at creation only. No description | `PATCH /fellowships/{id}`. `description` on the Fellowship and on the invitation preview |
+| [Fellowship settings and description](fellowship.md) | [ROO-191](https://linear.app/jayhsia/issue/ROO-191) | **Shipped.** Optional `description`; Owner/Admin `PATCH` for name, description, discoverability | Contract now in [fellowship.md](fellowship.md) |
 | [Invitation names](#invitation-names-roo-192) | [ROO-192](https://linear.app/jayhsia/issue/ROO-192) | Invitations have no name | Required `name` on issue. Returned on issue, list, and revoke |
 | [Publication filters](#publication-scope-group-and-own-filters-roo-193) | [ROO-193](https://linear.app/jayhsia/issue/ROO-193) | `kind`, `pinned`, `gathering_schedule` | Adds `scope`, `group_id`, `own`, applied before paging and counting |
 | [Clear care tracking](#clear-care-tracking-roo-194) | [ROO-194](https://linear.app/jayhsia/issue/ROO-194) | Tracking can move between states, never back to none | `DELETE …/care/members/{userId}/tracking` |
@@ -39,62 +39,6 @@ Every rule from the existing pages still holds: signed-in End user (`Authorizati
 | Report with `privacy_disclosure` | Any publication they read, except their own | Same | Same | Same | Same |
 
 "Unassigned Member" means a `member` with no Group. An Owner or Admin with no Group keeps the whole-Fellowship column. A Group Leader always has a Group. Roles and Group come from the server on every call. A transfer, role change, archive, departure, or removal applies to the next request.
-
-## Fellowship settings and description (ROO-191)
-
-**Fellowship gets `description`.** The Fellowship object (create, list, get, covenant, the `fellowship` in an admission) adds:
-
-```json
-{"description": "We meet on Sundays after service."}
-```
-
-`description` is a string or `null`. Fellowships that existed before ROO-191 read `null`.
-
-**Create** accepts an optional `description`:
-
-```
-POST /api/v1/fellowships
-{"name": "Hillside", "description": "A new plant.", "discoverability": "private", "covenant_accepted": true}
-```
-
-Create also tightens `name` to 1–30 characters after trimming (today 1–100), the same rule as an update.
-
-**Update settings** (new):
-
-```
-PATCH /api/v1/fellowships/{fellowshipId}
-{"name": "Northside Church", "description": "Young families near the river.", "discoverability": "public"}
-```
-
-- Owner or Admin only. Response `200`: the caller's Fellowship object.
-- Every field is optional. A field left out does not change. `{}` changes nothing and answers `200`.
-- `name`: trimmed, then 1–30 characters. `null`, blank, or longer is `422`. A name saved before ROO-191 that is longer still reads fine. It only has to be shortened when an update sends `name`.
-- `description`: trimmed, at most 300 characters. `null` or blank after trimming clears it to `null`.
-- `discoverability`: `public` or `private`. It marks future search eligibility only. It never changes which publications anyone reads, and there is still no search.
-- Takes the Fellowship lock, like every other change.
-
-**Invitation preview** adds `fellowshipDescription` (string or `null`):
-
-```json
-{
-  "fellowshipId": "0193…",
-  "fellowshipName": "Northside",
-  "fellowshipDescription": "We meet on Sundays after service.",
-  "admissionPolicy": "direct",
-  "expiresAt": "2026-12-07T09:00:00Z",
-  "viewerState": "can_join"
-}
-```
-
-| Status | `error_code` | When |
-| --- | --- | --- |
-| 400 | `FELLOWSHIP_INVALID_DISCOVERABILITY` | `discoverability` not `public` or `private` (same as create) |
-| 403 | `FELLOWSHIP_NOT_MEMBER` | Caller is not (or no longer) in this Fellowship |
-| 403 | `FELLOWSHIP_PERMISSION_DENIED` | Caller is a Group Leader or Member (including after a demotion while the form was open) |
-| 404 | `FELLOWSHIP_NOT_FOUND` | The Fellowship was dissolved |
-| 422 | — | Blank or too long `name`, too long `description`, unknown field |
-
-Schema handoff (ROO-153 / ROO-199): `fellowship.description` nullable text, no default. No backfill.
 
 ## Invitation names (ROO-192)
 
@@ -236,7 +180,7 @@ Representative JSON for each gap lives in [`docs/api/fixtures/fellowship-prototy
 | --- | --- |
 | `cast.json` | Shared people, Groups, and ids |
 | `directory.json` | ROO-190 |
-| `settings.json` | ROO-191 |
+| `settings.json` | ROO-191 (shipped; fixtures stay as the client fake-repository source) |
 | `invitations.json` | ROO-192 |
 | `publications.json` | ROO-193 |
 | `care.json` | ROO-194 |

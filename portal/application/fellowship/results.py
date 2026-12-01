@@ -38,6 +38,7 @@ class FellowshipResult(BaseModel):
 
     id: UUID
     name: str
+    description: Optional[str] = None
     discoverability: FellowshipDiscoverability
     role: FellowshipRole
     covenant_accepted_at: Optional[datetime] = None
@@ -76,6 +77,7 @@ class InvitationPreviewResult(BaseModel):
 
     fellowship_id: UUID
     fellowship_name: str
+    fellowship_description: Optional[str] = None
     admission_policy: InvitationAdmissionPolicy
     expires_at: Optional[datetime] = None
     viewer_state: InvitationViewerState

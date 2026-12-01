@@ -23,7 +23,7 @@ from portal.infrastructure.persistence.repositories.fellowship.fellowship_admiss
 from portal.infrastructure.persistence.repositories.fellowship.fellowship_group_repository import FellowshipGroupRepository
 from portal.infrastructure.persistence.repositories.fellowship.fellowship_notification_preference_repository import FellowshipNotificationPreferenceRepository
 from portal.infrastructure.persistence.repositories.fellowship.fellowship_repository import FellowshipRepository
-from tests.infrastructure.persistence.db import open_session_or_skip
+from tests.infrastructure.persistence.db import open_session_or_skip, skip_unless_fellowship_description
 from tests.infrastructure.persistence.repositories.fellowship.test_fellowship_admission_concurrency import Committed, EndUsers
 from tests.infrastructure.persistence.repositories.fellowship.test_fellowship_group_concurrency import add_member
 
@@ -34,6 +34,7 @@ async def committed():
     if await session.fetchval("SELECT to_regclass('fellowship.notification_preference') IS NULL"):
         await session.close()
         pytest.skip("ROO-143 table is not migrated yet (docs/migrations/roo-143-fellowship-notification-preferences-checklist.md)")
+    await skip_unless_fellowship_description(session, close_on_skip=True)
     rows = Committed(session)
     try:
         yield rows

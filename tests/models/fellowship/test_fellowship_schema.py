@@ -6,7 +6,8 @@ from portal.models.fellowship import FellowshipFellowship, FellowshipMembership
 def test_fellowship_tables_use_fellowship_schema_and_expected_columns() -> None:
     assert FellowshipFellowship.__table__.schema == "fellowship"
     assert FellowshipFellowship.__tablename__ == "fellowship"
-    assert {"name", "discoverability", "is_deleted"} <= set(FellowshipFellowship.__table__.columns.keys())
+    assert {"name", "description", "discoverability", "is_deleted"} <= set(FellowshipFellowship.__table__.columns.keys())
+    assert FellowshipFellowship.__table__.columns["description"].nullable is True
 
     assert FellowshipMembership.__table__.schema == "fellowship"
     assert FellowshipMembership.__tablename__ == "membership"

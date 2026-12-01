@@ -23,7 +23,7 @@ Every route needs a signed-in End user (`Authorization: Bearer …`). Responses 
 
 ## Invitation routes (Owner/Admin)
 
-**Planned (ROO-191, ROO-192):** invitation `name`, and `fellowshipDescription` on the preview. See [fellowship-prototype-gaps.md](fellowship-prototype-gaps.md#invitation-names-roo-192).
+**Planned (ROO-192):** invitation `name`. **Shipped (ROO-191):** `fellowshipDescription` on the preview; see [fellowship.md](fellowship.md).
 
 ### Issue
 
@@ -82,13 +82,14 @@ Response `200` — **Invitation preview**:
 {
   "fellowshipId": "0193…",
   "fellowshipName": "Northside",
+  "fellowshipDescription": "We meet on Sundays after service.",
   "admissionPolicy": "direct",
   "expiresAt": "2026-12-05T12:00:00Z",
   "viewerState": "can_join"
 }
 ```
 
-`viewerState` is `can_join`, `member`, `pending_application`, or `reentry_restricted`. Resolving never shows member lists or other invitations.
+`fellowshipDescription` is the Fellowship introduction (`string` or `null`). `viewerState` is `can_join`, `member`, `pending_application`, or `reentry_restricted`. Resolving never shows member lists or other invitations.
 
 ### Join (direct) or apply (approval)
 

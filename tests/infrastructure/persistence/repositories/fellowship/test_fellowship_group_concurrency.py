@@ -19,7 +19,7 @@ from portal.exceptions.responses import ApiBaseException
 from portal.infrastructure.persistence.repositories.fellowship.fellowship_group_repository import FellowshipGroupRepository
 from portal.infrastructure.persistence.repositories.fellowship.fellowship_repository import FellowshipRepository
 from tests.application.fellowship.test_fellowship_service import StubCapacitySettings
-from tests.infrastructure.persistence.db import open_session_or_skip
+from tests.infrastructure.persistence.db import open_session_or_skip, skip_unless_fellowship_description
 from tests.infrastructure.persistence.repositories.fellowship.test_fellowship_admission_concurrency import Committed, EndUsers
 
 
@@ -33,6 +33,7 @@ async def committed():
     if missing:
         await session.close()
         pytest.skip("ROO-127 schema is not migrated yet (docs/migrations/roo-127-fellowship-groups-checklist.md)")
+    await skip_unless_fellowship_description(session, close_on_skip=True)
     rows = Committed(session)
     try:
         yield rows

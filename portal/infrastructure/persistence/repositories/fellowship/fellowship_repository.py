@@ -24,10 +24,25 @@ class FellowshipRepository:
 
     async def get_by_id(self, fellowship_id: UUID) -> Optional[Fellowship]:
         return await (
-            self._session.select(FellowshipFellowship.id, FellowshipFellowship.name, FellowshipFellowship.discoverability, FellowshipFellowship.is_deleted)
+            self._session.select(
+                FellowshipFellowship.id,
+                FellowshipFellowship.name,
+                FellowshipFellowship.description,
+                FellowshipFellowship.discoverability,
+                FellowshipFellowship.is_deleted,
+            )
             .where(FellowshipFellowship.id == fellowship_id)
             .where(FellowshipFellowship.is_deleted == False)
             .fetchrow(as_model=Fellowship)
+        )
+
+    async def update_fellowship(self, fellowship_id: UUID, values: dict) -> None:
+        await (
+            self._session.update(FellowshipFellowship)
+            .values(**values)
+            .where(FellowshipFellowship.id == fellowship_id)
+            .where(FellowshipFellowship.is_deleted == False)
+            .execute()
         )
 
     async def insert_membership(self, payload: dict) -> None:
@@ -54,6 +69,7 @@ class FellowshipRepository:
             self._session.select(
                 FellowshipMembershipModel.fellowship_id,
                 FellowshipFellowship.name,
+                FellowshipFellowship.description,
                 FellowshipFellowship.discoverability,
                 FellowshipMembershipModel.role,
                 FellowshipMembershipModel.covenant_accepted_at,

@@ -28,6 +28,7 @@ from portal.application.fellowship.commands import (
     TransferGroupMemberCommand,
     TransferOwnershipCommand,
     UpdateCareTrackingCommand,
+    UpdateFellowshipSettingsCommand,
     UpdateNotificationPreferencesCommand,
     UpdatePrayerOutcomeCommand,
 )
@@ -70,7 +71,13 @@ from portal.serializers.admin.v1.fellowship_report import (
     AdminFellowshipReportQuery,
     AdminFellowshipReportReview,
 )
-from portal.serializers.apis.v1.fellowship import CreateFellowshipRequest, FellowshipListResponse, FellowshipResponse, SetPrimaryFellowshipRequest
+from portal.serializers.apis.v1.fellowship import (
+    CreateFellowshipRequest,
+    FellowshipListResponse,
+    FellowshipResponse,
+    SetPrimaryFellowshipRequest,
+    UpdateFellowshipSettingsRequest,
+)
 from portal.serializers.apis.v1.fellowship_admission import (
     AdmissionResponse,
     ApplicationListResponse,
@@ -125,7 +132,19 @@ from portal.serializers.apis.v1.fellowship_reports import ReportPublicationReque
 
 
 def create_fellowship_to_command(request: CreateFellowshipRequest) -> CreateFellowshipCommand:
-    return CreateFellowshipCommand(name=request.name, discoverability=request.discoverability, covenant_accepted=request.covenant_accepted)
+    return CreateFellowshipCommand(
+        name=request.name, description=request.description, discoverability=request.discoverability, covenant_accepted=request.covenant_accepted
+    )
+
+
+def update_fellowship_settings_to_command(fellowship_id: UUID, request: UpdateFellowshipSettingsRequest) -> UpdateFellowshipSettingsCommand:
+    return UpdateFellowshipSettingsCommand(
+        fellowship_id=fellowship_id,
+        name=request.name,
+        description=request.description,
+        discoverability=request.discoverability,
+        fields_set=frozenset(request.model_fields_set),
+    )
 
 
 def set_primary_to_command(request: SetPrimaryFellowshipRequest) -> SetPrimaryFellowshipCommand:

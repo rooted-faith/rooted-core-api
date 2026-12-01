@@ -18,6 +18,7 @@ class FellowshipFellowship(ModelBase, AuditMixin, DeletedMixin):
     )
 
     name = Column(sa.String(100), nullable=False, comment="Fellowship display name")
+    description = Column(sa.Text, nullable=True, comment="Optional introduction; null when unset or cleared (ROO-191)")
     discoverability = Column(
         sa.String(16), nullable=False, server_default="private", comment="Future search eligibility: public|private (not content visibility)"
     )

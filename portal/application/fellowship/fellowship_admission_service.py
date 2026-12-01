@@ -180,6 +180,7 @@ class FellowshipAdmissionService:
         return InvitationPreviewResult(
             fellowship_id=fellowship.id,
             fellowship_name=fellowship.name,
+            fellowship_description=fellowship.description,
             admission_policy=invitation.admission_policy,
             expires_at=invitation.expires_at,
             viewer_state=await self._viewer_state(fellowship_id=fellowship.id, user_id=user_id),
@@ -234,6 +235,7 @@ class FellowshipAdmissionService:
         return FellowshipResult(
             id=fellowship.id,
             name=fellowship.name,
+            description=fellowship.description,
             discoverability=fellowship.discoverability,
             role=membership.role,
             covenant_accepted_at=membership.covenant_accepted_at,

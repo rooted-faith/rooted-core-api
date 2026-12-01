@@ -24,7 +24,7 @@ from portal.infrastructure.persistence.repositories.fellowship.fellowship_public
 from portal.infrastructure.persistence.repositories.fellowship.fellowship_report_repository import FellowshipReportRepository
 from portal.infrastructure.persistence.repositories.fellowship.fellowship_repository import FellowshipRepository
 from tests.application.fellowship.test_fellowship_service import StubCapacitySettings
-from tests.infrastructure.persistence.db import open_session_or_skip
+from tests.infrastructure.persistence.db import open_session_or_skip, skip_unless_fellowship_description
 from tests.infrastructure.persistence.repositories.fellowship.test_fellowship_admission_concurrency import Committed, EndUsers
 from tests.infrastructure.persistence.repositories.fellowship.test_fellowship_group_concurrency import add_member
 from tests.infrastructure.persistence.repositories.fellowship.test_fellowship_publication_repository import publish
@@ -56,6 +56,7 @@ async def committed():
     if await session.fetchval("SELECT to_regclass('fellowship.report') IS NULL"):
         await session.close()
         pytest.skip("ROO-145 table is not migrated yet (docs/migrations/roo-145-fellowship-reports-checklist.md)")
+    await skip_unless_fellowship_description(session, close_on_skip=True)
     rows = CommittedWithAdmins(session)
     try:
         yield rows

@@ -7,12 +7,13 @@ import pytest
 
 from portal.application.fellowship.fellowship_service import FellowshipService
 from portal.domain.app.entities import EndUser
-from portal.domain.fellowship.constants import FellowshipErrorCode
-from portal.exceptions.responses import BadRequestException, ForbiddenException
+from portal.domain.fellowship.constants import FellowshipDiscoverability, FellowshipErrorCode, FellowshipRole
+from portal.domain.fellowship.entities import FellowshipMembership
+from portal.exceptions.responses import ApiBaseException, BadRequestException, ForbiddenException
 from portal.libs.contexts.user_context import UserContext
 from portal.routers.apis.v1 import fellowship as fellowship_router_module
-from portal.routers.apis.v1.fellowship import create_fellowship, get_fellowship, set_primary_fellowship
-from portal.serializers.apis.v1.fellowship import CreateFellowshipRequest, SetPrimaryFellowshipRequest
+from portal.routers.apis.v1.fellowship import create_fellowship, get_fellowship, set_primary_fellowship, update_fellowship_settings
+from portal.serializers.apis.v1.fellowship import CreateFellowshipRequest, SetPrimaryFellowshipRequest, UpdateFellowshipSettingsRequest
 from tests.application.fellowship.test_fellowship_service import StubCapacitySettings, StubEndUserRepository, StubFellowshipRepository, StubPrimaryStore
 
 FIXED_NOW = datetime(2026, 11, 28, 12, 0, tzinfo=UTC)
@@ -68,3 +69,47 @@ async def test_get_and_primary_handlers_deny_inaccessible_fellowship(monkeypatch
 
     primary = await set_primary_fellowship(request=SetPrimaryFellowshipRequest(fellowship_id=UUID(str(created.id))), fellowship_service=service)
     assert primary.primary_fellowship_id == created.id
+
+
+@pytest.mark.asyncio
+async def test_patch_settings_persists_and_authorizes(monkeypatch) -> None:
+    service, end_user, repository, _ = build_real_service()
+    monkeypatch.setattr(fellowship_router_module, "get_user_context", lambda: UserContext(user_id=end_user.auth_user_id))
+    created = await create_fellowship(
+        request=CreateFellowshipRequest(name="Northside", description="Intro", covenant_accepted=True), fellowship_service=service
+    )
+
+    updated = await update_fellowship_settings(
+        fellowship_id=UUID(str(created.id)),
+        request=UpdateFellowshipSettingsRequest(name="Northside Church", description="", discoverability="public"),
+        fellowship_service=service,
+    )
+    payload = updated.model_dump(mode="json", by_alias=True)
+    assert payload["name"] == "Northside Church"
+    assert payload["description"] is None
+    assert payload["discoverability"] == "public"
+    assert repository.fellowships[created.id].description is None
+    assert repository.fellowships[created.id].discoverability == FellowshipDiscoverability.PUBLIC
+
+    member = EndUser(id=uuid4(), auth_user_id=uuid4())
+    repository.memberships[(created.id, member.id)] = FellowshipMembership(
+        id=uuid4(), fellowship_id=created.id, user_id=member.id, role=FellowshipRole.MEMBER, covenant_accepted_at=FIXED_NOW
+    )
+    member_service = FellowshipService(
+        end_user_repository=StubEndUserRepository(member),
+        fellowship_repository=repository,
+        capacity_settings=StubCapacitySettings(),
+        primary_fellowship_store=StubPrimaryStore(),
+        clock=lambda: FIXED_NOW,
+    )
+    monkeypatch.setattr(fellowship_router_module, "get_user_context", lambda: UserContext(user_id=member.auth_user_id))
+    with pytest.raises(ForbiddenException) as raised:
+        await update_fellowship_settings(
+            fellowship_id=UUID(str(created.id)), request=UpdateFellowshipSettingsRequest(name="Nope"), fellowship_service=member_service
+        )
+    assert raised.value.error_code == FellowshipErrorCode.PERMISSION_DENIED.value
+
+    with pytest.raises(ApiBaseException) as blank:
+        monkeypatch.setattr(fellowship_router_module, "get_user_context", lambda: UserContext(user_id=end_user.auth_user_id))
+        await update_fellowship_settings(fellowship_id=UUID(str(created.id)), request=UpdateFellowshipSettingsRequest(name="   "), fellowship_service=service)
+    assert blank.value.status_code == 422

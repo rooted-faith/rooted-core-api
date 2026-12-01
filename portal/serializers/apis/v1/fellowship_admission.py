@@ -41,6 +41,7 @@ class InvitationPreviewResponse(BaseModel):
 
     fellowship_id: UUID = Field(..., serialization_alias="fellowshipId")
     fellowship_name: str = Field(..., serialization_alias="fellowshipName")
+    fellowship_description: Optional[str] = Field(default=None, serialization_alias="fellowshipDescription")
     admission_policy: str = Field(..., serialization_alias="admissionPolicy")
     expires_at: Optional[datetime] = Field(default=None, serialization_alias="expiresAt")
     viewer_state: str = Field(..., serialization_alias="viewerState", description="can_join | member | pending_application | reentry_restricted")

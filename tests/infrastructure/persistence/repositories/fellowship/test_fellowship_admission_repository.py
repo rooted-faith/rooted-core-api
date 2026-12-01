@@ -46,6 +46,9 @@ async def _fellowship(session: Session, owner: EndUser) -> UUID:
 async def test_invitation_and_application_round_trip_through_real_tables(db_session) -> None:
     if await db_session.fetchval("SELECT to_regclass('fellowship.application') IS NULL"):
         pytest.skip("ROO-125 tables are not migrated yet (docs/migrations/roo-125-fellowship-invitations-checklist.md)")
+    from tests.infrastructure.persistence.db import skip_unless_fellowship_description
+
+    await skip_unless_fellowship_description(db_session)
     owner = await _end_user(db_session, "Owner")
     invitee = await _end_user(db_session, "Grace")
     fellowship_id = await _fellowship(db_session, owner)
