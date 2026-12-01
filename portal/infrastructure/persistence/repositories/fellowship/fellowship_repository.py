@@ -5,11 +5,13 @@ from typing import Optional
 from uuid import UUID
 
 import sqlalchemy as sa
+from sqlalchemy.orm import aliased
 
-from portal.domain.fellowship.constants import FELLOWSHIP_DISSOLVED_REASON, MembershipEndReason
-from portal.domain.fellowship.entities import Fellowship, FellowshipMembership, FellowshipMembershipSummary
+from portal.domain.fellowship.constants import FELLOWSHIP_DISSOLVED_REASON, FellowshipDiscoverability, FellowshipRole, MembershipEndReason, leads_group
+from portal.domain.fellowship.entities import Fellowship, FellowshipGroupSummary, FellowshipMembership, FellowshipMembershipSummary
 from portal.libs.database import Session
 from portal.models.fellowship import FellowshipFellowship
+from portal.models.fellowship import FellowshipGroup as FellowshipGroupModel
 from portal.models.fellowship import FellowshipMembership as FellowshipMembershipModel
 
 
@@ -56,6 +58,7 @@ class FellowshipRepository:
                 FellowshipMembershipModel.user_id,
                 FellowshipMembershipModel.role,
                 FellowshipMembershipModel.covenant_accepted_at,
+                FellowshipMembershipModel.group_id,
                 FellowshipMembershipModel.is_deleted,
             )
             .where(FellowshipMembershipModel.fellowship_id == fellowship_id)
@@ -64,8 +67,34 @@ class FellowshipRepository:
             .fetchrow(as_model=FellowshipMembership)
         )
 
-    async def list_for_user(self, user_id: UUID) -> list[FellowshipMembershipSummary]:
-        rows = await (
+    def _select_membership_summary(self):
+        members = aliased(FellowshipMembershipModel)
+        group_members = aliased(FellowshipMembershipModel)
+        groups = aliased(FellowshipGroupModel)
+
+        active_member_count = (
+            sa.select(sa.func.count())
+            .select_from(members)
+            .where(members.fellowship_id == FellowshipFellowship.id)
+            .where(members.is_deleted == False)
+            .scalar_subquery()
+        )
+        operating_group_count = (
+            sa.select(sa.func.count())
+            .select_from(groups)
+            .where(groups.fellowship_id == FellowshipFellowship.id)
+            .where(groups.archived_at.is_(None))
+            .where(groups.is_deleted == False)
+            .scalar_subquery()
+        )
+        my_group_member_count = (
+            sa.select(sa.func.count())
+            .select_from(group_members)
+            .where(group_members.group_id == FellowshipGroupModel.id)
+            .where(group_members.is_deleted == False)
+            .scalar_subquery()
+        )
+        return (
             self._session.select(
                 FellowshipMembershipModel.fellowship_id,
                 FellowshipFellowship.name,
@@ -73,16 +102,62 @@ class FellowshipRepository:
                 FellowshipFellowship.discoverability,
                 FellowshipMembershipModel.role,
                 FellowshipMembershipModel.covenant_accepted_at,
+                active_member_count.label("active_member_count"),
+                operating_group_count.label("operating_group_count"),
+                FellowshipGroupModel.id.label("my_group_id"),
+                FellowshipGroupModel.name.label("my_group_name"),
+                my_group_member_count.label("my_group_member_count"),
             )
             .select_from(FellowshipMembershipModel)
             .join(FellowshipFellowship, FellowshipFellowship.id == FellowshipMembershipModel.fellowship_id)
-            .where(FellowshipMembershipModel.user_id == user_id)
+            .outerjoin(
+                FellowshipGroupModel,
+                sa.and_(
+                    FellowshipGroupModel.id == FellowshipMembershipModel.group_id,
+                    FellowshipGroupModel.fellowship_id == FellowshipMembershipModel.fellowship_id,
+                    FellowshipGroupModel.archived_at.is_(None),
+                    FellowshipGroupModel.is_deleted == False,
+                ),
+            )
             .where(FellowshipMembershipModel.is_deleted == False)
             .where(FellowshipFellowship.is_deleted == False)
-            .order_by(FellowshipFellowship.name)
-            .fetch(as_model=FellowshipMembershipSummary)
         )
-        return rows or []
+
+    @staticmethod
+    def _to_summary(row) -> FellowshipMembershipSummary:
+        role = FellowshipRole(row["role"])
+        my_group_id = row["my_group_id"]
+        my_group = (
+            None
+            if my_group_id is None
+            else FellowshipGroupSummary(
+                id=my_group_id, name=row["my_group_name"], member_count=int(row["my_group_member_count"] or 0), is_group_leader=leads_group(role, my_group_id)
+            )
+        )
+        return FellowshipMembershipSummary(
+            fellowship_id=row["fellowship_id"],
+            name=row["name"],
+            description=row["description"],
+            discoverability=FellowshipDiscoverability(row["discoverability"]),
+            role=role,
+            covenant_accepted_at=row["covenant_accepted_at"],
+            active_member_count=int(row["active_member_count"] or 0),
+            operating_group_count=int(row["operating_group_count"] or 0),
+            my_group=my_group,
+        )
+
+    async def get_membership_summary(self, *, fellowship_id: UUID, user_id: UUID) -> Optional[FellowshipMembershipSummary]:
+        row = await (
+            self._select_membership_summary()
+            .where(FellowshipMembershipModel.fellowship_id == fellowship_id)
+            .where(FellowshipMembershipModel.user_id == user_id)
+            .fetchrow()
+        )
+        return None if row is None else self._to_summary(row)
+
+    async def list_for_user(self, user_id: UUID) -> list[FellowshipMembershipSummary]:
+        rows = await self._select_membership_summary().where(FellowshipMembershipModel.user_id == user_id).order_by(FellowshipFellowship.name).fetch()
+        return [self._to_summary(row) for row in rows or []]
 
     async def count_active_members(self, fellowship_id: UUID) -> int:
         value = await (

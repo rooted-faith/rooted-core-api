@@ -38,6 +38,22 @@ class SetPrimaryFellowshipRequest(BaseModel):
     fellowship_id: Optional[UUID] = Field(default=None)
 
 
+class FellowshipCapacityResponse(BaseModel):
+    """Live system-setting capacity limits for Fellowships and Groups."""
+
+    max_active_members: int = Field(..., serialization_alias="maxActiveMembers")
+    max_group_members: int = Field(..., serialization_alias="maxGroupMembers")
+
+
+class MyGroupResponse(BaseModel):
+    """Caller's own operating Group summary."""
+
+    id: UUID
+    name: str
+    member_count: int = Field(..., serialization_alias="memberCount")
+    is_group_leader: bool = Field(..., serialization_alias="isGroupLeader")
+
+
 class FellowshipResponse(BaseModel):
     """Fellowship detail for a member."""
 
@@ -48,6 +64,10 @@ class FellowshipResponse(BaseModel):
     role: str
     covenant_accepted_at: Optional[datetime] = Field(default=None, serialization_alias="covenantAcceptedAt")
     is_primary: bool = Field(..., serialization_alias="isPrimary")
+    active_member_count: int = Field(..., serialization_alias="activeMemberCount")
+    operating_group_count: int = Field(..., serialization_alias="operatingGroupCount")
+    capacity: FellowshipCapacityResponse
+    my_group: Optional[MyGroupResponse] = Field(default=None, serialization_alias="myGroup")
 
 
 class FellowshipListResponse(BaseModel):

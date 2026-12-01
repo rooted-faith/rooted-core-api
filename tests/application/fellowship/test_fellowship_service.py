@@ -8,8 +8,8 @@ import pytest
 from portal.application.fellowship.commands import AdmitMemberCommand, CreateFellowshipCommand, SetPrimaryFellowshipCommand, UpdateFellowshipSettingsCommand
 from portal.application.fellowship.fellowship_service import FellowshipService
 from portal.domain.app.entities import EndUser
-from portal.domain.fellowship.constants import FellowshipDiscoverability, FellowshipErrorCode, FellowshipRole
-from portal.domain.fellowship.entities import Fellowship, FellowshipMembership, FellowshipMembershipSummary
+from portal.domain.fellowship.constants import FellowshipDiscoverability, FellowshipErrorCode, FellowshipRole, GroupStatus, leads_group
+from portal.domain.fellowship.entities import Fellowship, FellowshipGroup, FellowshipGroupSummary, FellowshipMembership, FellowshipMembershipSummary
 from portal.exceptions.responses import (
     ApiBaseException,
     BadRequestException,
@@ -59,6 +59,7 @@ class StubFellowshipRepository:
     def __init__(self):
         self.fellowships: dict[UUID, Fellowship] = {}
         self.memberships: dict[tuple[UUID, UUID], FellowshipMembership] = {}
+        self.groups: dict[UUID, FellowshipGroup] = {}
         self.updates: list[tuple[UUID, dict]] = []
 
     async def insert_fellowship(self, payload: dict) -> None:
@@ -91,22 +92,47 @@ class StubFellowshipRepository:
     async def get_membership(self, *, fellowship_id: UUID, user_id: UUID):
         return self.memberships.get((fellowship_id, user_id))
 
+    def _build_summary(self, fellowship: Fellowship, membership: FellowshipMembership) -> FellowshipMembershipSummary:
+        active_members = [item for item in self.memberships.values() if item.fellowship_id == fellowship.id]
+        operating_groups = [group for group in self.groups.values() if group.fellowship_id == fellowship.id and group.status == GroupStatus.ACTIVE]
+        my_group = None
+        if membership.group_id is not None:
+            group = self.groups.get(membership.group_id)
+            if group is not None and group.fellowship_id == fellowship.id and group.status == GroupStatus.ACTIVE:
+                my_group = FellowshipGroupSummary(
+                    id=group.id,
+                    name=group.name,
+                    member_count=sum(1 for item in active_members if item.group_id == group.id),
+                    is_group_leader=leads_group(membership.role, group.id),
+                )
+        return FellowshipMembershipSummary(
+            fellowship_id=fellowship.id,
+            name=fellowship.name,
+            description=fellowship.description,
+            discoverability=fellowship.discoverability,
+            role=membership.role,
+            covenant_accepted_at=membership.covenant_accepted_at,
+            active_member_count=len(active_members),
+            operating_group_count=len(operating_groups),
+            my_group=my_group,
+        )
+
+    async def get_membership_summary(self, *, fellowship_id: UUID, user_id: UUID):
+        fellowship = self.fellowships.get(fellowship_id)
+        membership = self.memberships.get((fellowship_id, user_id))
+        if fellowship is None or membership is None:
+            return None
+        return self._build_summary(fellowship, membership)
+
     async def list_for_user(self, user_id: UUID):
         items = []
         for membership in self.memberships.values():
             if membership.user_id != user_id:
                 continue
-            fellowship = self.fellowships[membership.fellowship_id]
-            items.append(
-                FellowshipMembershipSummary(
-                    fellowship_id=fellowship.id,
-                    name=fellowship.name,
-                    description=fellowship.description,
-                    discoverability=fellowship.discoverability,
-                    role=membership.role,
-                    covenant_accepted_at=membership.covenant_accepted_at,
-                )
-            )
+            fellowship = self.fellowships.get(membership.fellowship_id)
+            if fellowship is None:
+                continue
+            items.append(self._build_summary(fellowship, membership))
         return items
 
     async def count_active_members(self, fellowship_id: UUID) -> int:

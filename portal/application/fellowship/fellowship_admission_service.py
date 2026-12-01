@@ -6,6 +6,7 @@ from typing import Callable, Optional
 from uuid import UUID, uuid4
 
 from portal.application.fellowship.commands import IssueInvitationCommand, JoinByInvitationCommand
+from portal.application.fellowship.fellowship_service import read_fellowship_capacity
 from portal.application.fellowship.results import (
     AdmissionResult,
     ApplicationListResult,
@@ -30,7 +31,7 @@ from portal.domain.fellowship.constants import (
     InvitationValidity,
     InvitationViewerState,
 )
-from portal.domain.fellowship.entities import Fellowship, FellowshipApplication, FellowshipInvitation, FellowshipMembership
+from portal.domain.fellowship.entities import FellowshipApplication, FellowshipInvitation, FellowshipMembership
 from portal.domain.fellowship.notifications import FellowshipNotificationEvent, NotificationType
 from portal.domain.fellowship.ports import (
     FellowshipAdmissionRepositoryPort,
@@ -251,18 +252,6 @@ class FellowshipAdmissionService:
     def _application_result(application: FellowshipApplication) -> ApplicationResult:
         return ApplicationResult.model_validate(application.model_dump())
 
-    @staticmethod
-    def _membership_result(fellowship: Fellowship, membership: FellowshipMembership) -> FellowshipResult:
-        return FellowshipResult(
-            id=fellowship.id,
-            name=fellowship.name,
-            description=fellowship.description,
-            discoverability=fellowship.discoverability,
-            role=membership.role,
-            covenant_accepted_at=membership.covenant_accepted_at,
-            is_primary=False,
-        )
-
     @distributed_trace()
     async def join_by_invitation(self, *, auth_user_id: UUID, command: JoinByInvitationCommand) -> AdmissionResult:
         """Admit directly or queue an application, per the invitation's own policy. Never assigns a Group."""
@@ -301,13 +290,15 @@ class FellowshipAdmissionService:
             )
 
         await self._refuse_when_full(fellowship_id)
-        membership = await self._insert_unassigned_member(fellowship_id=fellowship_id, user_id=user_id, covenant_accepted_at=now)
+        await self._insert_unassigned_member(fellowship_id=fellowship_id, user_id=user_id, covenant_accepted_at=now)
         if pending is not None:
             await self._admission_repository.decide_application(
                 application_id=pending.id, status=ApplicationStatus.CANCELLED, decided_at=now, decided_by_user_id=None
             )
-        fellowship = await self._fellowship_repository.get_by_id(fellowship_id)
-        return AdmissionResult(outcome=AdmissionOutcome.ADMITTED, fellowship=self._membership_result(fellowship, membership))
+        summary = await self._fellowship_repository.get_membership_summary(fellowship_id=fellowship_id, user_id=user_id)
+        assert summary is not None
+        capacity = await read_fellowship_capacity(self._capacity_settings)
+        return AdmissionResult(outcome=AdmissionOutcome.ADMITTED, fellowship=FellowshipResult.from_summary(summary, capacity=capacity))
 
     @staticmethod
     def _parse_application_status(value: Optional[str]) -> Optional[ApplicationStatus]:

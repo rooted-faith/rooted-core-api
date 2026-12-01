@@ -1,6 +1,6 @@
 # Fellowship create, read, and settings: HTTP contract
 
-Contract for creating and reading Fellowships, Primary Fellowship preference, Covenant acceptance, and Owner/Admin settings updates ([ADR 0017](../adr/0017-fellowship-and-group-boundaries.md), ROO-123, ROO-191). Groups and the directory are in [fellowship-groups.md](fellowship-groups.md). Invitations and admission are in [fellowship-admission.md](fellowship-admission.md). Persistence for `description` is in [docs/migrations/roo-191-fellowship-description-checklist.md](../migrations/roo-191-fellowship-description-checklist.md).
+Contract for creating and reading Fellowships, Primary Fellowship preference, Covenant acceptance, Owner/Admin settings updates, and homepage membership and capacity metadata ([ADR 0017](../adr/0017-fellowship-and-group-boundaries.md), ROO-123, ROO-191, ROO-195). Groups and the directory are in [fellowship-groups.md](fellowship-groups.md). Invitations and admission are in [fellowship-admission.md](fellowship-admission.md). Persistence for `description` is in [docs/migrations/roo-191-fellowship-description-checklist.md](../migrations/roo-191-fellowship-description-checklist.md).
 
 Every route needs a signed-in End user (`Authorization: Bearer …`). Responses are camelCase JSON with no `data` wrapper. Requests may use snake_case.
 
@@ -25,11 +25,29 @@ Returned by create, list items, get, covenant, settings PATCH, and the `fellowsh
   "discoverability": "private",
   "role": "owner",
   "covenantAcceptedAt": "2026-11-28T12:00:00Z",
-  "isPrimary": true
+  "isPrimary": true,
+  "activeMemberCount": 7,
+  "operatingGroupCount": 2,
+  "capacity": {
+    "maxActiveMembers": 50,
+    "maxGroupMembers": 15
+  },
+  "myGroup": {
+    "id": "0193…",
+    "name": "Young adults",
+    "memberCount": 2,
+    "isGroupLeader": true
+  }
 }
 ```
 
-`description` may be `null`. Homepage counts, capacity, and `myGroup` are a separate planned gap (ROO-195).
+- `description` may be `null`.
+- `activeMemberCount`: current active members, everyone counted once, managers included.
+- `operatingGroupCount`: Groups with `status: active`. `0` is a valid state.
+- `capacity`: the live system settings `fellowship.max_active_members` and `fellowship.max_group_members`, read on every response. Clients must not hard-code 50 or 15.
+- `myGroup`: the caller's own operating Group, or `null` when they have none (Unassigned Member, or an Owner/Admin outside every Group). `memberCount` counts active members in that Group (managers included). `isGroupLeader` is `true` for a Group Leader and for an Owner/Admin in a Group. Leadership is `role` plus `myGroup.isGroupLeader`.
+
+**Counts versus the directory.** Every current member reads these counts, including a Member whose directory shows only their Group and an Unassigned Member whose directory is empty. Counts carry no names, ids, or per-Group breakdown beyond the caller's own Group. Never compute a total from a directory list; the list may be scoped (see `visibleScope` in [fellowship-groups.md](fellowship-groups.md)). `isPrimary` and Primary Fellowship behavior are unchanged. A non-member still gets `403 FELLOWSHIP_NOT_MEMBER`.
 
 ## Routes
 
