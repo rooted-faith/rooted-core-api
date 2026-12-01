@@ -6,6 +6,7 @@ from uuid import UUID
 
 from portal.domain.fellowship.constants import (
     ApplicationStatus,
+    AudienceScope,
     CareTrackingStatus,
     FellowshipRole,
     GatheringSchedule,
@@ -178,10 +179,15 @@ class PublicationRepositoryPort(Protocol):
         page: int,
         page_size: int,
         gathering_schedule: Optional[GatheringSchedule] = None,
+        audience_scope: Optional[AudienceScope] = None,
+        audience_group_id: Optional[UUID] = None,
+        own: bool = False,
     ) -> tuple[list[Publication], int]:
         """One page of what `reader` may read, matching `can_read_publication`: pinned first, then newest first.
 
+        Optional filters AND with the readable set before counting and paging.
         `gathering_schedule` narrows to Gatherings of that schedule.
+        `audience_scope` / `audience_group_id` / `own` are the ROO-193 list filters.
         """
         ...
 

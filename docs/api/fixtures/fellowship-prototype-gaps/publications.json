@@ -7,7 +7,7 @@
     {
       "name": "list.fellowship_scope",
       "kind": "success",
-      "contractStatus": "planned",
+      "contractStatus": "implemented",
       "caller": "mark",
       "summary": "scope=fellowship: Fellowship-wide audience only. total counts after filtering.",
       "request": {
@@ -75,7 +75,7 @@
     {
       "name": "list.own_group",
       "kind": "success",
-      "contractStatus": "planned",
+      "contractStatus": "implemented",
       "caller": "mark",
       "summary": "scope=groups&group_id: publications whose audience includes that Group.",
       "request": {
@@ -148,7 +148,7 @@
     {
       "name": "list.own_prayers",
       "kind": "success",
-      "contractStatus": "planned",
+      "contractStatus": "implemented",
       "caller": "mark",
       "summary": "own=true combines with kind. Hidden own content is included for its author.",
       "request": {
@@ -226,7 +226,7 @@
     {
       "name": "list.second_page_total",
       "kind": "success",
-      "contractStatus": "planned",
+      "contractStatus": "implemented",
       "caller": "joy",
       "summary": "Totals are computed after every filter, so page 1 of a filtered list is correct.",
       "request": {
@@ -300,7 +300,7 @@
     {
       "name": "list.owner_reads_archived_group",
       "kind": "success",
-      "contractStatus": "planned",
+      "contractStatus": "implemented",
       "caller": "joy",
       "summary": "Owners/Admins may filter by an archived Group to read its history.",
       "request": {
@@ -372,7 +372,7 @@
     {
       "name": "list.other_group_is_empty",
       "kind": "empty",
-      "contractStatus": "planned",
+      "contractStatus": "implemented",
       "caller": "mark",
       "summary": "A Group outside the caller's reach narrows to an empty page; it never widens.",
       "request": {
@@ -398,7 +398,7 @@
     {
       "name": "list.own_after_rejoin",
       "kind": "empty",
-      "contractStatus": "planned",
+      "contractStatus": "implemented",
       "caller": "grace",
       "summary": "Grace left and rejoined. Her earlier publications belong to the old membership, so own=true is empty.",
       "request": {
@@ -444,7 +444,7 @@
     {
       "name": "list.unknown_group",
       "kind": "denied",
-      "contractStatus": "planned",
+      "contractStatus": "implemented",
       "caller": "joy",
       "summary": "A group_id that is not a Group of this Fellowship.",
       "request": {
@@ -466,7 +466,7 @@
     {
       "name": "list.own_after_transfer",
       "kind": "stale",
-      "contractStatus": "planned",
+      "contractStatus": "implemented",
       "caller": "mark",
       "summary": "Mark moved to Couples. own=true still lists his old Young adults post (view and withdraw only); commentCount is null and the thread stays closed.",
       "request": {
@@ -538,7 +538,7 @@
     {
       "name": "list.former_group_after_transfer",
       "kind": "stale",
-      "contractStatus": "planned",
+      "contractStatus": "implemented",
       "caller": "mark",
       "summary": "Without own=true, the former Group's content is gone after the transfer: the filter narrows to nothing.",
       "request": {
@@ -564,7 +564,7 @@
     {
       "name": "list.fellowship_scope_with_group",
       "kind": "invalid",
-      "contractStatus": "planned",
+      "contractStatus": "implemented",
       "caller": "mark",
       "summary": "scope=fellowship cannot be combined with group_id.",
       "request": {
@@ -587,7 +587,7 @@
     {
       "name": "list.unknown_scope",
       "kind": "invalid",
-      "contractStatus": "planned",
+      "contractStatus": "implemented",
       "caller": "mark",
       "summary": "Unknown scope value (public is a visibility, not a scope).",
       "request": {

@@ -471,12 +471,32 @@ class FellowshipPublicationService:
             can_publish_publicly=fellowship_wide and may_publish_publicly(caller, parsed, AudienceScope.FELLOWSHIP),
         )
 
+    def _parse_list_filters(
+        self, query: PublicationListQuery, groups_by_id: dict[UUID, FellowshipGroup]
+    ) -> tuple[Optional[AudienceScope], Optional[UUID], bool]:
+        """Validate ROO-193 list filters. `group_id` implies groups scope; fellowship+group_id is refused."""
+        audience_scope: Optional[AudienceScope] = None
+        if query.scope is not None:
+            try:
+                audience_scope = AudienceScope(query.scope)
+            except ValueError as exc:
+                raise BadRequestException(detail="scope must be fellowship or groups", error_code=FellowshipErrorCode.INVALID_PUBLICATION_FILTER.value) from exc
+        audience_group_id = query.group_id
+        if audience_group_id is not None:
+            if audience_scope == AudienceScope.FELLOWSHIP:
+                raise BadRequestException(detail="group_id needs scope=groups or no scope", error_code=FellowshipErrorCode.INVALID_PUBLICATION_FILTER.value)
+            if audience_group_id not in groups_by_id:
+                raise NotFoundException(detail="Group not found", error_code=FellowshipErrorCode.GROUP_NOT_FOUND.value)
+            audience_scope = AudienceScope.GROUPS
+        return audience_scope, audience_group_id, bool(query.own)
+
     @distributed_trace()
     async def list_publications(self, *, auth_user_id: UUID, query: PublicationListQuery) -> PublicationPageResult:
         caller = await self._require_member(auth_user_id=auth_user_id, fellowship_id=query.fellowship_id)
         kind = None if query.kind is None else self._parse_kind(query.kind)
         schedule = None if query.gathering_schedule is None else self._parse_schedule(query.gathering_schedule)
         groups_by_id = await self._groups_by_id(query.fellowship_id)
+        audience_scope, audience_group_id, own = self._parse_list_filters(query, groups_by_id)
         items, total = await self._publication_repository.list_readable(
             reader=publication_reader(caller, list(groups_by_id.values())),
             kind=kind,
@@ -484,6 +504,9 @@ class FellowshipPublicationService:
             page=query.page,
             page_size=query.page_size,
             gathering_schedule=schedule,
+            audience_scope=audience_scope,
+            audience_group_id=audience_group_id,
+            own=own,
         )
         prayed = await self._publication_repository.prayed_publication_ids(
             user_id=caller.user_id, publication_ids=[item.id for item in items if item.kind == PublicationKind.PRAYER]
