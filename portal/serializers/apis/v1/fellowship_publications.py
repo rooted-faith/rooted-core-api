@@ -189,6 +189,9 @@ class EffectiveOccurrenceResponse(BaseModel):
 
 class OccurrenceListResponse(BaseModel):
     items: list[EffectiveOccurrenceResponse] = Field(default_factory=list)
+    next_after: Optional[date] = Field(
+        default=None, serialization_alias="nextAfter", description="Pass as after for the next page; null when the page is short"
+    )
 
 
 class GatheringChangePreviewResponse(BaseModel):

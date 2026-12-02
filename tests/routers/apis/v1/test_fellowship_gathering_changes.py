@@ -1,4 +1,4 @@
-"""HTTP seam for Regular-gathering occurrences, single-occurrence changes, and dated rule changes (ROO-137).
+"""HTTP seam for Regular-gathering occurrences, single-occurrence changes, and dated rule changes (ROO-137 / ROO-185).
 
 Reuses the gathering world: occurrences, exceptions, and dated rules hang off a Regular gathering
 publication, so audiences, authorship, hiding, and archival behave exactly as for other publications.
@@ -6,6 +6,7 @@ Preview and apply return the same shape, so a client can confirm what it saw is 
 """
 
 from datetime import date
+from typing import Optional
 from uuid import UUID
 
 import pytest
@@ -24,16 +25,22 @@ from tests.routers.apis.v1.test_fellowship_gatherings import CHURCH, MEET, dated
 from tests.routers.apis.v1.test_fellowship_groups import expect_error
 
 
-async def occurrences(world, actor: EndUser, publication_id: str, *, range_from: str, range_to: str) -> list[dict]:
+def freeze_occurrence_today(monkeypatch, day: str) -> None:
+    """Pin the gathering-local "today" used by forward occurrence paging."""
+    frozen = date.fromisoformat(day)
+    monkeypatch.setattr("portal.application.fellowship.fellowship_publication_service.local_today", lambda _time_zone: frozen)
+
+
+async def occurrence_page(world, actor: EndUser, publication_id: str, *, after: Optional[str] = None, limit: int = 10) -> dict:
     world.act_as(actor)
     response = await list_gathering_occurrences(
-        fellowship_id=world.fellowship_id,
-        publication_id=UUID(publication_id),
-        range_from=date.fromisoformat(range_from),
-        range_to=date.fromisoformat(range_to),
-        publication_service=world.publication_service,
+        fellowship_id=world.fellowship_id, publication_id=UUID(publication_id), after=after, limit=limit, publication_service=world.publication_service
     )
-    return response.model_dump(mode="json", by_alias=True)["items"]
+    return response.model_dump(mode="json", by_alias=True)
+
+
+async def occurrences(world, actor: EndUser, publication_id: str, *, after: Optional[str] = None, limit: int = 50) -> list[dict]:
+    return (await occurrence_page(world, actor, publication_id, after=after, limit=limit))["items"]
 
 
 async def preview_occurrence(world, actor: EndUser, publication_id: str, **payload) -> dict:
@@ -96,10 +103,11 @@ def occurrence_on(items: list[dict], original_date: str) -> dict:
 
 @pytest.mark.asyncio
 async def test_rescheduling_one_occurrence_previews_exactly_what_it_applies(monkeypatch) -> None:
+    freeze_occurrence_today(monkeypatch, "2026-03-01")
     world, _, _, _ = await gathering_world(monkeypatch)
     event = await world.gathering(world.owner, weekly())
 
-    before = await occurrences(world, world.owner, event["id"], range_from="2026-03-01", range_to="2026-03-31")
+    before = await occurrences(world, world.owner, event["id"], limit=4)
     assert originals(before) == ["2026-03-06", "2026-03-13", "2026-03-20", "2026-03-27"]
 
     preview = await preview_occurrence(world, world.owner, event["id"], original_date="2026-03-13", action="reschedule", start_date="2026-03-14")
@@ -109,7 +117,7 @@ async def test_rescheduling_one_occurrence_previews_exactly_what_it_applies(monk
     moved = occurrence_on(applied["after"], "2026-03-13")
     assert (moved["startDate"], moved["startTime"], moved["hasException"]) == ("2026-03-14", "19:30", True)
 
-    after = await occurrences(world, world.owner, event["id"], range_from="2026-03-01", range_to="2026-03-31")
+    after = await occurrences(world, world.owner, event["id"], limit=4)
     assert occurrence_on(after, "2026-03-13")["startDate"] == "2026-03-14"
     for untouched in ("2026-03-06", "2026-03-20", "2026-03-27"):
         listed = occurrence_on(after, untouched)
@@ -118,19 +126,18 @@ async def test_rescheduling_one_occurrence_previews_exactly_what_it_applies(monk
 
 @pytest.mark.asyncio
 async def test_cancelling_an_occurrence_and_then_restoring_it(monkeypatch) -> None:
+    freeze_occurrence_today(monkeypatch, "2026-03-01")
     world, _, _, _ = await gathering_world(monkeypatch)
     event = await world.gathering(world.owner, weekly())
 
     cancelled = await apply_occurrence(world, world.owner, event["id"], original_date="2026-03-20", action="cancel")
     hole = occurrence_on(cancelled["after"], "2026-03-20")
     assert (hole["isCancelled"], hole["startsAt"], hole["hasException"]) == (True, None, True)
-    assert (
-        occurrence_on(await occurrences(world, world.owner, event["id"], range_from="2026-03-16", range_to="2026-03-22"), "2026-03-20")["isCancelled"] is True
-    )
+    assert occurrence_on(await occurrences(world, world.owner, event["id"], after="2026-03-13", limit=1), "2026-03-20")["isCancelled"] is True
 
     restored = await apply_occurrence(world, world.owner, event["id"], original_date="2026-03-20", action="restore")
     assert occurrence_on(restored["after"], "2026-03-20")["hasException"] is False
-    back = occurrence_on(await occurrences(world, world.owner, event["id"], range_from="2026-03-16", range_to="2026-03-22"), "2026-03-20")
+    back = occurrence_on(await occurrences(world, world.owner, event["id"], after="2026-03-13", limit=1), "2026-03-20")
     assert (back["isCancelled"], back["hasException"]) == (False, False)
 
 
@@ -157,6 +164,7 @@ async def test_an_unknown_occurrence_date_is_refused(monkeypatch) -> None:
 
 @pytest.mark.asyncio
 async def test_a_format_override_exposes_the_new_location_and_never_a_rsvp(monkeypatch) -> None:
+    freeze_occurrence_today(monkeypatch, "2026-03-01")
     world, people, group_a, _ = await gathering_world(monkeypatch)
     event = await world.gathering(people["leader_a"], weekly(), groups=[group_a])
 
@@ -164,7 +172,7 @@ async def test_a_format_override_exposes_the_new_location_and_never_a_rsvp(monke
     overridden = occurrence_on(applied["after"], "2026-03-13")
     assert (overridden["format"], overridden["destination"], overridden["online"], overridden["hasException"]) == ("online", None, MEET, True)
 
-    listed = occurrence_on(await occurrences(world, people["leader_a"], event["id"], range_from="2026-03-09", range_to="2026-03-15"), "2026-03-13")
+    listed = occurrence_on(await occurrences(world, people["leader_a"], event["id"], after="2026-03-06", limit=1), "2026-03-13")
     assert (listed["format"], listed["online"]) == ("online", MEET)
 
     detail = await world.read(people["leader_a"], event["id"])
@@ -177,6 +185,7 @@ async def test_a_format_override_exposes_the_new_location_and_never_a_rsvp(monke
 
 @pytest.mark.asyncio
 async def test_a_dated_rule_change_keeps_earlier_weeks_and_moves_later_ones(monkeypatch) -> None:
+    freeze_occurrence_today(monkeypatch, "2026-03-01")
     world, _, _, _ = await gathering_world(monkeypatch)
     event = await world.gathering(world.owner, weekly())
 
@@ -209,7 +218,7 @@ async def test_a_dated_rule_change_keeps_earlier_weeks_and_moves_later_ones(monk
     )
     assert preview == applied
 
-    after = await occurrences(world, world.owner, event["id"], range_from="2026-03-01", range_to="2026-03-31")
+    after = await occurrences(world, world.owner, event["id"], limit=5)
     assert originals(after) == ["2026-03-06", "2026-03-13", "2026-03-16", "2026-03-23", "2026-03-30"]
     assert occurrence_on(after, "2026-03-13")["startTime"] == "19:30"
     assert occurrence_on(after, "2026-03-23")["startTime"] == "20:00"
@@ -217,6 +226,7 @@ async def test_a_dated_rule_change_keeps_earlier_weeks_and_moves_later_ones(monk
 
 @pytest.mark.asyncio
 async def test_a_rule_change_preserves_a_future_exception(monkeypatch) -> None:
+    freeze_occurrence_today(monkeypatch, "2026-03-01")
     world, _, _, _ = await gathering_world(monkeypatch)
     event = await world.gathering(world.owner, weekly())
     await apply_occurrence(world, world.owner, event["id"], original_date="2026-03-20", action="update", format="online", online=MEET)
@@ -245,7 +255,7 @@ async def test_a_rule_change_preserves_a_future_exception(monkeypatch) -> None:
         format="in_person",
         destination=CHURCH,
     )
-    after = await occurrences(world, world.owner, event["id"], range_from="2026-03-16", range_to="2026-03-31")
+    after = await occurrences(world, world.owner, event["id"], after="2026-03-13", limit=3)
     kept = occurrence_on(after, "2026-03-20")
     assert (kept["format"], kept["online"], kept["hasException"]) == ("online", MEET, True)
     assert occurrence_on(after, "2026-03-27")["startTime"] == "20:00"
@@ -305,9 +315,7 @@ async def test_a_one_time_gathering_has_no_occurrences_or_rules(monkeypatch) -> 
     world, _, _, _ = await gathering_world(monkeypatch)
     one_time = await world.gathering(world.owner, dated())
 
-    await expect_error(
-        occurrences(world, world.owner, one_time["id"], range_from="2026-12-01", range_to="2026-12-31"), 400, FellowshipErrorCode.NOT_A_REGULAR_GATHERING
-    )
+    await expect_error(occurrences(world, world.owner, one_time["id"]), 400, FellowshipErrorCode.NOT_A_REGULAR_GATHERING)
     await expect_error(
         preview_occurrence(world, world.owner, one_time["id"], original_date="2026-12-24", action="cancel"), 400, FellowshipErrorCode.NOT_A_REGULAR_GATHERING
     )
@@ -333,11 +341,54 @@ async def test_a_one_time_gathering_has_no_occurrences_or_rules(monkeypatch) -> 
 
 @pytest.mark.asyncio
 async def test_occurrences_follow_daylight_saving_in_their_zone(monkeypatch) -> None:
+    freeze_occurrence_today(monkeypatch, "2026-07-01")
     world, _, _, _ = await gathering_world(monkeypatch)
     event = await world.gathering(world.owner, weekly(weekday="sunday", start_time="10:00", time_zone="America/New_York"))
 
-    summer = await occurrences(world, world.owner, event["id"], range_from="2026-07-05", range_to="2026-07-05")
-    winter = await occurrences(world, world.owner, event["id"], range_from="2026-12-06", range_to="2026-12-06")
+    summer = await occurrences(world, world.owner, event["id"], after="2026-07-04", limit=1)
+    winter = await occurrences(world, world.owner, event["id"], after="2026-12-05", limit=1)
 
     assert summer[0]["startsAt"] == "2026-07-05T14:00:00Z"  # EDT, UTC-4
     assert winter[0]["startsAt"] == "2026-12-06T15:00:00Z"  # EST, UTC-5
+
+
+# --- Forward occurrence paging (ROO-185) -----------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_occurrence_pages_forward_with_after_and_limit(monkeypatch) -> None:
+    freeze_occurrence_today(monkeypatch, "2026-12-01")
+    world, _, _, _ = await gathering_world(monkeypatch)
+    event = await world.gathering(world.owner, weekly())
+
+    first = await occurrence_page(world, world.owner, event["id"], limit=2)
+    assert originals(first["items"]) == ["2026-12-04", "2026-12-11"]
+    assert first["nextAfter"] == "2026-12-11"
+
+    second = await occurrence_page(world, world.owner, event["id"], after=first["nextAfter"], limit=2)
+    larger = await occurrence_page(world, world.owner, event["id"], limit=4)
+    assert originals(first["items"] + second["items"]) == originals(larger["items"])
+
+
+@pytest.mark.asyncio
+async def test_occurrence_page_refuses_out_of_range_limit_and_invalid_after(monkeypatch) -> None:
+    freeze_occurrence_today(monkeypatch, "2026-12-01")
+    world, _, _, _ = await gathering_world(monkeypatch)
+    event = await world.gathering(world.owner, weekly())
+
+    for limit in (0, 51, -1):
+        await expect_error(occurrence_page(world, world.owner, event["id"], limit=limit), 400, FellowshipErrorCode.INVALID_OCCURRENCE_PAGE)
+    await expect_error(occurrence_page(world, world.owner, event["id"], after="not-a-date"), 400, FellowshipErrorCode.INVALID_OCCURRENCE_PAGE)
+
+
+@pytest.mark.asyncio
+async def test_occurrence_page_includes_a_past_original_moved_onto_today_or_later(monkeypatch) -> None:
+    freeze_occurrence_today(monkeypatch, "2026-12-04")
+    world, _, _, _ = await gathering_world(monkeypatch)
+    event = await world.gathering(world.owner, weekly())
+    await apply_occurrence(world, world.owner, event["id"], original_date="2026-11-27", action="reschedule", start_date="2026-12-05")
+
+    first = await occurrence_page(world, world.owner, event["id"], limit=3)
+
+    assert originals(first["items"]) == ["2026-11-27", "2026-12-04", "2026-12-11"]
+    assert occurrence_on(first["items"], "2026-11-27")["startDate"] == "2026-12-05"

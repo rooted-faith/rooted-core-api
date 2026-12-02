@@ -13,6 +13,7 @@ from portal.domain.fellowship.gathering_occurrences import (
     conflicting_future_rule,
     expand_occurrences,
     original_occurrence_dates,
+    page_forward_occurrences,
     rule_for_date,
 )
 from portal.domain.fellowship.gatherings import GatheringRuleError
@@ -155,3 +156,86 @@ def test_format_and_destination_override_exposes_effective_link_fields() -> None
     assert occurrence.format == GatheringFormat.HYBRID
     assert occurrence.destination == HALL
     assert occurrence.online_url == "https://meet.example.com/moved"
+
+
+def test_page_forward_starts_today_and_returns_next_after_when_full() -> None:
+    base = regular()
+    today = date(2026, 12, 1)
+
+    page, next_after = page_forward_occurrences(base, [], [], after=None, limit=2, today=today)
+
+    assert [item.original_date for item in page] == [date(2026, 12, 4), date(2026, 12, 11)]
+    assert next_after == date(2026, 12, 11)
+
+
+def test_page_forward_after_is_exclusive_and_matches_a_larger_page() -> None:
+    base = regular()
+    today = date(2026, 12, 1)
+
+    first, next_after = page_forward_occurrences(base, [], [], after=None, limit=2, today=today)
+    second, _ = page_forward_occurrences(base, [], [], after=next_after, limit=2, today=today)
+    larger, _ = page_forward_occurrences(base, [], [], after=None, limit=4, today=today)
+
+    assert [item.original_date for item in first + second] == [item.original_date for item in larger]
+
+
+def test_page_forward_includes_a_past_original_moved_onto_today_or_later() -> None:
+    base = regular()
+    today = date(2026, 12, 4)
+    exception = build_override_exception(
+        original_date=date(2026, 11, 27), start_date=date(2026, 12, 5), start_time=None, format=None, destination=None, online_url=None, arrangement=base
+    )
+
+    page, _ = page_forward_occurrences(base, [], [exception], after=None, limit=3, today=today)
+
+    assert [item.original_date for item in page] == [date(2026, 11, 27), date(2026, 12, 4), date(2026, 12, 11)]
+    assert page[0].start_date == date(2026, 12, 5)
+
+
+def test_page_forward_keeps_cancelled_future_occurrences() -> None:
+    base = regular()
+    today = date(2026, 12, 1)
+    cancelled = build_cancelled_exception(date(2026, 12, 4))
+
+    page, _ = page_forward_occurrences(base, [], [cancelled], after=None, limit=2, today=today)
+
+    assert page[0].original_date == date(2026, 12, 4)
+    assert page[0].is_cancelled is True
+
+
+def test_page_forward_applies_dated_rules_across_page_boundaries() -> None:
+    base = regular()
+    today = date(2026, 12, 1)
+    versions = [friday_version(date(2026, 12, 18), weekday="saturday", start_time=time(10, 0))]
+
+    first, next_after = page_forward_occurrences(base, versions, [], after=None, limit=3, today=today)
+    second, _ = page_forward_occurrences(base, versions, [], after=next_after, limit=2, today=today)
+    larger, _ = page_forward_occurrences(base, versions, [], after=None, limit=5, today=today)
+
+    assert [item.original_date for item in first] == [date(2026, 12, 4), date(2026, 12, 11), date(2026, 12, 19)]
+    assert first[2].start_time == time(10, 0)
+    assert [item.original_date for item in first + second] == [item.original_date for item in larger]
+
+
+def test_page_forward_carries_overflow_past_moved_onto_later_pages() -> None:
+    base = regular()
+    today = date(2026, 12, 4)
+    exceptions = [
+        build_override_exception(
+            original_date=date(2026, 11, 6), start_date=date(2026, 12, 5), start_time=None, format=None, destination=None, online_url=None, arrangement=base
+        ),
+        build_override_exception(
+            original_date=date(2026, 11, 13), start_date=date(2026, 12, 6), start_time=None, format=None, destination=None, online_url=None, arrangement=base
+        ),
+        build_override_exception(
+            original_date=date(2026, 11, 20), start_date=date(2026, 12, 7), start_time=None, format=None, destination=None, online_url=None, arrangement=base
+        ),
+    ]
+
+    first, next_after = page_forward_occurrences(base, [], exceptions, after=None, limit=2, today=today)
+    second, _ = page_forward_occurrences(base, [], exceptions, after=next_after, limit=2, today=today)
+    larger, _ = page_forward_occurrences(base, [], exceptions, after=None, limit=4, today=today)
+
+    assert [item.original_date for item in first] == [date(2026, 11, 6), date(2026, 11, 13)]
+    assert [item.original_date for item in first + second] == [item.original_date for item in larger]
+    assert date(2026, 11, 20) in {item.original_date for item in second}

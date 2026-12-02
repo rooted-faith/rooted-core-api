@@ -326,9 +326,10 @@ class EffectiveOccurrenceResult(BaseModel):
 
 
 class OccurrenceListResult(BaseModel):
-    """Expanded occurrences of one Regular gathering, by original date."""
+    """Forward page of a Regular gathering's future occurrences, by original date."""
 
     items: list[EffectiveOccurrenceResult] = Field(default_factory=list)
+    next_after: Optional[date] = Field(default=None, description="Pass as after for the next page; null when the page is short")
 
 
 class GatheringChangePreviewResult(BaseModel):

@@ -6,7 +6,6 @@ interaction. Commenting, prayer, RSVPs, and every change stay on the member rout
 current membership. Fellowship discoverability never grants or revokes a publication's public reading.
 """
 
-from datetime import date
 from typing import Optional
 from uuid import UUID
 
@@ -17,7 +16,9 @@ from portal.application.fellowship.commands import PublicPublicationListQuery
 from portal.application.fellowship.fellowship_publication_service import FellowshipPublicationService
 from portal.application.fellowship.mappers import occurrence_list_to_api, occurrence_list_to_query, public_publication_page_to_api, public_publication_to_api
 from portal.container import Container
+from portal.domain.fellowship.constants import OCCURRENCE_PAGE_LIMIT_DEFAULT
 from portal.libs.depends.rate_limiters import READ_RATE_LIMITERS
+from portal.routers.apis.v1.fellowship_publications import parse_occurrence_after
 from portal.serializers.apis.v1.fellowship_publications import OccurrenceListResponse, PublicPublicationPageResponse, PublicPublicationResponse
 
 router = APIRouter()
@@ -66,15 +67,15 @@ async def get_public_publication(
     response_model_by_alias=True,
     dependencies=[*READ_RATE_LIMITERS],
     operation_id="list_public_fellowship_gathering_occurrences",
-    summary="Expand a public Regular gathering's occurrences in a local-date range (no sign-in, no join link, never RSVP)",
+    summary="Page a public Regular gathering's future occurrences forward (no sign-in, no join link, never RSVP)",
 )
 @inject
 async def list_public_gathering_occurrences(
     fellowship_id: UUID,
     publication_id: UUID,
-    range_from: date = Query(..., alias="from", description="Inclusive local start date"),
-    range_to: date = Query(..., alias="to", description="Inclusive local end date"),
+    after: Optional[str] = Query(default=None, description="Exclusive cursor from the previous page's nextAfter"),
+    limit: int = Query(default=OCCURRENCE_PAGE_LIMIT_DEFAULT, description="Page size (1–50)"),
     publication_service: FellowshipPublicationService = Depends(Provide[Container.fellowship_publication_service]),
 ) -> OccurrenceListResponse:
-    query = occurrence_list_to_query(fellowship_id, publication_id, range_from, range_to)
+    query = occurrence_list_to_query(fellowship_id, publication_id, after=parse_occurrence_after(after), limit=limit)
     return occurrence_list_to_api(await publication_service.list_public_occurrences(query=query))

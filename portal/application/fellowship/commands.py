@@ -6,6 +6,8 @@ from uuid import UUID
 
 from pydantic import BaseModel, Field
 
+from portal.domain.fellowship.constants import OCCURRENCE_PAGE_LIMIT_DEFAULT
+
 
 class CreateFellowshipCommand(BaseModel):
     """Create a Fellowship; Covenant must be accepted explicitly by the client."""
@@ -185,12 +187,12 @@ class PublicPublicationListQuery(BaseModel):
 
 
 class OccurrenceListQuery(BaseModel):
-    """Expand a Regular gathering's occurrences in an inclusive local-date range."""
+    """Forward page of a Regular gathering's future occurrences (ROO-185)."""
 
     fellowship_id: UUID
     publication_id: UUID
-    range_from: date
-    range_to: date
+    after: Optional[date] = Field(default=None, description="Exclusive cursor: previous page's next_after")
+    limit: int = Field(default=OCCURRENCE_PAGE_LIMIT_DEFAULT, description="Page size; validated in the service (1–50)")
 
 
 class OccurrenceChangeCommand(BaseModel):

@@ -4,7 +4,7 @@ Reuses the gathering world, so the real publication service decides both what a 
 publicly and what an anonymous reader receives. Public handlers run without any user context.
 """
 
-from datetime import date
+from typing import Optional
 from uuid import UUID, uuid4
 
 import pytest
@@ -27,7 +27,7 @@ from portal.routers.apis.v1.fellowship_publications import (
 )
 from portal.routers.apis.v1.public_fellowship_publications import get_public_publication, list_public_gathering_occurrences, list_public_publications
 from portal.serializers.apis.v1.fellowship_publications import AddCommentRequest, EditPublicationRequest, RsvpRequest
-from tests.routers.apis.v1.test_fellowship_gathering_changes import apply_occurrence, occurrences
+from tests.routers.apis.v1.test_fellowship_gathering_changes import apply_occurrence, freeze_occurrence_today, occurrences
 from tests.routers.apis.v1.test_fellowship_gatherings import MEET, dated, weekly
 from tests.routers.apis.v1.test_fellowship_gatherings import World as GatheringWorld
 from tests.routers.apis.v1.test_fellowship_groups import expect_error
@@ -59,15 +59,14 @@ class World(GatheringWorld):
     async def public_ids(self, **filters) -> list[str]:
         return [item["id"] for item in (await self.public_feed(**filters))["items"]]
 
-    async def public_occurrences(self, publication_id: str, *, range_from: str, range_to: str) -> list[dict]:
+    async def public_occurrence_page(self, publication_id: str, *, after: Optional[str] = None, limit: int = 10) -> dict:
         response = await list_public_gathering_occurrences(
-            fellowship_id=self.fellowship_id,
-            publication_id=UUID(publication_id),
-            range_from=date.fromisoformat(range_from),
-            range_to=date.fromisoformat(range_to),
-            publication_service=self.publication_service,
+            fellowship_id=self.fellowship_id, publication_id=UUID(publication_id), after=after, limit=limit, publication_service=self.publication_service
         )
-        return response.model_dump(mode="json", by_alias=True)["items"]
+        return response.model_dump(mode="json", by_alias=True)
+
+    async def public_occurrences(self, publication_id: str, *, after: Optional[str] = None, limit: int = 50) -> list[dict]:
+        return (await self.public_occurrence_page(publication_id, after=after, limit=limit))["items"]
 
     def outsider(self, name: str = "Otto") -> EndUser:
         """A signed-in End user who belongs to another Fellowship only."""
@@ -231,32 +230,38 @@ async def test_public_gatherings_omit_attendance_and_comments_but_keep_the_arran
 
 @pytest.mark.asyncio
 async def test_public_regular_gathering_occurrences_follow_exceptions_without_rsvp(monkeypatch) -> None:
+    freeze_occurrence_today(monkeypatch, "2026-12-01")
     world, people, _, _ = await public_world(monkeypatch)
     friday = await world.gathering(people["owner"], weekly(format="hybrid", online=MEET), visibility="public")
     await apply_occurrence(world, people["owner"], friday["id"], original_date="2026-12-04", action="cancel")
     one_time = await world.gathering(people["owner"], dated(), visibility="public")
     internal = await world.gathering(people["owner"], weekly())
 
-    items = await world.public_occurrences(friday["id"], range_from="2026-12-01", range_to="2026-12-14")
+    page = await world.public_occurrence_page(friday["id"], limit=2)
 
-    assert [(item["originalDate"], item["isCancelled"]) for item in items] == [("2026-12-04", True), ("2026-12-11", False)]
-    assert all("rsvp" not in item for item in items)
-    assert [item["online"] for item in items] == [None, None] and items[1]["format"] == "hybrid"
-    assert (await occurrences(world, people["owner"], friday["id"], range_from="2026-12-08", range_to="2026-12-14"))[0]["online"] == MEET
-    await expect_error(
-        world.public_occurrences(one_time["id"], range_from="2026-12-01", range_to="2026-12-31"), 400, FellowshipErrorCode.NOT_A_REGULAR_GATHERING
-    )
-    await expect_error(world.public_occurrences(internal["id"], range_from="2026-12-01", range_to="2026-12-31"), 404, FellowshipErrorCode.PUBLICATION_NOT_FOUND)
+    assert [(item["originalDate"], item["isCancelled"]) for item in page["items"]] == [("2026-12-04", True), ("2026-12-11", False)]
+    assert page["nextAfter"] == "2026-12-11"
+    assert all("rsvp" not in item for item in page["items"])
+    assert [item["online"] for item in page["items"]] == [None, None] and page["items"][1]["format"] == "hybrid"
+    assert (await occurrences(world, people["owner"], friday["id"], after="2026-12-04", limit=1))[0]["online"] == MEET
+    await expect_error(world.public_occurrences(one_time["id"]), 400, FellowshipErrorCode.NOT_A_REGULAR_GATHERING)
+    await expect_error(world.public_occurrences(internal["id"]), 404, FellowshipErrorCode.PUBLICATION_NOT_FOUND)
 
 
 @pytest.mark.asyncio
-async def test_public_occurrence_ranges_are_bounded(monkeypatch) -> None:
+async def test_public_occurrence_pages_forward_and_refuse_bad_paging(monkeypatch) -> None:
+    freeze_occurrence_today(monkeypatch, "2026-12-01")
     world, people, _, _ = await public_world(monkeypatch)
     friday = await world.gathering(people["owner"], weekly(), visibility="public")
 
-    assert len(await world.public_occurrences(friday["id"], range_from="2026-01-01", range_to="2026-12-31")) == 52
-    for range_from, range_to in (("2026-01-01", "2027-01-02"), ("0001-01-01", "9999-12-31"), ("2026-12-31", "2026-12-01")):
-        await expect_error(world.public_occurrences(friday["id"], range_from=range_from, range_to=range_to), 400, FellowshipErrorCode.INVALID_OCCURRENCE_RANGE)
+    first = await world.public_occurrence_page(friday["id"], limit=2)
+    second = await world.public_occurrence_page(friday["id"], after=first["nextAfter"], limit=2)
+    larger = await world.public_occurrence_page(friday["id"], limit=4)
+    assert [item["originalDate"] for item in first["items"] + second["items"]] == [item["originalDate"] for item in larger["items"]]
+    assert all(item["online"] is None for item in larger["items"])
+    await expect_error(world.public_occurrence_page(friday["id"], limit=0), 400, FellowshipErrorCode.INVALID_OCCURRENCE_PAGE)
+    await expect_error(world.public_occurrence_page(friday["id"], limit=51), 400, FellowshipErrorCode.INVALID_OCCURRENCE_PAGE)
+    await expect_error(world.public_occurrence_page(friday["id"], after="nope"), 400, FellowshipErrorCode.INVALID_OCCURRENCE_PAGE)
 
 
 # --- What is never publicly readable --------------------------------------------------------

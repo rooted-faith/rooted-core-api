@@ -4,14 +4,20 @@ Occurrences are identified by their original local calendar date under the rule 
 Wall-clock times stay in the gathering's IANA zone; expansion never freezes a UTC weekly hour.
 """
 
-from datetime import date, time, timedelta
+from datetime import date, datetime, time, timedelta
 from typing import Optional, Sequence
+from zoneinfo import ZoneInfo
 
 from portal.domain.fellowship.constants import OccurrenceExceptionKind, Weekday
 from portal.domain.fellowship.entities import EffectiveOccurrence, Gathering, GatheringDestination, GatheringOccurrenceException, GatheringRuleVersion
 from portal.domain.fellowship.gatherings import GatheringRuleError, build_gathering, require_existing_local_time, resolve_time_zone
 
 _WEEKDAY_INDEX = {Weekday.MONDAY: 0, Weekday.TUESDAY: 1, Weekday.WEDNESDAY: 2, Weekday.THURSDAY: 3, Weekday.FRIDAY: 4, Weekday.SATURDAY: 5, Weekday.SUNDAY: 6}
+
+
+def local_today(time_zone: str) -> date:
+    """Today's calendar date in the gathering's IANA zone."""
+    return datetime.now(ZoneInfo(time_zone)).date()
 
 
 def _weekday_dates(weekday: Weekday, range_from: date, range_to: date) -> list[date]:
@@ -146,6 +152,52 @@ def expand_occurrences(
             )
         )
     return occurrences
+
+
+def _past_moved_still_upcoming(exception: GatheringOccurrenceException, *, today: date, after: Optional[date]) -> bool:
+    """Past originals rescheduled onto today or later, still after the exclusive cursor."""
+    if exception.kind == OccurrenceExceptionKind.CANCELLED or exception.original_date >= today:
+        return False
+    if after is not None and exception.original_date <= after:
+        return False
+    effective_start = exception.start_date if exception.start_date is not None else exception.original_date
+    return effective_start >= today
+
+
+def page_forward_occurrences(
+    base: Gathering,
+    versions: Sequence[GatheringRuleVersion],
+    exceptions: Sequence[GatheringOccurrenceException],
+    *,
+    after: Optional[date],
+    limit: int,
+    today: date,
+) -> tuple[list[EffectiveOccurrence], Optional[date]]:
+    """Forward page of future Regular occurrences by original_date.
+
+    The page starts at `today` (or just after `after`) and also includes past originals that were
+    rescheduled onto today or later. `after` is exclusive. Expansion covers at most `limit`
+    weeks of the weekly series plus at most `limit` past-moved exceptions. `next_after` is the
+    last item's original_date when the page is full; otherwise None.
+    """
+    cursor_from = after + timedelta(days=1) if after is not None else today
+    series_from = max(cursor_from, today)
+    range_to = series_from + timedelta(days=7 * limit - 1)
+    by_original: dict[date, EffectiveOccurrence] = {
+        item.original_date: item for item in expand_occurrences(base, versions, exceptions, range_from=series_from, range_to=range_to)
+    }
+
+    past_moved = sorted((item for item in exceptions if _past_moved_still_upcoming(item, today=today, after=after)), key=lambda item: item.original_date)[
+        :limit
+    ]
+    for exception in past_moved:
+        moved = expand_occurrences(base, versions, [exception], range_from=exception.original_date, range_to=exception.original_date)
+        if moved and not moved[0].is_cancelled:
+            by_original[moved[0].original_date] = moved[0]
+
+    page = sorted(by_original.values(), key=lambda item: item.original_date)[:limit]
+    next_after = page[-1].original_date if len(page) == limit else None
+    return page, next_after
 
 
 def conflicting_future_rule(versions: Sequence[GatheringRuleVersion], effective_from: date) -> Optional[GatheringRuleVersion]:
