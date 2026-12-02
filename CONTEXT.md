@@ -210,6 +210,14 @@ _Avoid_: interpreting a public Fellowship as making all its content public, inte
 An invitation to join a Fellowship, shareable as a link or QR code, with direct admission or approval required. It does not assign a Group; administrators arrange Group membership after admission.
 _Avoid_: group-specific invitation, treating a QR code as a different admission policy from its corresponding link
 
+**Permanent invitation**:
+A Fellowship invitation without a time-based expiry. Each Fellowship can have one active permanent invitation for direct admission and one for approval. Revocation frees that policy's place for a new invitation; it never restores the old invitation.
+_Avoid_: a single shared allowance across both admission policies, interpreting permanent as irrevocable
+
+**Invitation usage count**:
+The cumulative number of successful admissions attributed to an invitation. Direct admission counts when membership is established; approval counts when approval establishes membership. Opening a link, scanning a QR code, submitting an application, and rejection do not count. Departure does not subtract a successful admission.
+_Avoid_: link views, pending applications, current member count
+
 **Admission policy**:
 A per-invitation choice: **direct** admission joins the invitee at once; **approval** queues a **Membership application** for an Owner or Admin. Validity (7 days by default, 30 days, or permanent) is chosen separately.
 _Avoid_: a Fellowship-wide admission setting, treating validity as part of the policy

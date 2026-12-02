@@ -1,0 +1,274 @@
+{
+  "status": "accepted_target_not_implemented",
+  "asOf": "2026-12-02",
+  "scenarios": [
+    {
+      "name": "create_without_name",
+      "request": {
+        "method": "POST",
+        "path": "/api/v1/fellowships/0193f0a0-0000-7000-8000-f00000000001/invitations",
+        "body": {
+          "admission_policy": "approval",
+          "validity": "permanent"
+        }
+      },
+      "status": 200,
+      "response": {
+        "id": "0193f0a0-0000-7000-8000-c00000000001",
+        "fellowshipId": "0193f0a0-0000-7000-8000-f00000000001",
+        "token": "demo-0193f0a0-0000-7000-8000-c00000000001",
+        "admissionPolicy": "approval",
+        "validity": "permanent",
+        "status": "active",
+        "expiresAt": null,
+        "revokedAt": null,
+        "createdAt": "2026-12-02T14:18:00Z",
+        "creator": {
+          "userId": null,
+          "displayName": "Grace"
+        },
+        "usageCount": 0
+      }
+    },
+    {
+      "name": "two_independent_permanent_allowances",
+      "status": 200,
+      "response": {
+        "items": [
+          {
+            "id": "0193f0a0-0000-7000-8000-c00000000002",
+            "fellowshipId": "0193f0a0-0000-7000-8000-f00000000001",
+            "token": "demo-0193f0a0-0000-7000-8000-c00000000002",
+            "admissionPolicy": "direct",
+            "validity": "permanent",
+            "status": "active",
+            "expiresAt": null,
+            "revokedAt": null,
+            "createdAt": "2026-12-02T14:18:00Z",
+            "creator": {
+              "userId": null,
+              "displayName": "Grace"
+            },
+            "usageCount": 35
+          },
+          {
+            "id": "0193f0a0-0000-7000-8000-c00000000001",
+            "fellowshipId": "0193f0a0-0000-7000-8000-f00000000001",
+            "token": "demo-0193f0a0-0000-7000-8000-c00000000001",
+            "admissionPolicy": "approval",
+            "validity": "permanent",
+            "status": "active",
+            "expiresAt": null,
+            "revokedAt": null,
+            "createdAt": "2026-12-02T14:18:00Z",
+            "creator": {
+              "userId": null,
+              "displayName": "Grace"
+            },
+            "usageCount": 0
+          }
+        ]
+      }
+    },
+    {
+      "name": "same_policy_permanent_conflict",
+      "status": 409,
+      "response": {
+        "detail": "An active permanent invitation already exists for this admission policy",
+        "error_code": "FELLOWSHIP_PERMANENT_INVITATION_EXISTS"
+      }
+    },
+    {
+      "name": "finite_validity_remains_available",
+      "status": 200,
+      "response": {
+        "id": "0193f0a0-0000-7000-8000-c00000000003",
+        "fellowshipId": "0193f0a0-0000-7000-8000-f00000000001",
+        "token": "demo-0193f0a0-0000-7000-8000-c00000000003",
+        "admissionPolicy": "approval",
+        "validity": "7d",
+        "status": "active",
+        "expiresAt": "2026-12-09T14:18:00Z",
+        "revokedAt": null,
+        "createdAt": "2026-12-02T14:18:00Z",
+        "creator": {
+          "userId": null,
+          "displayName": "Grace"
+        },
+        "usageCount": 0
+      }
+    },
+    {
+      "name": "empty_active_list",
+      "status": 200,
+      "response": {
+        "items": []
+      }
+    },
+    {
+      "name": "direct_admission_increments_once",
+      "before": {
+        "id": "0193f0a0-0000-7000-8000-c00000000002",
+        "fellowshipId": "0193f0a0-0000-7000-8000-f00000000001",
+        "token": "demo-0193f0a0-0000-7000-8000-c00000000002",
+        "admissionPolicy": "direct",
+        "validity": "permanent",
+        "status": "active",
+        "expiresAt": null,
+        "revokedAt": null,
+        "createdAt": "2026-12-02T14:18:00Z",
+        "creator": {
+          "userId": null,
+          "displayName": "Grace"
+        },
+        "usageCount": 35
+      },
+      "after": {
+        "id": "0193f0a0-0000-7000-8000-c00000000002",
+        "fellowshipId": "0193f0a0-0000-7000-8000-f00000000001",
+        "token": "demo-0193f0a0-0000-7000-8000-c00000000002",
+        "admissionPolicy": "direct",
+        "validity": "permanent",
+        "status": "active",
+        "expiresAt": null,
+        "revokedAt": null,
+        "createdAt": "2026-12-02T14:18:00Z",
+        "creator": {
+          "userId": null,
+          "displayName": "Grace"
+        },
+        "usageCount": 36
+      }
+    },
+    {
+      "name": "pending_rejected_or_failed_admission_does_not_increment",
+      "before": {
+        "id": "0193f0a0-0000-7000-8000-c00000000001",
+        "fellowshipId": "0193f0a0-0000-7000-8000-f00000000001",
+        "token": "demo-0193f0a0-0000-7000-8000-c00000000001",
+        "admissionPolicy": "approval",
+        "validity": "permanent",
+        "status": "active",
+        "expiresAt": null,
+        "revokedAt": null,
+        "createdAt": "2026-12-02T14:18:00Z",
+        "creator": {
+          "userId": null,
+          "displayName": "Grace"
+        },
+        "usageCount": 0
+      },
+      "after": {
+        "id": "0193f0a0-0000-7000-8000-c00000000001",
+        "fellowshipId": "0193f0a0-0000-7000-8000-f00000000001",
+        "token": "demo-0193f0a0-0000-7000-8000-c00000000001",
+        "admissionPolicy": "approval",
+        "validity": "permanent",
+        "status": "active",
+        "expiresAt": null,
+        "revokedAt": null,
+        "createdAt": "2026-12-02T14:18:00Z",
+        "creator": {
+          "userId": null,
+          "displayName": "Grace"
+        },
+        "usageCount": 0
+      }
+    },
+    {
+      "name": "approved_admission_increments_once",
+      "before": {
+        "id": "0193f0a0-0000-7000-8000-c00000000001",
+        "fellowshipId": "0193f0a0-0000-7000-8000-f00000000001",
+        "token": "demo-0193f0a0-0000-7000-8000-c00000000001",
+        "admissionPolicy": "approval",
+        "validity": "permanent",
+        "status": "active",
+        "expiresAt": null,
+        "revokedAt": null,
+        "createdAt": "2026-12-02T14:18:00Z",
+        "creator": {
+          "userId": null,
+          "displayName": "Grace"
+        },
+        "usageCount": 0
+      },
+      "after": {
+        "id": "0193f0a0-0000-7000-8000-c00000000001",
+        "fellowshipId": "0193f0a0-0000-7000-8000-f00000000001",
+        "token": "demo-0193f0a0-0000-7000-8000-c00000000001",
+        "admissionPolicy": "approval",
+        "validity": "permanent",
+        "status": "active",
+        "expiresAt": null,
+        "revokedAt": null,
+        "createdAt": "2026-12-02T14:18:00Z",
+        "creator": {
+          "userId": null,
+          "displayName": "Grace"
+        },
+        "usageCount": 1
+      }
+    },
+    {
+      "name": "revoke_retains_count_and_releases_allowance",
+      "status": 200,
+      "response": {
+        "id": "0193f0a0-0000-7000-8000-c00000000002",
+        "fellowshipId": "0193f0a0-0000-7000-8000-f00000000001",
+        "token": "demo-0193f0a0-0000-7000-8000-c00000000002",
+        "admissionPolicy": "direct",
+        "validity": "permanent",
+        "status": "revoked",
+        "expiresAt": null,
+        "revokedAt": "2026-12-02T15:00:00Z",
+        "createdAt": "2026-12-02T14:18:00Z",
+        "creator": {
+          "userId": null,
+          "displayName": "Grace"
+        },
+        "usageCount": 35
+      },
+      "nextList": {
+        "items": [
+          {
+            "id": "0193f0a0-0000-7000-8000-c00000000001",
+            "fellowshipId": "0193f0a0-0000-7000-8000-f00000000001",
+            "token": "demo-0193f0a0-0000-7000-8000-c00000000001",
+            "admissionPolicy": "approval",
+            "validity": "permanent",
+            "status": "active",
+            "expiresAt": null,
+            "revokedAt": null,
+            "createdAt": "2026-12-02T14:18:00Z",
+            "creator": {
+              "userId": null,
+              "displayName": "Grace"
+            },
+            "usageCount": 0
+          }
+        ]
+      }
+    },
+    {
+      "name": "deleted_creator",
+      "status": 200,
+      "response": {
+        "id": "0193f0a0-0000-7000-8000-c00000000001",
+        "fellowshipId": "0193f0a0-0000-7000-8000-f00000000001",
+        "token": "demo-0193f0a0-0000-7000-8000-c00000000001",
+        "admissionPolicy": "approval",
+        "validity": "permanent",
+        "status": "active",
+        "expiresAt": null,
+        "revokedAt": null,
+        "createdAt": "2026-12-02T14:18:00Z",
+        "creator": {
+          "userId": null,
+          "displayName": null
+        },
+        "usageCount": 0
+      }
+    }
+  ]
+}

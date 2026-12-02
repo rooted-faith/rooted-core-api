@@ -2,6 +2,8 @@
 
 Contract for Fellowship invitations and admission applications ([ADR 0017](../adr/0017-fellowship-and-group-boundaries.md), ROO-125). The Flutter App (ROO-126) and the API specification in `rooted-docs` depend on this page. Persistence rollout steps are in [docs/migrations/roo-125-fellowship-invitations-checklist.md](../migrations/roo-125-fellowship-invitations-checklist.md).
 
+**Accepted target revision — 2026-12-02:** [Invitation management revision](fellowship-invitation-management-revision.md) supersedes the product requirements for required invitation names, visible inactive invitations, permanent-link allowances, and usage metadata. The routes below describe the currently shipped API until the revision is implemented; do not assume its target fields or errors already exist.
+
 Every route needs a signed-in End user (`Authorization: Bearer …`). Responses are camelCase JSON with no `data` wrapper. Requests may use snake_case.
 
 ## Rules
