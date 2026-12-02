@@ -59,7 +59,8 @@ from portal.domain.app.ports import EndUserRepositoryPort
 from portal.domain.fellowship.constants import (
     GATHERING_OCCURRENCE_PREVIEW_WEEKS_DEFAULT,
     GATHERING_OCCURRENCE_PREVIEW_WEEKS_MAX,
-    PUBLIC_OCCURRENCE_RANGE_MAX_DAYS,
+    OCCURRENCE_PAGE_LIMIT_MAX,
+    OCCURRENCE_PAGE_LIMIT_MIN,
     PUBLIC_PUBLICATION_KINDS,
     AudienceScope,
     CommentStatus,
@@ -93,7 +94,9 @@ from portal.domain.fellowship.gathering_occurrences import (
     build_rule_version,
     conflicting_future_rule,
     expand_occurrences,
+    local_today,
     occurrence_matches_rule,
+    page_forward_occurrences,
     rule_for_date,
 )
 from portal.domain.fellowship.gatherings import GatheringRuleError, build_gathering
@@ -912,23 +915,33 @@ class FellowshipPublicationService:
         )
         return preview, new_version
 
-    async def _expand_occurrences(self, publication: Publication, query: OccurrenceListQuery) -> OccurrenceListResult:
-        """A Regular gathering's occurrences in the range, dated rules and exceptions applied; never RSVP."""
+    def _require_occurrence_page(self, query: OccurrenceListQuery) -> None:
+        if query.limit < OCCURRENCE_PAGE_LIMIT_MIN or query.limit > OCCURRENCE_PAGE_LIMIT_MAX:
+            raise BadRequestException(
+                detail=f"limit must be between {OCCURRENCE_PAGE_LIMIT_MIN} and {OCCURRENCE_PAGE_LIMIT_MAX}",
+                error_code=FellowshipErrorCode.INVALID_OCCURRENCE_PAGE.value,
+            )
+
+    async def _page_occurrences(self, publication: Publication, query: OccurrenceListQuery) -> OccurrenceListResult:
+        """A Regular gathering's forward page of future occurrences; dated rules and exceptions applied; never RSVP."""
+        self._require_occurrence_page(query)
         gathering = self._require_regular_gathering(publication)
         versions = await self._publication_repository.list_rule_versions(publication.id)
         exceptions = await self._publication_repository.list_occurrence_exceptions(publication.id)
         try:
-            occurrences = expand_occurrences(gathering, versions, exceptions, range_from=query.range_from, range_to=query.range_to)
+            occurrences, next_after = page_forward_occurrences(
+                gathering, versions, exceptions, after=query.after, limit=query.limit, today=local_today(gathering.time_zone)
+            )
         except GatheringRuleError as exc:
             raise self._invalid_gathering(str(exc)) from exc
-        return OccurrenceListResult(items=[self._occurrence_result(item) for item in occurrences])
+        return OccurrenceListResult(items=[self._occurrence_result(item) for item in occurrences], next_after=next_after)
 
     @distributed_trace()
     async def list_occurrences(self, *, auth_user_id: UUID, query: OccurrenceListQuery) -> OccurrenceListResult:
-        """Expand a Regular gathering's occurrences for the caller (any reader of the publication); never RSVP."""
+        """Forward page of a Regular gathering's future occurrences for the caller; never RSVP."""
         caller = await self._require_member(auth_user_id=auth_user_id, fellowship_id=query.fellowship_id)
         publication, _ = await self._require_readable(caller, query.publication_id)
-        return await self._expand_occurrences(publication, query)
+        return await self._page_occurrences(publication, query)
 
     @distributed_trace()
     async def preview_occurrence_change(self, *, auth_user_id: UUID, command: OccurrenceChangeCommand) -> GatheringChangePreviewResult:
@@ -1118,13 +1131,8 @@ class FellowshipPublicationService:
 
     @distributed_trace()
     async def list_public_occurrences(self, *, query: OccurrenceListQuery) -> OccurrenceListResult:
-        """A public Regular gathering's occurrences; the same expansion members see, which never carries RSVP."""
-        if query.range_to < query.range_from or (query.range_to - query.range_from).days >= PUBLIC_OCCURRENCE_RANGE_MAX_DAYS:
-            raise BadRequestException(
-                detail=f"from must not be after to, and the range must be at most {PUBLIC_OCCURRENCE_RANGE_MAX_DAYS} days",
-                error_code=FellowshipErrorCode.INVALID_OCCURRENCE_RANGE.value,
-            )
+        """A public Regular gathering's forward occurrence page; the same paging members see, without the join link."""
         _, publication = await self._require_public(query.fellowship_id, query.publication_id)
-        occurrences = await self._expand_occurrences(publication, query)
+        occurrences = await self._page_occurrences(publication, query)
         # Like the arrangement, public occurrences never carry the join link.
-        return OccurrenceListResult(items=[item.model_copy(update={"online": None}) for item in occurrences.items])
+        return OccurrenceListResult(items=[item.model_copy(update={"online": None}) for item in occurrences.items], next_after=occurrences.next_after)

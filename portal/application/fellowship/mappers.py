@@ -299,8 +299,8 @@ def rsvp_to_command(fellowship_id: UUID, publication_id: UUID, request: RsvpRequ
     return RsvpCommand(fellowship_id=fellowship_id, publication_id=publication_id, answer=request.answer)
 
 
-def occurrence_list_to_query(fellowship_id: UUID, publication_id: UUID, range_from, range_to) -> OccurrenceListQuery:
-    return OccurrenceListQuery(fellowship_id=fellowship_id, publication_id=publication_id, range_from=range_from, range_to=range_to)
+def occurrence_list_to_query(fellowship_id: UUID, publication_id: UUID, *, after=None, limit: int) -> OccurrenceListQuery:
+    return OccurrenceListQuery(fellowship_id=fellowship_id, publication_id=publication_id, after=after, limit=limit)
 
 
 def occurrence_change_to_command(fellowship_id: UUID, publication_id: UUID, request: OccurrenceChangeRequest) -> OccurrenceChangeCommand:

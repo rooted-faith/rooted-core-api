@@ -74,7 +74,7 @@ Every route needs a signed-in End user (`Authorization: Bearer …`), except the
 #### Occurrences, exceptions, and dated rules (Regular gatherings, ROO-137)
 
 - **An occurrence** is one weekly meeting of a Regular gathering. Its stable identity is `originalDate`: the local calendar date under the rule that produced it, in the gathering's time zone. `startDate` is where it actually falls (it differs from `originalDate` only after a reschedule). `startsAt` is the UTC instant, computed from the zone so daylight saving keeps the local time; it is `null` for a cancelled occurrence. `isCancelled` and `hasException` say whether an explicit exception shaped it.
-- **Listing occurrences.** `GET …/gathering/occurrences?from=&to=` expands the Regular gathering across an inclusive local-date range (dated rules and exceptions applied). It is readable by anyone who may read the gathering. Cancelled occurrences are still listed, marked `isCancelled`. Occurrences never carry RSVP data.
+- **Listing occurrences.** `GET …/gathering/occurrences?after=&limit=` pages the Regular gathering **forward** from today in the gathering's time zone (dated rules and exceptions applied). There is no total: a weekly series never ends. It is readable by anyone who may read the gathering. Cancelled occurrences stay in the list, marked `isCancelled`. Past originals that were rescheduled onto today or later still appear on the first page. Occurrences never carry RSVP data.
 - **A single-occurrence change** (organizer only, same rule as editing) targets one `originalDate`:
   - `reschedule`: move it to a new local `startDate` (and optionally a new `startTime`, `format`, `destination`, `online`).
   - `update`: change the `startTime`, `format`, `destination`, or `online` without moving the date.
@@ -390,9 +390,19 @@ The body replaces all three fields. Unknown fields are refused (`422`), includin
 
 ### List occurrences (Regular gatherings)
 
-`GET /publications/{publication_id}/gathering/occurrences?from=2026-03-01&to=2026-03-31` → Occurrence list.
+`GET /publications/{publication_id}/gathering/occurrences?after=2026-12-04&limit=10` → Occurrence page.
 
-`from` and `to` are inclusive local dates in the gathering's time zone. Readable by anyone who may read the gathering.
+```json
+{
+  "items": [/* Effective occurrence */],
+  "nextAfter": "2027-02-12"
+}
+```
+
+- Without `after`, the first page starts today in the gathering's time zone. `after` is the previous page's `nextAfter` (exclusive). `nextAfter` is the last item's `originalDate`, or `null` when the page is shorter than `limit`.
+- `limit` defaults to 10, minimum 1, maximum 50 (`400 FELLOWSHIP_INVALID_OCCURRENCE_PAGE` when out of range or when `after` is not a calendar date).
+- Items are ordered by `originalDate`. Only future occurrences (plus past originals moved onto today or later on the first page).
+- Readable by anyone who may read the gathering. A One-time gathering, or any other kind, is `400 FELLOWSHIP_NOT_A_REGULAR_GATHERING`.
 
 ### Preview and apply an occurrence change (Regular gatherings)
 
@@ -492,9 +502,9 @@ All under `/api/v1/public/fellowships/{fellowship_id}`. No `Authorization` heade
 
 ### List a public Regular gathering's occurrences
 
-`GET /publications/{publication_id}/gathering/occurrences?from=2026-03-01&to=2026-03-31` → Occurrence list (the same shape members get, with `online` always `null`; never RSVP).
+`GET /publications/{publication_id}/gathering/occurrences?after=2026-12-04&limit=10` → Occurrence page (the same `after`/`limit`/`items`/`nextAfter` shape members get, with `online` always `null`; never RSVP).
 
-`from` and `to` are inclusive local dates covering at most 366 days (`to` at most 365 days after `from`) (`400 FELLOWSHIP_INVALID_OCCURRENCE_RANGE` otherwise, including `from` after `to`). A One-time gathering, or any other kind, is `400 FELLOWSHIP_NOT_A_REGULAR_GATHERING`.
+A One-time gathering, or any other kind, is `400 FELLOWSHIP_NOT_A_REGULAR_GATHERING`. Out-of-range `limit` or an invalid `after` is `400 FELLOWSHIP_INVALID_OCCURRENCE_PAGE`.
 
 ## Errors
 
@@ -515,7 +525,7 @@ The usual error envelope: `{"detail": "…", "error_code": "…"}`. Every refusa
 | 400 | `FELLOWSHIP_INVALID_PUBLICATION_FILTER` | List `scope` is not `fellowship` or `groups` (including `public`); `scope=fellowship` with `group_id` |
 | 400 | `FELLOWSHIP_INVALID_VISIBILITY` | `visibility` is not `internal` or `public` |
 | 400 | `FELLOWSHIP_PUBLIC_PUBLICATION_NOT_ALLOWED` | `visibility: "public"` on a Prayer request or Share, or with a Group audience |
-| 400 | `FELLOWSHIP_INVALID_OCCURRENCE_RANGE` | Public occurrence list with `from` after `to`, or covering more than 366 days |
+| 400 | `FELLOWSHIP_INVALID_OCCURRENCE_PAGE` | Occurrence list with `limit` outside 1–50, or `after` that is not a calendar date `YYYY-MM-DD` |
 | 400 | `FELLOWSHIP_LESSON_DATE_NOT_ALLOWED` | `lesson_date` on a Post or Announcement |
 | 400 | `FELLOWSHIP_PUBLICATION_NOT_PINNABLE` | Pinning anything but an Announcement |
 | 400 | `FELLOWSHIP_NOT_A_PRAYER_REQUEST` | Praying for, or setting the outcome of, anything but a Prayer request |

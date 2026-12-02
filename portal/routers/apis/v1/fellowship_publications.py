@@ -31,7 +31,8 @@ from portal.application.fellowship.mappers import (
     rule_change_to_command,
 )
 from portal.container import Container
-from portal.exceptions.responses import UnauthorizedException
+from portal.domain.fellowship.constants import OCCURRENCE_PAGE_LIMIT_DEFAULT, FellowshipErrorCode
+from portal.exceptions.responses import BadRequestException, UnauthorizedException
 from portal.libs.contexts.user_context import get_user_context
 from portal.libs.depends.rate_limiters import WRITE_RATE_LIMITERS
 from portal.routers.auth_router import AuthRouter
@@ -277,22 +278,32 @@ async def rsvp(
     return publication_to_api(await publication_service.rsvp(auth_user_id=_auth_user_id(), command=command))
 
 
+def parse_occurrence_after(after: Optional[str]) -> Optional[date]:
+    """Parse the exclusive occurrence cursor; refuse non-dates with FELLOWSHIP_INVALID_OCCURRENCE_PAGE."""
+    if after is None:
+        return None
+    try:
+        return date.fromisoformat(after)
+    except ValueError as exc:
+        raise BadRequestException(detail="after must be a calendar date YYYY-MM-DD", error_code=FellowshipErrorCode.INVALID_OCCURRENCE_PAGE.value) from exc
+
+
 @router.get(
     "/{fellowship_id}/publications/{publication_id}/gathering/occurrences",
     response_model=OccurrenceListResponse,
     response_model_by_alias=True,
     operation_id="list_fellowship_gathering_occurrences",
-    summary="Expand a Regular gathering's occurrences in a local-date range (dated rules and exceptions applied; never RSVP)",
+    summary="Page a Regular gathering's future occurrences forward (dated rules and exceptions applied; never RSVP)",
 )
 @inject
 async def list_gathering_occurrences(
     fellowship_id: UUID,
     publication_id: UUID,
-    range_from: date = Query(..., alias="from", description="Inclusive local start date"),
-    range_to: date = Query(..., alias="to", description="Inclusive local end date"),
+    after: Optional[str] = Query(default=None, description="Exclusive cursor from the previous page's nextAfter"),
+    limit: int = Query(default=OCCURRENCE_PAGE_LIMIT_DEFAULT, description="Page size (1–50)"),
     publication_service: FellowshipPublicationService = Depends(Provide[Container.fellowship_publication_service]),
 ) -> OccurrenceListResponse:
-    query = occurrence_list_to_query(fellowship_id, publication_id, range_from, range_to)
+    query = occurrence_list_to_query(fellowship_id, publication_id, after=parse_occurrence_after(after), limit=limit)
     return occurrence_list_to_api(await publication_service.list_occurrences(auth_user_id=_auth_user_id(), query=query))
 
 
