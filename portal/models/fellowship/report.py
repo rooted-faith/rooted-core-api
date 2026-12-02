@@ -18,7 +18,7 @@ class FellowshipReport(ModelBase, AuditMixin, DeletedMixin):
     __extra_table_args__ = (
         # The composite FK keeps the report in its publication's Fellowship, so a target from another Fellowship cannot be recorded.
         sa.ForeignKeyConstraint(["publication_id", "fellowship_id"], [FellowshipPublication.id, FellowshipPublication.fellowship_id], ondelete="CASCADE"),
-        sa.CheckConstraint("reason IN ('spam', 'harassment', 'hate', 'sexual_content', 'violence_or_harm', 'other')", name="reason"),
+        sa.CheckConstraint("reason IN ('spam', 'harassment', 'hate', 'sexual_content', 'violence_or_harm', 'privacy_disclosure', 'other')", name="reason"),
         sa.CheckConstraint("status IN ('open', 'dismissed', 'content_hidden')", name="status"),
         sa.CheckConstraint("(status = 'open') = (reviewed_at IS NULL)", name="reviewed_at_matches_status"),
         # One open report per reporter and publication: retries and double taps return the same report.
@@ -41,7 +41,7 @@ class FellowshipReport(ModelBase, AuditMixin, DeletedMixin):
     reporter_membership_id = Column(
         UUID, sa.ForeignKey(FellowshipMembership.id, ondelete="SET NULL"), nullable=True, comment="Membership the report was made under"
     )
-    reason = Column(sa.String(32), nullable=False, comment="spam|harassment|hate|sexual_content|violence_or_harm|other")
+    reason = Column(sa.String(32), nullable=False, comment="spam|harassment|hate|sexual_content|violence_or_harm|privacy_disclosure|other")
     details = Column(sa.Text, nullable=True, comment="Optional reporter context for the platform reviewer")
     status = Column(sa.String(16), nullable=False, server_default="open", comment="open|dismissed|content_hidden")
     reviewed_at = Column(sa.DateTime(timezone=True), nullable=True, comment="When a platform Admin User reviewed it; null while open")

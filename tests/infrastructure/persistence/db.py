@@ -55,3 +55,26 @@ async def skip_unless_invitation_name(session: Session, *, close_on_skip: bool =
     if close_on_skip:
         await session.close()
     pytest.skip("ROO-192 invitation name column is not migrated yet (docs/migrations/roo-192-invitation-name-checklist.md)")
+
+
+async def report_privacy_disclosure_check_present(session: Session) -> bool:
+    """Whether fellowship.report ck_report_reason accepts privacy_disclosure (ROO-196 human migration)."""
+    definition = await session.fetchval(
+        "SELECT pg_get_constraintdef(c.oid)"
+        " FROM pg_constraint c"
+        " JOIN pg_class t ON t.oid = c.conrelid"
+        " JOIN pg_namespace n ON n.oid = t.relnamespace"
+        " WHERE n.nspname = 'fellowship' AND t.relname = 'report' AND c.conname = 'ck_report_reason'"
+    )
+    return bool(definition and "privacy_disclosure" in definition)
+
+
+async def skip_unless_report_privacy_disclosure(session: Session, *, close_on_skip: bool = False) -> None:
+    """ROO-196 widens ck_report_reason; skip until the human migration checklist is applied."""
+    if await report_privacy_disclosure_check_present(session):
+        return
+    if close_on_skip:
+        await session.close()
+    pytest.skip(
+        "ROO-196 privacy_disclosure reason CHECK constraint is not migrated yet (docs/migrations/roo-196-fellowship-report-privacy-reason-checklist.md)"
+    )

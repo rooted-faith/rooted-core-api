@@ -14,7 +14,7 @@ class ReportPublicationRequest(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    reason: str = Field(..., description="spam | harassment | hate | sexual_content | violence_or_harm | other")
+    reason: str = Field(..., description="spam | harassment | hate | sexual_content | violence_or_harm | privacy_disclosure | other")
     details: Optional[str] = Field(default=None, max_length=REPORT_DETAILS_MAX_LENGTH, description="Optional context for the platform reviewer")
 
 
@@ -23,6 +23,6 @@ class ReportReceiptResponse(BaseModel):
 
     id: UUID
     publication_id: UUID = Field(..., serialization_alias="publicationId")
-    reason: str
+    reason: str = Field(..., description="spam | harassment | hate | sexual_content | violence_or_harm | privacy_disclosure | other")
     status: str = Field(..., description="open | dismissed | content_hidden")
     created_at: datetime = Field(..., serialization_alias="createdAt")

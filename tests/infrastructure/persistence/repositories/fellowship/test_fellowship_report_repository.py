@@ -17,14 +17,14 @@ from portal.application.fellowship.fellowship_group_service import FellowshipGro
 from portal.application.fellowship.fellowship_publication_service import FellowshipPublicationService
 from portal.application.fellowship.fellowship_report_service import FellowshipReportService
 from portal.domain.app.entities import EndUser
-from portal.domain.fellowship.constants import FellowshipErrorCode, ReportStatus
+from portal.domain.fellowship.constants import FellowshipErrorCode, ReportReason, ReportStatus
 from portal.exceptions.responses import ApiBaseException
 from portal.infrastructure.persistence.repositories.fellowship.fellowship_group_repository import FellowshipGroupRepository
 from portal.infrastructure.persistence.repositories.fellowship.fellowship_publication_repository import FellowshipPublicationRepository
 from portal.infrastructure.persistence.repositories.fellowship.fellowship_report_repository import FellowshipReportRepository
 from portal.infrastructure.persistence.repositories.fellowship.fellowship_repository import FellowshipRepository
 from tests.application.fellowship.test_fellowship_service import StubCapacitySettings
-from tests.infrastructure.persistence.db import open_session_or_skip, skip_unless_fellowship_description
+from tests.infrastructure.persistence.db import open_session_or_skip, skip_unless_fellowship_description, skip_unless_report_privacy_disclosure
 from tests.infrastructure.persistence.repositories.fellowship.test_fellowship_admission_concurrency import Committed, EndUsers
 from tests.infrastructure.persistence.repositories.fellowship.test_fellowship_group_concurrency import add_member
 from tests.infrastructure.persistence.repositories.fellowship.test_fellowship_publication_repository import publish
@@ -212,5 +212,48 @@ async def test_the_database_keeps_a_report_in_its_publications_fellowship(commit
                 post,
                 reporter.id,
             )
+        with pytest.raises(asyncpg.CheckViolationError):
+            await committed.session.fetchval(
+                "INSERT INTO fellowship.report (fellowship_id, publication_id, reporter_user_id, reason, created_by, updated_by)"
+                " VALUES ($1, $2, $3, 'privacy', 'test', 'test') RETURNING id",
+                committed.fellowship_id,
+                post,
+                reporter.id,
+            )
     finally:
         await committed.session.fetchval("DELETE FROM fellowship.fellowship WHERE id = $1 RETURNING id", other_fellowship)
+
+
+@pytest.mark.asyncio
+async def test_privacy_disclosure_reason_round_trips_through_database_and_platform_reads(committed) -> None:
+    await skip_unless_report_privacy_disclosure(committed.session)
+    await committed.fellowship_with_owner()
+    author, reporter = await add_member(committed), await add_member(committed)
+    post = await as_request(committed, publish(committed, author, kind="post"))
+
+    async def submit_privacy(services):
+        command = ReportPublicationCommand(
+            fellowship_id=committed.fellowship_id, publication_id=post, reason="privacy_disclosure", details="Shares my phone number"
+        )
+        return await services.reports.report_publication(auth_user_id=reporter.auth_user_id, command=command)
+
+    receipt = await as_request(committed, submit_privacy)
+    assert receipt.reason == ReportReason.PRIVACY_DISCLOSURE
+    # Retrying while open with another reason returns the same report with its original privacy_disclosure reason.
+    retry_id = await as_request(committed, report(committed, reporter, post, reason="harassment"))
+    assert retry_id == receipt.id
+
+    async def queue(services):
+        return await services.reports.list_reports(query=ReportListQuery(status="open", page_size=100))
+
+    async def detail(services):
+        return await services.reports.get_report(report_id=receipt.id)
+
+    page = await as_request(committed, queue)
+    matching = [item for item in page.items if item.id == receipt.id]
+    assert len(matching) == 1
+    assert matching[0].reason == ReportReason.PRIVACY_DISCLOSURE
+
+    full = await as_request(committed, detail)
+    assert (full.reason, full.details, full.status) == (ReportReason.PRIVACY_DISCLOSURE, "Shares my phone number", ReportStatus.OPEN)
+    assert full.reporter is not None and full.reporter.user_id == reporter.id

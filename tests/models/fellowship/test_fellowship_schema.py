@@ -128,7 +128,9 @@ def test_report_table_keeps_its_target_in_one_fellowship_and_one_open_report_per
     [reporter] = table.columns["reporter_user_id"].foreign_keys
     assert (reporter.target_fullname, reporter.ondelete) == ("app.user.id", "SET NULL")
     checks = {constraint.name: str(constraint.sqltext) for constraint in table.constraints if constraint.name and constraint.name.startswith("ck_")}
+    assert [reason.value for reason in ReportReason] == ["spam", "harassment", "hate", "sexual_content", "violence_or_harm", "privacy_disclosure", "other"]
     assert all(f"'{reason.value}'" in checks["ck_report_reason"] for reason in ReportReason)
+    assert "privacy_disclosure" in (table.columns["reason"].comment or "")
     assert all(f"'{status.value}'" in checks["ck_report_status"] for status in ReportStatus)
     assert "ck_report_reviewed_at_matches_status" in checks
     [open_pair] = [index for index in table.indexes if index.name == "uq_report_open_publication_reporter"]

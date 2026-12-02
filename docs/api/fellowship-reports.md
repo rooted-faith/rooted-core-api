@@ -1,6 +1,6 @@
 # Fellowship reports and platform moderation: HTTP contract
 
-Contract for Members reporting Fellowship publications and for platform Admin Users reviewing those reports ([ADR 0017](../adr/0017-fellowship-and-group-boundaries.md), ROO-145). The Flutter report and hide actions (ROO-146), the admin console moderation queue (ROO-147), and the API specification in `rooted-docs` depend on this page. The human migration is in [docs/migrations/roo-145-fellowship-reports-checklist.md](../migrations/roo-145-fellowship-reports-checklist.md). Fellowship hiding itself (Owners, Admins, Group Leaders) is in [fellowship-publications.md](fellowship-publications.md#hide).
+Contract for Members reporting Fellowship publications and for platform Admin Users reviewing those reports ([ADR 0017](../adr/0017-fellowship-and-group-boundaries.md), ROO-145, ROO-196). The Flutter report and hide actions (ROO-146), the admin console moderation queue (ROO-147, ROO-198), and the API specification in `rooted-docs` depend on this page. The human migrations are in [docs/migrations/roo-145-fellowship-reports-checklist.md](../migrations/roo-145-fellowship-reports-checklist.md) and [docs/migrations/roo-196-fellowship-report-privacy-reason-checklist.md](../migrations/roo-196-fellowship-report-privacy-reason-checklist.md). Fellowship hiding itself (Owners, Admins, Group Leaders) is in [fellowship-publications.md](fellowship-publications.md#hide).
 
 Two different identities use this page:
 
@@ -40,7 +40,8 @@ Responses are camelCase JSON with no `data` wrapper. Requests may use snake_case
 {"reason": "harassment", "details": "Optional context for the reviewer"}
 ```
 
-- `reason`: `spam` | `harassment` | `hate` | `sexual_content` | `violence_or_harm` | `other` (show them in this order). **Planned (ROO-196):** `privacy_disclosure`, shown before `other`. See [fellowship-prototype-gaps.md](fellowship-prototype-gaps.md#privacy-disclosure-report-reason-roo-196).
+- `reason`: `spam` | `harassment` | `hate` | `sexual_content` | `violence_or_harm` | `privacy_disclosure` | `other` (show them in this order).
+  - `privacy_disclosure` (zh-TW `洩露他人隱私`, en `Shares someone's private information`): the publication discloses another person's private information (ROO-196). Accepted on submission, returned in the receipt, and exposed in the platform queue and detail. The admin console must render an unknown future reason as its raw value, not fail.
 - `details`: optional, at most 1000 characters, trimmed; blank is stored as none. Unknown fields answer `422`.
 
 ```json

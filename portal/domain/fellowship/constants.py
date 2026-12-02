@@ -358,13 +358,14 @@ PUBLIC_OCCURRENCE_RANGE_MAX_DAYS = 366
 
 
 class ReportReason(str, Enum):
-    """Why a Member reports a publication (ROO-145). Declaration order is the order clients show."""
+    """Why a Member reports a publication (ROO-145, ROO-196). Declaration order is the order clients show."""
 
     SPAM = "spam"
     HARASSMENT = "harassment"
     HATE = "hate"
     SEXUAL_CONTENT = "sexual_content"
     VIOLENCE_OR_HARM = "violence_or_harm"
+    PRIVACY_DISCLOSURE = "privacy_disclosure"
     OTHER = "other"
 
 
