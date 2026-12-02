@@ -19,7 +19,12 @@ from portal.infrastructure.persistence.repositories.fellowship.fellowship_admiss
 from portal.infrastructure.persistence.repositories.fellowship.fellowship_repository import FellowshipRepository
 from portal.libs.database import Session
 from tests.application.fellowship.test_fellowship_service import StubCapacitySettings
-from tests.infrastructure.persistence.db import open_session_or_skip, skip_unless_fellowship_description, skip_unless_invitation_name
+from tests.infrastructure.persistence.db import (
+    open_session_or_skip,
+    skip_unless_fellowship_description,
+    skip_unless_invitation_management_revision,
+    skip_unless_invitation_name,
+)
 
 
 class EndUsers:
@@ -79,6 +84,7 @@ async def committed():
         pytest.skip("ROO-125 tables are not migrated yet (docs/migrations/roo-125-fellowship-invitations-checklist.md)")
     await skip_unless_fellowship_description(session, close_on_skip=True)
     await skip_unless_invitation_name(session, close_on_skip=True)
+    await skip_unless_invitation_management_revision(session, close_on_skip=True)
     rows = Committed(session)
     try:
         yield rows
@@ -107,16 +113,26 @@ async def as_request(committed: Committed, max_active_members: int, call):
         await session.close()
 
 
-async def issue(committed: Committed, owner: EndUser, policy: str) -> str:
+async def issue(committed: Committed, owner: EndUser, policy: str, *, validity: str = "7d") -> str:
     from portal.application.fellowship.commands import IssueInvitationCommand
 
     async def call(service):
         return await service.issue_invitation(
-            auth_user_id=owner.auth_user_id,
-            command=IssueInvitationCommand(fellowship_id=committed.fellowship_id, admission_policy=policy, name=f"{policy} invite"),
+            auth_user_id=owner.auth_user_id, command=IssueInvitationCommand(fellowship_id=committed.fellowship_id, admission_policy=policy, validity=validity)
         )
 
     return (await as_request(committed, 50, call)).token
+
+
+def issue_permanent(owner: EndUser, fellowship_id: UUID, policy: str):
+    from portal.application.fellowship.commands import IssueInvitationCommand
+
+    async def call(service):
+        return await service.issue_invitation(
+            auth_user_id=owner.auth_user_id, command=IssueInvitationCommand(fellowship_id=fellowship_id, admission_policy=policy, validity="permanent")
+        )
+
+    return call
 
 
 def join(end_user: EndUser, token: str):
@@ -266,3 +282,55 @@ async def test_join_waiting_on_the_lock_sees_a_revocation_committed_meanwhile(co
 
     assert outcome == FellowshipErrorCode.INVITATION_REVOKED.value
     assert await active_member_count(committed) == 1
+
+
+@pytest.mark.asyncio
+async def test_concurrent_permanent_creates_for_same_policy_admit_one(committed) -> None:
+    owner = await committed.fellowship_with_owner()
+
+    outcomes = await asyncio.gather(
+        as_request(committed, 50, issue_permanent(owner, committed.fellowship_id, "approval")),
+        as_request(committed, 50, issue_permanent(owner, committed.fellowship_id, "approval")),
+    )
+
+    successes = [item for item in outcomes if not isinstance(item, str)]
+    errors = [item for item in outcomes if isinstance(item, str)]
+    assert len(successes) == 1
+    assert errors == [FellowshipErrorCode.PERMANENT_INVITATION_EXISTS.value]
+    count = await committed.session.fetchval(
+        "SELECT count(*) FROM fellowship.invitation"
+        " WHERE fellowship_id = $1 AND admission_policy = 'approval' AND validity = 'permanent' AND revoked_at IS NULL",
+        committed.fellowship_id,
+    )
+    assert count == 1
+
+
+@pytest.mark.asyncio
+async def test_concurrent_permanent_creates_for_different_policies_both_succeed(committed) -> None:
+    owner = await committed.fellowship_with_owner()
+
+    outcomes = await asyncio.gather(
+        as_request(committed, 50, issue_permanent(owner, committed.fellowship_id, "approval")),
+        as_request(committed, 50, issue_permanent(owner, committed.fellowship_id, "direct")),
+    )
+
+    assert all(not isinstance(item, str) for item in outcomes)
+    policies = await committed.session.fetchvals(
+        "SELECT admission_policy FROM fellowship.invitation"
+        " WHERE fellowship_id = $1 AND validity = 'permanent' AND revoked_at IS NULL ORDER BY admission_policy",
+        committed.fellowship_id,
+    )
+    assert policies == ["approval", "direct"]
+
+
+@pytest.mark.asyncio
+async def test_direct_admission_increments_usage_once_under_retry(committed) -> None:
+    owner = await committed.fellowship_with_owner()
+    invitee = await committed.end_user()
+    token = await issue(committed, owner, "direct", validity="permanent")
+    invitation_id = await committed.session.fetchval("SELECT id FROM fellowship.invitation WHERE token = $1", token)
+
+    outcomes = await asyncio.gather(as_request(committed, 50, join(invitee, token)), as_request(committed, 50, join(invitee, token)))
+
+    assert sorted(outcomes) == sorted(["admitted", FellowshipErrorCode.ALREADY_MEMBER.value])
+    assert await committed.session.fetchval("SELECT usage_count FROM fellowship.invitation WHERE id = $1", invitation_id) == 1

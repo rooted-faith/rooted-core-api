@@ -2,6 +2,8 @@
 
 Contract for Fellowship invitations and admission applications ([ADR 0017](../adr/0017-fellowship-and-group-boundaries.md), ROO-125). The Flutter App (ROO-126) and the API specification in `rooted-docs` depend on this page. Persistence rollout steps are in [docs/migrations/roo-125-fellowship-invitations-checklist.md](../migrations/roo-125-fellowship-invitations-checklist.md).
 
+**Implemented revision — ROO-221:** [Invitation management revision](fellowship-invitation-management-revision.md) is the shipped management contract: optional names, active-only lists, creator/`usageCount` metadata, and one active permanent invitation per admission policy. Persistence apply steps: [docs/migrations/roo-221-invitation-management-revision-checklist.md](../migrations/roo-221-invitation-management-revision-checklist.md).
+
 Every route needs a signed-in End user (`Authorization: Bearer …`). Responses are camelCase JSON with no `data` wrapper. Requests may use snake_case.
 
 ## Rules
@@ -23,16 +25,18 @@ Every route needs a signed-in End user (`Authorization: Bearer …`). Responses 
 
 ## Invitation routes (Owner/Admin)
 
-**Shipped (ROO-192):** invitation `name`. **Shipped (ROO-191):** `fellowshipDescription` on the preview; see [fellowship.md](fellowship.md). Persistence of `name`: [docs/migrations/roo-192-invitation-name-checklist.md](../migrations/roo-192-invitation-name-checklist.md).
+**Shipped (ROO-221):** optional `name`, `creator`, `usageCount`, active-only lists, and per-policy permanent limits. Legacy named creates from ROO-192 remain compatible. **Shipped (ROO-191):** `fellowshipDescription` on the preview; see [fellowship.md](fellowship.md).
 
 ### Issue
 
 ```
 POST /api/v1/fellowships/{fellowshipId}/invitations
-{"admission_policy": "approval", "validity": "30d", "name": "Sunday newcomers"}
+{"admission_policy": "approval", "validity": "permanent"}
 ```
 
-`admission_policy` and `name` are required. `validity` defaults to `7d`. `name` is trimmed, then must be 1–40 characters; missing, `null`, blank, or longer is `422`. It is an internal Owner/Admin label, not a greeting.
+`admission_policy` is required. `validity` defaults to `7d`. `name` is optional; when sent it is trimmed and must be 1–40 characters (blank or longer is `422`). New clients omit `name`.
+
+Each Fellowship may have one active permanent invitation per `admission_policy`. A same-policy conflict returns `409` with `error_code: "FELLOWSHIP_PERMANENT_INVITATION_EXISTS"`. Finite validity does not use either permanent allowance.
 
 Response `200` — **Invitation**:
 
@@ -40,18 +44,20 @@ Response `200` — **Invitation**:
 {
   "id": "0193…",
   "fellowshipId": "0193…",
-  "name": "Sunday newcomers",
+  "name": null,
   "token": "q3V…",
   "admissionPolicy": "approval",
-  "validity": "30d",
+  "validity": "permanent",
   "status": "active",
-  "expiresAt": "2026-12-28T12:00:00Z",
+  "expiresAt": null,
   "revokedAt": null,
-  "createdAt": "2026-11-28T12:00:00Z"
+  "createdAt": "2026-11-28T12:00:00Z",
+  "creator": {"userId": "0193…", "displayName": "Grace"},
+  "usageCount": 0
 }
 ```
 
-`status` is computed on every read: `revoked` if `revokedAt` is set, else `expired` once `expiresAt` has passed, else `active`. Revoking or expiring keeps the name.
+`status` is computed on every read: `revoked` if `revokedAt` is set, else `expired` once `expiresAt` has passed, else `active`. `creator.userId` / `displayName` are nullable after account deletion. `usageCount` is cumulative successful admissions and never decreases.
 
 ### List
 
@@ -59,7 +65,7 @@ Response `200` — **Invitation**:
 GET /api/v1/fellowships/{fellowshipId}/invitations
 ```
 
-Response `200`: `{"items": [Invitation, …]}`, newest first, including expired and revoked ones. Every invitation has a `name`.
+Response `200`: `{"items": [Invitation, …]}`, newest first, **active only** (server clock). Expired and revoked invitations are omitted from management lists but remain for invitee errors and pending application decisions.
 
 ### Revoke
 
@@ -67,7 +73,7 @@ Response `200`: `{"items": [Invitation, …]}`, newest first, including expired 
 POST /api/v1/fellowships/{fellowshipId}/invitations/{invitationId}/revoke
 ```
 
-Response `200`: the Invitation with `status: "revoked"` and its `name`. Idempotent: revoking again keeps the first `revokedAt`.
+Response `200`: the Invitation with `status: "revoked"` and its retained `usageCount`. Idempotent: revoking again keeps the first `revokedAt`. Revoking a permanent invitation releases that policy's allowance; the next list omits it.
 
 ## Invitee routes
 
@@ -142,7 +148,7 @@ The usual error envelope: `{"detail": "…", "error_code": "…"}`. Every refusa
 | 400 | `FELLOWSHIP_INVALID_ADMISSION_POLICY` | `admission_policy` not `direct` or `approval` |
 | 400 | `FELLOWSHIP_INVALID_INVITATION_VALIDITY` | `validity` not `7d`, `30d`, or `permanent` |
 | 400 | `FELLOWSHIP_INVALID_APPLICATION_STATUS` | Unknown `status` filter |
-| 422 | — | Invitation `name` missing, blank after trim, or longer than 40 characters |
+| 422 | — | Invitation `name` provided but blank after trim, or longer than 40 characters |
 | 403 | `FELLOWSHIP_NOT_MEMBER` | Caller is not in this Fellowship (management routes) |
 | 403 | `FELLOWSHIP_PERMISSION_DENIED` | Caller is a Group Leader or Member, not an Owner/Admin |
 | 404 | `FELLOWSHIP_INVITATION_NOT_FOUND` | Unknown token, or invitation id not in this Fellowship |
@@ -153,6 +159,7 @@ The usual error envelope: `{"detail": "…", "error_code": "…"}`. Every refusa
 | 409 | `FELLOWSHIP_REENTRY_RESTRICTED` | The person was removed and the restriction is not lifted |
 | 409 | `FELLOWSHIP_APPLICATION_PENDING` | The person already has a pending application |
 | 409 | `FELLOWSHIP_APPLICATION_NOT_PENDING` | Approve/reject an application already decided or cancelled |
+| 409 | `FELLOWSHIP_PERMANENT_INVITATION_EXISTS` | An active permanent invitation already exists for that admission policy |
 | 410 | `FELLOWSHIP_INVITATION_EXPIRED` | Invitation past `expiresAt` |
 | 410 | `FELLOWSHIP_INVITATION_REVOKED` | Invitation revoked (wins over expired) |
 

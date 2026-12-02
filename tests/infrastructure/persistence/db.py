@@ -57,6 +57,31 @@ async def skip_unless_invitation_name(session: Session, *, close_on_skip: bool =
     pytest.skip("ROO-192 invitation name column is not migrated yet (docs/migrations/roo-192-invitation-name-checklist.md)")
 
 
+async def invitation_management_revision_present(session: Session) -> bool:
+    """Whether ROO-221 usage_count and nullable name are migrated."""
+    return bool(
+        await session.fetchval(
+            "SELECT EXISTS ("
+            " SELECT 1 FROM information_schema.columns"
+            " WHERE table_schema = 'fellowship' AND table_name = 'invitation' AND column_name = 'usage_count'"
+            ") AND EXISTS ("
+            " SELECT 1 FROM information_schema.columns"
+            " WHERE table_schema = 'fellowship' AND table_name = 'invitation'"
+            "   AND column_name = 'name' AND is_nullable = 'YES'"
+            ")"
+        )
+    )
+
+
+async def skip_unless_invitation_management_revision(session: Session, *, close_on_skip: bool = False) -> None:
+    """ROO-221 invitation management revision schema; skip until the human migration checklist is applied."""
+    if await invitation_management_revision_present(session):
+        return
+    if close_on_skip:
+        await session.close()
+    pytest.skip("ROO-221 invitation management revision is not migrated yet (docs/migrations/roo-221-invitation-management-revision-checklist.md)")
+
+
 async def report_privacy_disclosure_check_present(session: Session) -> bool:
     """Whether fellowship.report ck_report_reason accepts privacy_disclosure (ROO-196 human migration)."""
     definition = await session.fetchval(

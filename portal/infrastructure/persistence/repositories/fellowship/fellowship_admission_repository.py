@@ -7,7 +7,7 @@ from uuid import UUID
 
 import sqlalchemy as sa
 
-from portal.domain.fellowship.constants import ApplicationStatus
+from portal.domain.fellowship.constants import ApplicationStatus, InvitationAdmissionPolicy
 from portal.domain.fellowship.entities import FellowshipApplication, FellowshipInvitation
 from portal.domain.fellowship.entities import FellowshipReentryRestriction as FellowshipReentryRestrictionEntity
 from portal.libs.database import Session
@@ -27,6 +27,8 @@ _INVITATION_COLUMNS = (
     FellowshipInvitationModel.revoked_at,
     FellowshipInvitationModel.created_at,
     FellowshipInvitationModel.created_by_user_id,
+    AppUserPreferences.display_name.label("creator_display_name"),
+    FellowshipInvitationModel.usage_count,
 )
 
 
@@ -42,7 +44,12 @@ class FellowshipAdmissionRepository:
         self._session = session
 
     def _select_invitation(self):
-        return self._session.select(*_INVITATION_COLUMNS).where(FellowshipInvitationModel.is_deleted == False)
+        return (
+            self._session.select(*_INVITATION_COLUMNS)
+            .select_from(FellowshipInvitationModel)
+            .outerjoin(AppUserPreferences, AppUserPreferences.user_id == FellowshipInvitationModel.created_by_user_id)
+            .where(FellowshipInvitationModel.is_deleted == False)
+        )
 
     def _select_application(self):
         return (
@@ -64,7 +71,7 @@ class FellowshipAdmissionRepository:
         )
 
     async def insert_invitation(self, payload: dict) -> None:
-        await self._session.insert(FellowshipInvitationModel).values(_column_values(payload)).execute()
+        await self._session.insert(FellowshipInvitationModel).values(_column_values(payload, exclude=frozenset({"creator_display_name"}))).execute()
 
     async def get_invitation(self, *, fellowship_id: UUID, invitation_id: UUID) -> Optional[FellowshipInvitation]:
         return await (
@@ -77,14 +84,26 @@ class FellowshipAdmissionRepository:
     async def get_invitation_by_token(self, token: str) -> Optional[FellowshipInvitation]:
         return await self._select_invitation().where(FellowshipInvitationModel.token == token).fetchrow(as_model=FellowshipInvitation)
 
-    async def list_invitations(self, fellowship_id: UUID) -> list[FellowshipInvitation]:
+    async def list_active_invitations(self, fellowship_id: UUID, *, now: datetime) -> list[FellowshipInvitation]:
         rows = await (
             self._select_invitation()
             .where(FellowshipInvitationModel.fellowship_id == fellowship_id)
+            .where(FellowshipInvitationModel.revoked_at.is_(None))
+            .where(sa.or_(FellowshipInvitationModel.expires_at.is_(None), FellowshipInvitationModel.expires_at > now))
             .order_by(FellowshipInvitationModel.created_at.desc(), FellowshipInvitationModel.id.desc())
             .fetch(as_model=FellowshipInvitation)
         )
         return rows or []
+
+    async def get_active_permanent_invitation(self, *, fellowship_id: UUID, admission_policy: InvitationAdmissionPolicy) -> Optional[FellowshipInvitation]:
+        return await (
+            self._select_invitation()
+            .where(FellowshipInvitationModel.fellowship_id == fellowship_id)
+            .where(FellowshipInvitationModel.admission_policy == admission_policy.value)
+            .where(FellowshipInvitationModel.validity == "permanent")
+            .where(FellowshipInvitationModel.revoked_at.is_(None))
+            .fetchrow(as_model=FellowshipInvitation)
+        )
 
     async def revoke_invitation(self, *, invitation_id: UUID, revoked_at: datetime, revoked_by_user_id: UUID) -> None:
         await (
@@ -92,6 +111,14 @@ class FellowshipAdmissionRepository:
             .values(revoked_at=revoked_at, revoked_by_user_id=revoked_by_user_id)
             .where(FellowshipInvitationModel.id == invitation_id)
             .where(FellowshipInvitationModel.revoked_at.is_(None))
+            .execute()
+        )
+
+    async def increment_usage_count(self, invitation_id: UUID) -> None:
+        await (
+            self._session.update(FellowshipInvitationModel)
+            .values(usage_count=FellowshipInvitationModel.usage_count + 1)
+            .where(FellowshipInvitationModel.id == invitation_id)
             .execute()
         )
 

@@ -95,7 +95,7 @@ class FellowshipInvitation(BaseModel):
 
     id: UUID
     fellowship_id: UUID
-    name: str
+    name: Optional[str] = None
     token: str
     admission_policy: InvitationAdmissionPolicy
     validity: InvitationValidity
@@ -103,6 +103,8 @@ class FellowshipInvitation(BaseModel):
     revoked_at: Optional[datetime] = None
     created_at: datetime
     created_by_user_id: Optional[UUID] = None
+    creator_display_name: Optional[str] = None
+    usage_count: int = 0
 
     def status_at(self, now: datetime) -> InvitationStatus:
         """Revocation wins over expiry; a permanent invitation never expires."""

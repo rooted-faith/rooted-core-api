@@ -33,7 +33,12 @@
           "status": "active",
           "expiresAt": "2026-12-30T09:00:00Z",
           "revokedAt": null,
-          "createdAt": "2026-11-30T09:00:00Z"
+          "createdAt": "2026-11-30T09:00:00Z",
+          "creator": {
+            "userId": "0193f0a0-0000-7000-8000-a00000000001",
+            "displayName": "Joy"
+          },
+          "usageCount": 0
         }
       }
     },
@@ -64,7 +69,12 @@
               "status": "active",
               "expiresAt": "2026-12-30T09:00:00Z",
               "revokedAt": null,
-              "createdAt": "2026-11-30T09:00:00Z"
+              "createdAt": "2026-11-30T09:00:00Z",
+              "creator": {
+                "userId": "0193f0a0-0000-7000-8000-a00000000001",
+                "displayName": "Joy"
+              },
+              "usageCount": 0
             },
             {
               "id": "0193f0a0-0000-7000-8000-c00000000002",
@@ -76,7 +86,12 @@
               "status": "active",
               "expiresAt": null,
               "revokedAt": null,
-              "createdAt": "2026-11-30T09:00:00Z"
+              "createdAt": "2026-11-30T09:00:00Z",
+              "creator": {
+                "userId": "0193f0a0-0000-7000-8000-a00000000001",
+                "displayName": "Joy"
+              },
+              "usageCount": 0
             }
           ]
         }
@@ -150,7 +165,12 @@
           "status": "revoked",
           "expiresAt": "2026-12-30T09:00:00Z",
           "revokedAt": "2026-11-30T10:00:00Z",
-          "createdAt": "2026-11-30T09:00:00Z"
+          "createdAt": "2026-11-30T09:00:00Z",
+          "creator": {
+            "userId": "0193f0a0-0000-7000-8000-a00000000001",
+            "displayName": "Joy"
+          },
+          "usageCount": 0
         }
       }
     },

@@ -55,7 +55,7 @@ class IssueInvitationCommand(BaseModel):
     fellowship_id: UUID
     admission_policy: str
     validity: str = "7d"
-    name: str
+    name: Optional[str] = None
 
 
 class JoinByInvitationCommand(BaseModel):

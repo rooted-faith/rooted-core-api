@@ -98,12 +98,19 @@ class FellowshipListResult(BaseModel):
     primary_fellowship_id: Optional[UUID] = None
 
 
+class InvitationCreatorResult(BaseModel):
+    """Issuing Owner/Admin; nulls after account deletion or when a name is unavailable."""
+
+    user_id: Optional[UUID] = None
+    display_name: Optional[str] = None
+
+
 class InvitationResult(BaseModel):
     """Invitation as seen by its Fellowship's Owners/Admins (includes the shareable token)."""
 
     id: UUID
     fellowship_id: UUID
-    name: str
+    name: Optional[str] = None
     token: str
     admission_policy: InvitationAdmissionPolicy
     validity: InvitationValidity
@@ -111,10 +118,12 @@ class InvitationResult(BaseModel):
     expires_at: Optional[datetime] = None
     revoked_at: Optional[datetime] = None
     created_at: datetime
+    creator: InvitationCreatorResult
+    usage_count: int = 0
 
 
 class InvitationListResult(BaseModel):
-    """Invitations of one Fellowship, newest first."""
+    """Active invitations of one Fellowship, newest first."""
 
     items: list[InvitationResult] = Field(default_factory=list)
 
