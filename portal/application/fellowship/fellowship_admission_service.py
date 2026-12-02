@@ -5,6 +5,8 @@ from datetime import UTC, datetime, timedelta
 from typing import Callable, Optional
 from uuid import UUID, uuid4
 
+from asyncpg import UniqueViolationError
+
 from portal.application.fellowship.commands import IssueInvitationCommand, JoinByInvitationCommand
 from portal.application.fellowship.fellowship_service import read_fellowship_capacity
 from portal.application.fellowship.results import (
@@ -12,6 +14,7 @@ from portal.application.fellowship.results import (
     ApplicationListResult,
     ApplicationResult,
     FellowshipResult,
+    InvitationCreatorResult,
     InvitationListResult,
     InvitationPreviewResult,
     InvitationResult,
@@ -111,9 +114,9 @@ class FellowshipAdmissionService:
             ) from exc
 
     @staticmethod
-    def _normalize_name(value: Optional[str]) -> str:
+    def _normalize_name(value: Optional[str]) -> Optional[str]:
         if value is None:
-            raise ApiBaseException(status_code=422, detail="name must be 1–40 characters after trimming")
+            return None
         stripped = value.strip()
         if not stripped or len(stripped) > INVITATION_NAME_MAX_LENGTH:
             raise ApiBaseException(status_code=422, detail="name must be 1–40 characters after trimming")
@@ -131,6 +134,8 @@ class FellowshipAdmissionService:
             expires_at=invitation.expires_at,
             revoked_at=invitation.revoked_at,
             created_at=invitation.created_at,
+            creator=InvitationCreatorResult(user_id=invitation.created_by_user_id, display_name=invitation.creator_display_name),
+            usage_count=invitation.usage_count,
         )
 
     @distributed_trace()
@@ -141,8 +146,17 @@ class FellowshipAdmissionService:
         name = self._normalize_name(command.name)
         now = self._clock()
         days = INVITATION_VALIDITY_DAYS[validity]
+        if validity == InvitationValidity.PERMANENT:
+            await self._lock_fellowship(command.fellowship_id)
+            existing = await self._admission_repository.get_active_permanent_invitation(fellowship_id=command.fellowship_id, admission_policy=policy)
+            if existing is not None:
+                raise ConflictErrorException(
+                    detail="An active permanent invitation already exists for this admission policy",
+                    error_code=FellowshipErrorCode.PERMANENT_INVITATION_EXISTS.value,
+                )
+        invitation_id = uuid4()
         invitation = FellowshipInvitation(
-            id=uuid4(),
+            id=invitation_id,
             fellowship_id=command.fellowship_id,
             name=name,
             token=self._token_factory(),
@@ -151,14 +165,24 @@ class FellowshipAdmissionService:
             expires_at=None if days is None else now + timedelta(days=days),
             created_at=now,
             created_by_user_id=manager.user_id,
+            usage_count=0,
         )
-        await self._admission_repository.insert_invitation(invitation.model_dump(exclude={"revoked_at"}))
-        return self._invitation_result(invitation)
+        try:
+            await self._admission_repository.insert_invitation(invitation.model_dump(exclude={"revoked_at", "creator_display_name"}))
+        except UniqueViolationError as error:
+            if validity == InvitationValidity.PERMANENT:
+                raise ConflictErrorException(
+                    detail="An active permanent invitation already exists for this admission policy",
+                    error_code=FellowshipErrorCode.PERMANENT_INVITATION_EXISTS.value,
+                ) from error
+            raise
+        stored = await self._admission_repository.get_invitation(fellowship_id=command.fellowship_id, invitation_id=invitation_id)
+        return self._invitation_result(stored)
 
     @distributed_trace()
     async def list_invitations(self, *, auth_user_id: UUID, fellowship_id: UUID) -> InvitationListResult:
         await self._require_manager(auth_user_id=auth_user_id, fellowship_id=fellowship_id)
-        invitations = await self._admission_repository.list_invitations(fellowship_id)
+        invitations = await self._admission_repository.list_active_invitations(fellowship_id, now=self._clock())
         return InvitationListResult(items=[self._invitation_result(item) for item in invitations])
 
     @distributed_trace()
@@ -291,6 +315,7 @@ class FellowshipAdmissionService:
 
         await self._refuse_when_full(fellowship_id)
         await self._insert_unassigned_member(fellowship_id=fellowship_id, user_id=user_id, covenant_accepted_at=now)
+        await self._admission_repository.increment_usage_count(invitation.id)
         if pending is not None:
             await self._admission_repository.decide_application(
                 application_id=pending.id, status=ApplicationStatus.CANCELLED, decided_at=now, decided_by_user_id=None
@@ -348,6 +373,8 @@ class FellowshipAdmissionService:
         await self._refuse_unless_admissible(fellowship_id=fellowship_id, user_id=application.user_id)
         await self._refuse_when_full(fellowship_id)
         await self._insert_unassigned_member(fellowship_id=fellowship_id, user_id=application.user_id, covenant_accepted_at=application.covenant_accepted_at)
+        if application.invitation_id is not None:
+            await self._admission_repository.increment_usage_count(application.invitation_id)
         await self._admission_repository.decide_application(
             application_id=application.id, status=ApplicationStatus.APPROVED, decided_at=self._clock(), decided_by_user_id=manager.user_id
         )

@@ -54,6 +54,10 @@ class StubAdmissionRepository:
         self.invitations: dict[UUID, FellowshipInvitation] = {}
         self.applications: dict[UUID, FellowshipApplication] = {}
         self.restrictions: set[tuple[UUID, UUID]] = set()
+        self.display_names: dict[UUID, str] = {}
+
+    def _with_creator(self, invitation: FellowshipInvitation) -> FellowshipInvitation:
+        return invitation.model_copy(update={"creator_display_name": self.display_names.get(invitation.created_by_user_id)})
 
     async def insert_invitation(self, payload: dict) -> None:
         invitation = FellowshipInvitation.model_validate(payload)
@@ -61,17 +65,39 @@ class StubAdmissionRepository:
 
     async def get_invitation(self, *, fellowship_id: UUID, invitation_id: UUID):
         invitation = self.invitations.get(invitation_id)
-        return invitation if invitation is not None and invitation.fellowship_id == fellowship_id else None
+        if invitation is None or invitation.fellowship_id != fellowship_id:
+            return None
+        return self._with_creator(invitation)
 
     async def get_invitation_by_token(self, token: str):
-        return next((item for item in self.invitations.values() if item.token == token), None)
+        invitation = next((item for item in self.invitations.values() if item.token == token), None)
+        return None if invitation is None else self._with_creator(invitation)
 
-    async def list_invitations(self, fellowship_id: UUID):
-        items = [item for item in self.invitations.values() if item.fellowship_id == fellowship_id]
+    async def list_active_invitations(self, fellowship_id: UUID, *, now: datetime):
+        items = [
+            self._with_creator(item) for item in self.invitations.values() if item.fellowship_id == fellowship_id and item.status_at(now).value == "active"
+        ]
         return sorted(items, key=lambda item: item.created_at, reverse=True)
+
+    async def get_active_permanent_invitation(self, *, fellowship_id: UUID, admission_policy):
+        return next(
+            (
+                self._with_creator(item)
+                for item in self.invitations.values()
+                if item.fellowship_id == fellowship_id
+                and item.admission_policy == admission_policy
+                and item.validity.value == "permanent"
+                and item.revoked_at is None
+            ),
+            None,
+        )
 
     async def revoke_invitation(self, *, invitation_id: UUID, revoked_at: datetime, revoked_by_user_id: UUID) -> None:
         self.invitations[invitation_id] = self.invitations[invitation_id].model_copy(update={"revoked_at": revoked_at})
+
+    async def increment_usage_count(self, invitation_id: UUID) -> None:
+        invitation = self.invitations[invitation_id]
+        self.invitations[invitation_id] = invitation.model_copy(update={"usage_count": invitation.usage_count + 1})
 
     async def insert_application(self, payload: dict) -> None:
         application = FellowshipApplication.model_validate(payload)
@@ -128,6 +154,7 @@ class World:
             id=self.fellowship_id, name="Northside", discoverability=FellowshipDiscoverability.PRIVATE
         )
         self.owner = self.member_with_role(FellowshipRole.OWNER)
+        self.admission.display_names[self.owner.id] = "Grace"
 
     def member_with_role(self, role: FellowshipRole, fellowship_id: UUID | None = None) -> EndUser:
         end_user = self.end_users.add()
@@ -142,7 +169,6 @@ class World:
 
     async def issue(self, actor: EndUser, **body):
         self.act_as(actor)
-        body.setdefault("name", "Test invitation")
         response = await issue_invitation(fellowship_id=self.fellowship_id, request=IssueInvitationRequest(**body), admission_service=self.service)
         return response.model_dump(mode="json", by_alias=True)
 
@@ -213,13 +239,16 @@ async def test_owner_issues_invitation_valid_for_seven_days_by_default(monkeypat
 async def test_invitation_validity_choices_are_thirty_days_and_permanent(monkeypatch) -> None:
     world = World(monkeypatch)
     admin = world.member_with_role(FellowshipRole.ADMIN)
+    world.admission.display_names[admin.id] = "Admin"
 
     thirty = await world.issue(admin, admission_policy="approval", validity="30d")
-    permanent = await world.issue(admin, admission_policy="approval", validity="permanent")
+    permanent = await world.issue(admin, admission_policy="direct", validity="permanent")
 
     assert thirty["expiresAt"].startswith("2026-12-28T12:00:00")
     assert permanent["validity"] == "permanent"
     assert permanent["expiresAt"] is None
+    assert permanent["creator"] == {"userId": str(admin.id), "displayName": "Admin"}
+    assert permanent["usageCount"] == 0
 
 
 @pytest.mark.asyncio
@@ -285,7 +314,7 @@ async def test_list_and_revoke_keep_invitation_name_and_preview_omits_it(monkeyp
 
 
 @pytest.mark.asyncio
-async def test_managers_list_invitations_newest_first_with_computed_status(monkeypatch) -> None:
+async def test_managers_list_active_invitations_newest_first(monkeypatch) -> None:
     world = World(monkeypatch)
     older = await world.issue(world.owner, admission_policy="direct")
     world.clock.now = START + timedelta(days=1)
@@ -294,8 +323,9 @@ async def test_managers_list_invitations_newest_first_with_computed_status(monke
 
     payload = await world.list_invitations(world.owner)
 
-    assert [item["id"] for item in payload["items"]] == [newer["id"], older["id"]]
-    assert [item["status"] for item in payload["items"]] == ["active", "expired"]
+    assert [item["id"] for item in payload["items"]] == [newer["id"]]
+    assert payload["items"][0]["status"] == "active"
+    assert older["id"] not in {item["id"] for item in payload["items"]}
 
 
 @pytest.mark.asyncio
@@ -627,8 +657,86 @@ async def test_http_manager_routes_issue_list_and_revoke(monkeypatch, http_clien
     assert issued.status_code == 200
     assert issued.json()["validity"] == "7d"
     assert issued.json()["name"] == "Sunday newcomers"
+    assert issued.json()["creator"] == {"userId": str(world.owner.id), "displayName": "Grace"}
+    assert issued.json()["usageCount"] == 0
     assert client.get(f"{base}/invitations").json()["items"][0]["name"] == "Sunday newcomers"
     revoked = client.post(f"{base}/invitations/{issued.json()['id']}/revoke")
     assert revoked.json()["status"] == "revoked"
     assert revoked.json()["name"] == "Sunday newcomers"
+    assert revoked.json()["usageCount"] == 0
+    assert client.get(f"{base}/invitations").json() == {"items": []}
     assert client.get(f"{base}/applications", params={"status": "all"}).json() == {"items": []}
+
+
+@pytest.mark.asyncio
+async def test_issue_accepts_missing_name_and_returns_creator_and_usage(monkeypatch) -> None:
+    world = World(monkeypatch)
+
+    payload = await world.issue(world.owner, admission_policy="approval", validity="permanent")
+
+    assert payload["name"] is None
+    assert payload["creator"] == {"userId": str(world.owner.id), "displayName": "Grace"}
+    assert payload["usageCount"] == 0
+    assert world.admission.invitations[UUID(payload["id"])].name is None
+
+
+@pytest.mark.asyncio
+async def test_permanent_invitation_conflict_is_per_policy(monkeypatch) -> None:
+    world = World(monkeypatch)
+    first = await world.issue(world.owner, admission_policy="approval", validity="permanent")
+    second_policy = await world.issue(world.owner, admission_policy="direct", validity="permanent")
+
+    await expect_error(world.issue(world.owner, admission_policy="approval", validity="permanent"), 409, FellowshipErrorCode.PERMANENT_INVITATION_EXISTS)
+    finite = await world.issue(world.owner, admission_policy="approval", validity="7d")
+
+    listed = await world.list_invitations(world.owner)
+    assert {item["id"] for item in listed["items"]} == {first["id"], second_policy["id"], finite["id"]}
+
+
+@pytest.mark.asyncio
+async def test_revoke_releases_permanent_allowance_and_retains_usage(monkeypatch) -> None:
+    world = World(monkeypatch)
+    invitee = world.end_users.add()
+    issued = await world.issue(world.owner, admission_policy="direct", validity="permanent")
+    await world.join(invitee, issued["token"])
+
+    revoked = await world.revoke(world.owner, issued["id"])
+    assert revoked["status"] == "revoked"
+    assert revoked["usageCount"] == 1
+    assert (await world.list_invitations(world.owner))["items"] == []
+
+    replacement = await world.issue(world.owner, admission_policy="direct", validity="permanent")
+    assert replacement["id"] != issued["id"]
+    assert replacement["usageCount"] == 0
+
+
+@pytest.mark.asyncio
+async def test_direct_and_approved_admissions_increment_usage_once(monkeypatch) -> None:
+    world = World(monkeypatch)
+    direct_invitee = world.end_users.add()
+    approval_invitee = world.end_users.add()
+    rejected = world.end_users.add()
+    direct = await world.issue(world.owner, admission_policy="direct", validity="permanent")
+    approval = await world.issue(world.owner, admission_policy="approval", validity="permanent")
+
+    await world.join(direct_invitee, direct["token"])
+    pending = (await world.join(approval_invitee, approval["token"]))["application"]
+    reject_app = (await world.join(rejected, approval["token"]))["application"]
+    await world.reject(world.owner, reject_app["id"])
+    await world.approve(world.owner, pending["id"])
+
+    listed = {item["id"]: item for item in (await world.list_invitations(world.owner))["items"]}
+    assert listed[direct["id"]]["usageCount"] == 1
+    assert listed[approval["id"]]["usageCount"] == 1
+
+
+@pytest.mark.asyncio
+async def test_deleted_creator_redacts_user_id_and_display_name(monkeypatch) -> None:
+    world = World(monkeypatch)
+    issued = await world.issue(world.owner, admission_policy="approval", validity="7d")
+    invitation = world.admission.invitations[UUID(issued["id"])]
+    world.admission.invitations[invitation.id] = invitation.model_copy(update={"created_by_user_id": None})
+    world.admission.display_names.clear()
+
+    listed = await world.list_invitations(world.owner)
+    assert listed["items"][0]["creator"] == {"userId": None, "displayName": None}

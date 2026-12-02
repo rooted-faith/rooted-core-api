@@ -46,10 +46,11 @@ async def _fellowship(session: Session, owner: EndUser) -> UUID:
 async def test_invitation_and_application_round_trip_through_real_tables(db_session) -> None:
     if await db_session.fetchval("SELECT to_regclass('fellowship.application') IS NULL"):
         pytest.skip("ROO-125 tables are not migrated yet (docs/migrations/roo-125-fellowship-invitations-checklist.md)")
-    from tests.infrastructure.persistence.db import skip_unless_fellowship_description, skip_unless_invitation_name
+    from tests.infrastructure.persistence.db import skip_unless_fellowship_description, skip_unless_invitation_management_revision, skip_unless_invitation_name
 
     await skip_unless_fellowship_description(db_session)
     await skip_unless_invitation_name(db_session)
+    await skip_unless_invitation_management_revision(db_session)
     owner = await _end_user(db_session, "Owner")
     invitee = await _end_user(db_session, "Grace")
     fellowship_id = await _fellowship(db_session, owner)
@@ -71,10 +72,12 @@ async def test_invitation_and_application_round_trip_through_real_tables(db_sess
         command=IssueInvitationCommand(fellowship_id=fellowship_id, admission_policy="approval", validity="permanent", name=" Sunday newcomers "),
     )
     listed = await service.list_invitations(auth_user_id=owner.auth_user_id, fellowship_id=fellowship_id)
-    assert [(item.id, item.name, item.admission_policy.value, item.expires_at) for item in listed.items] == [
-        (approval.id, "Sunday newcomers", "approval", None),
-        (direct.id, "Direct link", "direct", START + timedelta(days=7)),
+    assert [(item.id, item.name, item.admission_policy.value, item.expires_at, item.usage_count) for item in listed.items] == [
+        (approval.id, "Sunday newcomers", "approval", None, 0),
+        (direct.id, "Direct link", "direct", START + timedelta(days=7), 0),
     ]
+    assert approval.creator.user_id == owner.id
+    assert approval.creator.display_name == "Owner"
 
     pending = await service.join_by_invitation(auth_user_id=invitee.auth_user_id, command=JoinByInvitationCommand(token=approval.token, covenant_accepted=True))
     assert pending.application.display_name == "Grace"
@@ -82,7 +85,8 @@ async def test_invitation_and_application_round_trip_through_real_tables(db_sess
     assert [(item.id, item.display_name) for item in queued.items] == [(pending.application.id, "Grace")]
 
     revoked = await service.revoke_invitation(auth_user_id=owner.auth_user_id, fellowship_id=fellowship_id, invitation_id=approval.id)
-    assert (revoked.name, revoked.status.value) == ("Sunday newcomers", "revoked")
+    assert (revoked.name, revoked.status.value, revoked.usage_count) == ("Sunday newcomers", "revoked", 0)
+    assert [item.id for item in (await service.list_invitations(auth_user_id=owner.auth_user_id, fellowship_id=fellowship_id)).items] == [direct.id]
     with pytest.raises(ApiBaseException) as raised:
         await service.resolve_invitation(auth_user_id=invitee.auth_user_id, token=approval.token)
     assert raised.value.error_code == FellowshipErrorCode.INVITATION_REVOKED.value
@@ -91,3 +95,4 @@ async def test_invitation_and_application_round_trip_through_real_tables(db_sess
     assert (approved.status.value, approved.decided_at) == ("approved", START + timedelta(minutes=1))
     membership = await FellowshipRepository(db_session).get_membership(fellowship_id=fellowship_id, user_id=invitee.id)
     assert (membership.role.value, membership.covenant_accepted_at) == ("member", START + timedelta(minutes=1))
+    assert await db_session.fetchval("SELECT usage_count FROM fellowship.invitation WHERE id = $1", approval.id) == 1

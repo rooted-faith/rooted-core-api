@@ -1,6 +1,6 @@
 # Fellowship invitation management revision
 
-Accepted product direction on 2026-12-02, under ROO-122. **Target contract, not shipped behavior.** The current wire contract remains in [Fellowship admission](fellowship-admission.md). Canonical UI: `rooted_flutter/docs/prototypes/app.prototype.html?view=invitations`.
+Accepted product direction on 2026-12-02, under ROO-122. **Shipped in rooted-core-api by ROO-221** (App adoption is ROO-222). Canonical UI: `rooted_flutter/docs/prototypes/app.prototype.html?view=invitations`. Wire summary also lives in [Fellowship admission](fellowship-admission.md).
 
 ## Product rules
 

@@ -60,16 +60,27 @@ class FellowshipInvitation(ModelBase, AuditMixin, DeletedMixin):
         sa.CheckConstraint("admission_policy IN ('direct', 'approval')", name="admission_policy"),
         sa.CheckConstraint("validity IN ('7d', '30d', 'permanent')", name="validity"),
         sa.CheckConstraint("(validity = 'permanent') = (expires_at IS NULL)", name="expires_at_matches_validity"),
+        sa.CheckConstraint("usage_count >= 0", name="usage_count_nonnegative"),
+        sa.Index(
+            "uq_invitation_active_permanent_policy",
+            "fellowship_id",
+            "admission_policy",
+            unique=True,
+            postgresql_where=sa.text("validity = 'permanent' AND revoked_at IS NULL AND is_deleted = false"),
+        ),
         {"comment": "Fellowship invitation (never Group-specific). Status is computed from revoked_at/expires_at on the server clock."},
     )
 
     fellowship_id = Column(UUID, sa.ForeignKey(FellowshipFellowship.id, ondelete="CASCADE"), nullable=False, index=True, comment="FK to fellowship.fellowship")
-    name = Column(sa.String(40), nullable=False, comment="Internal label for Owners/Admins; 1–40 after trim (ROO-192)")
+    name = Column(sa.String(40), nullable=True, comment="Optional legacy internal label; omitted for unnamed invitations (ROO-221)")
     token = Column(sa.String(64), nullable=False, unique=True, comment="Shareable credential used by both the link and the QR code")
     admission_policy = Column(sa.String(16), nullable=False, comment="direct|approval")
     validity = Column(sa.String(16), nullable=False, comment="7d|30d|permanent")
     expires_at = Column(sa.DateTime(timezone=True), nullable=True, comment="Server-authoritative expiry; null for permanent")
     revoked_at = Column(sa.DateTime(timezone=True), nullable=True, comment="When revoked; invalidates link and QR together")
+    usage_count = Column(
+        sa.Integer, nullable=False, server_default=sa.text("0"), comment="Cumulative successful admissions attributed to this invitation; never decreases"
+    )
     created_by_user_id = Column(UUID, sa.ForeignKey(AppUser.id, ondelete="SET NULL"), nullable=True, comment="Issuing End user (Owner/Admin)")
     revoked_by_user_id = Column(UUID, sa.ForeignKey(AppUser.id, ondelete="SET NULL"), nullable=True, comment="Revoking End user (Owner/Admin)")
 

@@ -12,13 +12,20 @@ from portal.serializers.apis.v1.fellowship import FellowshipResponse
 class IssueInvitationRequest(BaseModel):
     """Issue a reusable Fellowship invitation.
 
-    Length limits for `name` are enforced after trimming in FellowshipAdmissionService (1–40).
-    Wire max length leaves room for surrounding whitespace.
+    `name` is optional (ROO-221). When sent, length limits are enforced after trimming (1–40).
+    Wire max length leaves room for surrounding whitespace for legacy clients.
     """
 
     admission_policy: str = Field(..., description="direct | approval")
     validity: str = Field(default="7d", description="7d | 30d | permanent (default 7d)")
-    name: str = Field(..., min_length=1, max_length=80, description="Internal label for Owners/Admins; 1–40 after trim")
+    name: Optional[str] = Field(default=None, max_length=80, description="Optional legacy label; 1–40 after trim when provided")
+
+
+class InvitationCreatorResponse(BaseModel):
+    """Issuing Owner/Admin metadata for management views."""
+
+    user_id: Optional[UUID] = Field(default=None, serialization_alias="userId")
+    display_name: Optional[str] = Field(default=None, serialization_alias="displayName")
 
 
 class InvitationResponse(BaseModel):
@@ -26,7 +33,7 @@ class InvitationResponse(BaseModel):
 
     id: UUID
     fellowship_id: UUID = Field(..., serialization_alias="fellowshipId")
-    name: str
+    name: Optional[str] = None
     token: str
     admission_policy: str = Field(..., serialization_alias="admissionPolicy")
     validity: str
@@ -34,10 +41,12 @@ class InvitationResponse(BaseModel):
     expires_at: Optional[datetime] = Field(default=None, serialization_alias="expiresAt")
     revoked_at: Optional[datetime] = Field(default=None, serialization_alias="revokedAt")
     created_at: datetime = Field(..., serialization_alias="createdAt")
+    creator: InvitationCreatorResponse
+    usage_count: int = Field(..., serialization_alias="usageCount")
 
 
 class InvitationListResponse(BaseModel):
-    """Invitations of one Fellowship, newest first."""
+    """Active invitations of one Fellowship, newest first."""
 
     items: list[InvitationResponse]
 
