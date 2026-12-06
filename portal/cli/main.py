@@ -108,12 +108,15 @@ def import_daily_devotions_cmd(csv_path: str, start_date, dry_run: bool, replace
 @cli.command(name="reset-test-end-users")
 def reset_test_end_users_cmd():
     """
-    Reset the ten fixed test End users (test001@test.local..test010@test.local) in dev/stg.
+    Reset the ten fixed test End users (test001@test.local..test010@test.local) in dev/stg
+    and synchronize the rooted-app-dev Firebase Remote Config Server template test-passcode policy.
 
-    Destructively removes existing target identities, their private data, their owned Fellowships
-    (including shared content inside them), and their contributions in non-owned Fellowships,
-    then provisions fresh identities with Traditional Chinese Bible defaults in one transaction.
-    Does not publish Firebase Remote Config.
+    Preflights environment, Firebase project, active Bible catalog, Admin collisions, and the
+    Server template before destructive database work. Destructively removes existing target
+    identities, their private data, their owned Fellowships (including shared content inside them),
+    and their contributions in non-owned Fellowships, provisions fresh identities with Traditional
+    Chinese Bible defaults in one transaction, clears outstanding OTP challenges, and then merges
+    the ten exact emails into otp_test_allowlist and enables otp_test_mode_enabled.
     """
     reset_test_end_users_process()
 

@@ -72,3 +72,14 @@ class FixedTestUserCredential(BaseModel):
     email: str
     end_user_id: Optional[UUID] = None
     is_admin_identity: bool = False
+
+
+class OtpTestPolicySyncOutcome(BaseModel):
+    """Result of publishing the synchronized OTP test-passcode policy to Firebase Remote Config."""
+
+    project_id: str
+    etag: str
+    version_number: Optional[str] = None
+    allowlist_count: int = 0
+    added_emails: list[str] = Field(default_factory=list)
+    test_mode_enabled: bool = True

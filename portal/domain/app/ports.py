@@ -6,7 +6,15 @@ from datetime import datetime
 from typing import Optional, Protocol, Sequence
 from uuid import UUID
 
-from portal.domain.app.entities import ContributionCounts, EndUser, FixedTestUserCredential, GroupAwaitingLeader, OwnedFellowship, UserPreferences
+from portal.domain.app.entities import (
+    ContributionCounts,
+    EndUser,
+    FixedTestUserCredential,
+    GroupAwaitingLeader,
+    OtpTestPolicySyncOutcome,
+    OwnedFellowship,
+    UserPreferences,
+)
 
 
 class EndUserRepositoryPort(Protocol):
@@ -80,6 +88,26 @@ class FirebaseProjectValidatorPort(Protocol):
 
     def get_project_id(self) -> Optional[str]:
         """Return the validated Firebase project ID, None when unconfigured, or raise ValueError if malformed."""
+        ...
+
+
+class OtpTestPolicySyncError(Exception):
+    """Raised when loading, validating, or publishing the Remote Config Server template fails."""
+
+
+class OtpTestPolicyConflictError(OtpTestPolicySyncError):
+    """Raised when publishing fails due to a concurrent Remote Config template edit (ETag mismatch)."""
+
+
+class OtpTestPolicySynchronizerPort(Protocol):
+    """Preflight and synchronize the Firebase Remote Config Server template for fixed test passcodes (ROO-227)."""
+
+    async def preflight(self, required_emails: Sequence[str]) -> None:
+        """Load the Server template, validate existing/resulting policy and effective overrides without publishing."""
+        ...
+
+    async def synchronize(self, required_emails: Sequence[str]) -> OtpTestPolicySyncOutcome:
+        """Fetch latest Server template, merge exact emails, enable test mode, validate, and publish with ETag."""
         ...
 
 

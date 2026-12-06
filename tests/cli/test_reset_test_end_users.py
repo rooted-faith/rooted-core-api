@@ -7,23 +7,30 @@ in-memory RSA service-account credentials), and an in-memory OtpTokenPort stub.
 """
 
 import asyncio
+import copy
+import json
 from datetime import UTC, date, datetime, time, timedelta
-from typing import Optional
+from typing import Any, Callable, Optional
 from uuid import UUID, uuid4
 
+import firebase_admin
 import pytest
 import sqlalchemy as sa
 from click.testing import CliRunner
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
+from firebase_admin import remote_config
 
 from portal.application.app.end_user_provisioning_service import EndUserProvisioningService
 from portal.cli import reset_test_end_users as reset_cli_module
 from portal.cli.main import cli
 from portal.config import settings
 from portal.domain.app.constants import FIXED_TEST_END_USER_BIBLE_VERSION_ID, FIXED_TEST_END_USERS
+from portal.domain.app.ports import OtpTestPolicyConflictError
 from portal.domain.auth.constants import OtpDeliveryMode
 from portal.domain.auth.entities import OtpChallenge
+from portal.infrastructure.firebase.firebase_otp_test_policy import FirebaseOtpTestPolicy
+from portal.infrastructure.firebase.firebase_otp_test_policy_sync import FirebaseOtpTestPolicySynchronizer
 from portal.infrastructure.persistence.repositories.user_repository import UserRepository
 from portal.libs.database import Session
 from portal.libs.database.aio_pg import PostgresConnection
@@ -103,6 +110,64 @@ class FakeOtpTokenStore:
 
     async def allow_request(self, email: str, *, max_requests: int, window_seconds: int) -> bool:
         return True
+
+
+def _default_server_template() -> dict[str, Any]:
+    return {
+        "parameters": {
+            "otp_test_mode_enabled": {"defaultValue": {"value": "false"}, "valueType": "BOOLEAN"},
+            "otp_test_allowlist": {"defaultValue": {"value": "[]"}, "valueType": "JSON"},
+        },
+        "conditions": [],
+        "version": {"versionNumber": "1"},
+    }
+
+
+def _delete_all_firebase_apps() -> None:
+    for app in list(firebase_admin._apps.values()):
+        firebase_admin.delete_app(app)
+
+
+class FakeServerTemplateStore:
+    """Controlled Firebase Remote Config Server template store with ETag optimistic concurrency."""
+
+    def __init__(self, template: Optional[dict[str, Any]] = None, *, etag: str = "etag-1") -> None:
+        self.template: dict[str, Any] = copy.deepcopy(template) if template is not None else _default_server_template()
+        self.etag: str = etag
+        self._version_counter: int = 1
+        self.fetch_calls: list[str] = []
+        self.publish_calls: list[tuple[str, dict[str, Any], str]] = []
+        self.fetch_error: Optional[Exception] = None
+        self.publish_error: Optional[Exception] = None
+        self.on_before_publish: Optional[Callable[["FakeServerTemplateStore"], None]] = None
+
+    async def fetch_server_template(self, app: firebase_admin.App) -> tuple[dict[str, Any], str]:
+        self.fetch_calls.append(app.project_id)
+        if self.fetch_error is not None:
+            raise self.fetch_error
+        return copy.deepcopy(self.template), self.etag
+
+    async def publish_server_template(self, app: firebase_admin.App, template_data: dict[str, Any], etag: str) -> tuple[dict[str, Any], str]:
+        self.publish_calls.append((app.project_id, copy.deepcopy(template_data), etag))
+        if self.on_before_publish is not None:
+            self.on_before_publish(self)
+        if self.publish_error is not None:
+            raise self.publish_error
+        if etag != self.etag:
+            raise OtpTestPolicyConflictError(
+                f"Concurrent edit conflict while publishing Firebase Remote Config Server template (expected {self.etag!r}, got {etag!r}); "
+                "refused to force overwrite"
+            )
+        self._version_counter += 1
+        self.etag = f"etag-{self._version_counter}"
+        published = copy.deepcopy(template_data)
+        published["version"] = {"versionNumber": str(self._version_counter)}
+        self.template = published
+        return copy.deepcopy(published), self.etag
+
+    async def as_sdk_get_server_template(self, app=None, default_config=None):
+        """Serve the current stored template through the real firebase_admin ServerTemplate evaluator."""
+        return remote_config.init_server_template(app=app, default_config=default_config, template_data_json=json.dumps(self.template))
 
 
 def _run_db(coro):
@@ -206,8 +271,9 @@ async def _restore_bible_1392(created_id: Optional[UUID], previous_active: Optio
 class ResetEnvFixture:
     """Tracks extra rows created by a test so teardown leaves PostgreSQL clean."""
 
-    def __init__(self, otp_store: FakeOtpTokenStore) -> None:
+    def __init__(self, otp_store: FakeOtpTokenStore, remote_config_store: FakeServerTemplateStore) -> None:
         self.otp_store = otp_store
+        self.remote_config_store = remote_config_store
         self.extra_emails: list[str] = []
         self.extra_fellowship_ids: list[UUID] = []
         self.extra_role_ids: list[UUID] = []
@@ -215,18 +281,26 @@ class ResetEnvFixture:
 
 @pytest.fixture
 def reset_env(monkeypatch: pytest.MonkeyPatch):
+    _delete_all_firebase_apps()
     created_bible_id, previous_bible_active = _run_db(_ensure_active_bible_1392())
     _run_db(_purge_emails_and_extras(FIXED_EMAILS, [], []))
 
     otp_store = FakeOtpTokenStore()
+    remote_config_store = FakeServerTemplateStore()
     monkeypatch.setattr(settings, "ENV", "dev")
     monkeypatch.setattr(settings, "FIREBASE_CREDENTIALS", _firebase_credentials("rooted-app-dev"))
     monkeypatch.setattr(reset_cli_module, "_create_otp_token_store", lambda _container: otp_store)
+    monkeypatch.setattr(
+        reset_cli_module,
+        "_create_remote_config_synchronizer",
+        lambda: FirebaseOtpTestPolicySynchronizer(settings.FIREBASE_CREDENTIALS, template_client=remote_config_store),
+    )
 
-    env = ResetEnvFixture(otp_store)
+    env = ResetEnvFixture(otp_store, remote_config_store)
     try:
         yield env
     finally:
+        _delete_all_firebase_apps()
         _run_db(_purge_emails_and_extras(FIXED_EMAILS + env.extra_emails, env.extra_fellowship_ids, env.extra_role_ids))
         _run_db(_restore_bible_1392(created_bible_id, previous_bible_active))
 
@@ -330,12 +404,14 @@ def test_first_creation_provisions_ten_fixed_users_with_zh_tw_defaults_and_no_op
         assert str(row["auth_user_id"]) in result.output
         assert str(row["end_user_id"]) in result.output
 
-    # Output reports DB outcome and explicitly does not claim Remote Config was configured.
+    # Output reports DB and Remote Config outcomes without printing OTPs, tokens, or credentials.
     assert "Database reset: committed (10 created, 0 replaced" in result.output
-    assert "Remote Config: not configured" in result.output
+    assert "Remote Config: published to rooted-app-dev Server template" in result.output
+    assert "otp_test_mode_enabled=true" in result.output
     assert "123456" not in result.output
     assert "BEGIN PRIVATE KEY" not in result.output
     assert reset_env.otp_store.cleared_emails == FIXED_EMAILS
+    assert len(reset_env.remote_config_store.publish_calls) == 1
 
 
 def test_partially_existing_set_replaces_existing_and_preserves_unrelated_local_domain(reset_env: ResetEnvFixture) -> None:
@@ -1037,6 +1113,8 @@ def test_environment_and_firebase_project_guards_reject_before_writes(
     assert expected_fragment in result.output
     assert _run_db(_fetch_fixed_users_state()) == {}
     assert reset_env.otp_store.cleared_emails == []
+    assert reset_env.remote_config_store.fetch_calls == []
+    assert reset_env.remote_config_store.publish_calls == []
 
 
 def test_stg_environment_is_accepted(reset_env: ResetEnvFixture, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -1151,6 +1229,7 @@ def test_mid_batch_failure_rolls_back_entire_database_transaction(reset_env: Res
     assert after == before
     assert reset_env.otp_store.cleared_emails == []
     assert _run_db(reset_env.otp_store.get("test001@test.local")) is not None
+    assert len(reset_env.remote_config_store.publish_calls) == 1  # only from the initial setup run, never from the failed run
 
     async def verify_intact() -> tuple[int, int]:
         session = Session(echo=False, use_poll=False, postgres_connection=PostgresConnection())
@@ -1162,3 +1241,405 @@ def test_mid_batch_failure_rolls_back_entire_database_transaction(reset_env: Res
             await session.close()
 
     assert _run_db(verify_intact()) == (1, 1)
+
+
+def test_remote_config_merges_exact_emails_preserves_settings_and_deduplicates(reset_env: ResetEnvFixture) -> None:
+    reset_env.remote_config_store.template = {
+        "parameters": {
+            "otp_test_mode_enabled": {
+                "defaultValue": {"value": "false"},
+                "valueType": "BOOLEAN",
+                "description": "Toggle test passcodes",
+                "conditionalValues": {"ios_beta": {"value": "false"}},
+            },
+            "otp_test_allowlist": {
+                "defaultValue": {"value": json.dumps(["alice@example.com", "*@qa.example.com", "TEST001@test.local", "alice@example.com"])},
+                "valueType": "JSON",
+                "description": "Existing allowlist",
+                "conditionalValues": {"ios_beta": {"value": '["ios@example.com"]'}},
+            },
+            "unrelated_server_flag": {"defaultValue": {"value": "keep-me"}, "valueType": "STRING"},
+        },
+        "parameterGroups": {
+            "other_group": {"description": "Unrelated group", "parameters": {"group_param": {"defaultValue": {"value": "42"}, "valueType": "NUMBER"}}}
+        },
+        "conditions": [
+            {
+                "name": "ios_beta",
+                "condition": {
+                    "customSignal": {"customSignalOperator": "STRING_EXACTLY_MATCHES", "customSignalKey": "platform", "targetCustomSignalValues": ["ios-beta"]}
+                },
+            }
+        ],
+        "version": {"versionNumber": "7"},
+    }
+    reset_env.remote_config_store.etag = "etag-7"
+
+    runner = CliRunner()
+    first = runner.invoke(cli, ["reset-test-end-users"])
+    assert first.exit_code == 0, first.output
+    assert "Remote Config: published to rooted-app-dev Server template" in first.output
+    assert "otp_test_mode_enabled=true" in first.output
+    assert "otp_test_allowlist=12 entries, 9 added" in first.output
+    assert "123456" not in first.output
+    assert "BEGIN PRIVATE KEY" not in first.output
+
+    assert len(reset_env.remote_config_store.publish_calls) == 1
+    project_id, published_body, sent_etag = reset_env.remote_config_store.publish_calls[0]
+    assert project_id == "rooted-app-dev"
+    assert sent_etag == "etag-7"
+
+    params = published_body["parameters"]
+    assert params["otp_test_mode_enabled"]["defaultValue"] == {"value": "true"}
+    assert params["otp_test_mode_enabled"]["valueType"] == "BOOLEAN"
+    assert params["otp_test_mode_enabled"]["description"] == "Toggle test passcodes"
+    assert params["otp_test_mode_enabled"]["conditionalValues"] == {"ios_beta": {"value": "false"}}
+
+    allowlist = json.loads(params["otp_test_allowlist"]["defaultValue"]["value"])
+    assert allowlist == [
+        "alice@example.com",
+        "*@qa.example.com",
+        "TEST001@test.local",
+        "test002@test.local",
+        "test003@test.local",
+        "test004@test.local",
+        "test005@test.local",
+        "test006@test.local",
+        "test007@test.local",
+        "test008@test.local",
+        "test009@test.local",
+        "test010@test.local",
+    ]
+    assert "*@test.local" not in allowlist
+    assert params["otp_test_allowlist"]["description"] == "Existing allowlist"
+    assert params["otp_test_allowlist"]["conditionalValues"] == {"ios_beta": {"value": '["ios@example.com"]'}}
+    assert params["unrelated_server_flag"] == {"defaultValue": {"value": "keep-me"}, "valueType": "STRING"}
+    assert published_body["parameterGroups"] == {
+        "other_group": {"description": "Unrelated group", "parameters": {"group_param": {"defaultValue": {"value": "42"}, "valueType": "NUMBER"}}}
+    }
+    assert len(published_body["conditions"]) == 1
+    assert published_body["conditions"][0]["name"] == "ios_beta"
+
+    # Second run adds 0 duplicates and uses the updated ETag.
+    second = runner.invoke(cli, ["reset-test-end-users"])
+    assert second.exit_code == 0, second.output
+    assert "otp_test_allowlist=12 entries, 0 added" in second.output
+    assert len(reset_env.remote_config_store.publish_calls) == 2
+    assert reset_env.remote_config_store.publish_calls[1][2] != "etag-7"
+
+
+@pytest.mark.parametrize(
+    ("template", "etag"),
+    [
+        ({"parameters": {"otp_test_mode_enabled": {"defaultValue": {"value": "yes"}}}, "conditions": []}, "etag-1"),
+        ({"parameters": {"otp_test_allowlist": {"defaultValue": {"value": "not-json"}}}, "conditions": []}, "etag-1"),
+        ({"parameters": {"otp_test_allowlist": {"defaultValue": {"value": '["alice@example.com", "*"]'}}}, "conditions": []}, "etag-1"),
+        ({"parameters": {"otp_test_mode_enabled": {"defaultValue": {"useInAppDefault": True}}}, "conditions": []}, "etag-1"),
+        ({"parameters": None, "conditions": []}, "etag-1"),
+        (_default_server_template(), ""),
+        (_default_server_template(), "*"),
+    ],
+    ids=["bad-flag", "bad-json", "wildcard-rule", "in-app-default", "null-parameters", "missing-etag", "wildcard-etag"],
+)
+def test_remote_config_rejects_invalid_existing_policy_before_destructive_db_writes(reset_env: ResetEnvFixture, template: dict[str, Any], etag: str) -> None:
+    async def seed() -> UUID:
+        session = Session(echo=False, use_poll=False, postgres_connection=PostgresConnection())
+        try:
+            auth_id, _ = await _create_end_user(session, email="test001@test.local", display_name="Keep Untouched")
+            await session.commit()
+            return auth_id
+        finally:
+            await session.close()
+
+    existing_auth = _run_db(seed())
+    reset_env.remote_config_store.template = template
+    reset_env.remote_config_store.etag = etag
+
+    runner = CliRunner()
+    result = runner.invoke(cli, ["reset-test-end-users"])
+    assert result.exit_code != 0
+    assert "Remote Config preflight failed" in result.output
+    assert reset_env.remote_config_store.publish_calls == []
+
+    state = _run_db(_fetch_fixed_users_state())
+    assert list(state.keys()) == ["test001@test.local"]
+    assert state["test001@test.local"]["auth_user_id"] == existing_auth
+
+
+def test_remote_config_preflight_fetch_failure_prevents_destructive_db_reset(reset_env: ResetEnvFixture) -> None:
+    async def seed() -> UUID:
+        session = Session(echo=False, use_poll=False, postgres_connection=PostgresConnection())
+        try:
+            auth_id, _ = await _create_end_user(session, email="test001@test.local", display_name="Keep Untouched")
+            await session.commit()
+            return auth_id
+        finally:
+            await session.close()
+
+    existing_auth = _run_db(seed())
+    reset_env.remote_config_store.fetch_error = RuntimeError("permission denied")
+
+    runner = CliRunner()
+    result = runner.invoke(cli, ["reset-test-end-users"])
+    assert result.exit_code != 0
+    assert "Remote Config preflight failed" in result.output
+    assert reset_env.remote_config_store.publish_calls == []
+
+    state = _run_db(_fetch_fixed_users_state())
+    assert list(state.keys()) == ["test001@test.local"]
+    assert state["test001@test.local"]["auth_user_id"] == existing_auth
+
+
+@pytest.mark.parametrize(
+    "template",
+    [
+        {
+            "parameters": {
+                "otp_test_mode_enabled": {"defaultValue": {"value": "false"}, "valueType": "BOOLEAN", "conditionalValues": {"always_off": {"value": "false"}}},
+                "otp_test_allowlist": {"defaultValue": {"value": "[]"}, "valueType": "JSON"},
+            },
+            "conditions": [{"name": "always_off", "condition": {"true": {}}}],
+        },
+        {
+            "parameters": {
+                "otp_test_mode_enabled": {"defaultValue": {"value": "false"}, "valueType": "BOOLEAN"},
+                "otp_test_allowlist": {
+                    "defaultValue": {"value": "[]"},
+                    "valueType": "JSON",
+                    "conditionalValues": {"always_other": {"value": '["other@example.com"]'}},
+                },
+            },
+            "conditions": [{"name": "always_other", "condition": {"true": {}}}],
+        },
+    ],
+    ids=["flag-override", "allowlist-override"],
+)
+def test_remote_config_detects_effective_conditional_override_blocking_eligibility(reset_env: ResetEnvFixture, template: dict[str, Any]) -> None:
+    async def seed() -> UUID:
+        session = Session(echo=False, use_poll=False, postgres_connection=PostgresConnection())
+        try:
+            auth_id, _ = await _create_end_user(session, email="test001@test.local", display_name="Keep Untouched")
+            await session.commit()
+            return auth_id
+        finally:
+            await session.close()
+
+    existing_auth = _run_db(seed())
+    reset_env.remote_config_store.template = template
+
+    runner = CliRunner()
+    result = runner.invoke(cli, ["reset-test-end-users"])
+    assert result.exit_code != 0
+    assert "conditional override" in result.output
+    assert reset_env.remote_config_store.publish_calls == []
+
+    state = _run_db(_fetch_fixed_users_state())
+    assert list(state.keys()) == ["test001@test.local"]
+    assert state["test001@test.local"]["auth_user_id"] == existing_auth
+
+
+def test_remote_config_concurrent_edit_conflict_reports_partial_success_without_force_overwrite(reset_env: ResetEnvFixture) -> None:
+    concurrent_template = {
+        "parameters": {
+            "otp_test_mode_enabled": {"defaultValue": {"value": "false"}, "valueType": "BOOLEAN"},
+            "otp_test_allowlist": {"defaultValue": {"value": '["concurrent@example.com"]'}, "valueType": "JSON"},
+            "concurrent_edit_marker": {"defaultValue": {"value": "must-not-be-overwritten"}, "valueType": "STRING"},
+        },
+        "conditions": [],
+        "version": {"versionNumber": "2"},
+    }
+
+    def simulate_concurrent_edit(store: FakeServerTemplateStore) -> None:
+        store.template = copy.deepcopy(concurrent_template)
+        store.etag = "etag-2-concurrent"
+
+    reset_env.remote_config_store.on_before_publish = simulate_concurrent_edit
+
+    runner = CliRunner()
+    result = runner.invoke(cli, ["reset-test-end-users"])
+    assert result.exit_code != 0
+    assert "Database reset: committed" in result.output
+    assert "Remote Config: FAILED" in result.output
+    assert "Concurrent edit conflict" in result.output
+    assert "Database changes were NOT rolled back" in result.output
+    assert "rerunning" in result.output.lower()
+
+    # Only one publish attempt with the specific ETag — never retried with If-Match: *.
+    assert len(reset_env.remote_config_store.publish_calls) == 1
+    assert reset_env.remote_config_store.publish_calls[0][2] == "etag-1"
+    # Concurrent edit was preserved rather than overwritten.
+    assert reset_env.remote_config_store.template == concurrent_template
+
+    # Database reset DID commit all 10 new identities.
+    state = _run_db(_fetch_fixed_users_state())
+    assert sorted(state.keys()) == sorted(FIXED_EMAILS)
+    for email in FIXED_EMAILS:
+        assert str(state[email]["auth_user_id"]) in result.output
+        assert str(state[email]["end_user_id"]) in result.output
+
+
+def test_remote_config_publish_failure_after_commit_reports_partial_success(reset_env: ResetEnvFixture) -> None:
+    reset_env.remote_config_store.publish_error = RuntimeError("HTTP 503 service unavailable")
+
+    runner = CliRunner()
+    result = runner.invoke(cli, ["reset-test-end-users"])
+    assert result.exit_code != 0
+    assert "Database reset: committed (10 created, 0 replaced" in result.output
+    assert "OTP challenges: cleared" in result.output
+    assert "Remote Config: FAILED" in result.output
+    assert "Database changes were NOT rolled back" in result.output
+    assert "another destructive reset" in result.output
+
+    state = _run_db(_fetch_fixed_users_state())
+    assert sorted(state.keys()) == sorted(FIXED_EMAILS)
+
+
+def test_reset_to_otp_signin_integration_regression(reset_env: ResetEnvFixture, monkeypatch: pytest.MonkeyPatch) -> None:
+    """
+    End-to-end regression: CLI reset -> controlled Remote Config template -> real FirebaseOtpTestPolicy reader
+    -> HTTP POST /auth/otp and POST /auth/otp/verify for a recreated fixed identity.
+    """
+    import httpx
+    from fastapi import FastAPI
+    from fastapi.responses import JSONResponse
+
+    from portal.application.auth.app_auth_service import AppAuthService
+    from portal.application.auth.member_login_service import MemberLoginService
+    from portal.application.auth.otp_test_passcode_service import OtpTestPasscodeService
+    from portal.container import Container
+    from portal.exceptions.responses import ApiBaseException
+    from portal.infrastructure.persistence.repositories.app.end_user_repository import EndUserRepository, PreferencesRepository
+    from portal.infrastructure.persistence.repositories.bible.bible_repository import BibleRepository
+    from portal.libs.depends.rate_limiters import WRITE_RATE_LIMITERS
+    from portal.routers.apis.v1.auth import router as app_auth_router
+    from tests.application.auth.test_app_auth_service import (
+        StubJwtProvider,
+        StubMemberRefreshAppBindingProvider,
+        StubMemberWebAppRegistry,
+        StubOtpMailer,
+        StubPasswordProvider,
+        StubRefreshTokenProvider,
+    )
+
+    monkeypatch.setattr(settings, "ENV", "stg")
+    monkeypatch.setattr(settings, "OTP_FIXED_CODE", "654321")
+
+    runner = CliRunner()
+    assert runner.invoke(cli, ["reset-test-end-users"]).exit_code == 0
+    before = _run_db(_fetch_fixed_users_state())
+    old_auth_id = before["test001@test.local"]["auth_user_id"]
+    old_end_user_id = before["test001@test.local"]["end_user_id"]
+
+    # Seed old private state and an outstanding OTP challenge for test001@test.local, then disable Remote Config policy.
+    async def seed_old_state() -> None:
+        session = Session(echo=False, use_poll=False, postgres_connection=PostgresConnection())
+        try:
+            await session.insert(LessonNote).values(id=uuid4(), user_id=old_end_user_id, date=date(2026, 12, 3), body="stale note").execute()
+            await session.commit()
+        finally:
+            await session.close()
+
+    _run_db(seed_old_state())
+    _run_db(reset_env.otp_store.store("test001@test.local", OtpChallenge.of("test001@test.local", "654321", OtpDeliveryMode.FIXED), 600))
+    reset_env.remote_config_store.template = _default_server_template()
+
+    # Run reset again: replaces identities, clears old OTP challenge, and publishes enabled Remote Config policy.
+    rerun = runner.invoke(cli, ["reset-test-end-users"])
+    assert rerun.exit_code == 0, rerun.output
+
+    after = _run_db(_fetch_fixed_users_state())
+    new_auth_id = after["test001@test.local"]["auth_user_id"]
+    new_end_user_id = after["test001@test.local"]["end_user_id"]
+    assert new_auth_id != old_auth_id
+    assert new_end_user_id != old_end_user_id
+
+    async def old_note_count() -> int:
+        session = Session(echo=False, use_poll=False, postgres_connection=PostgresConnection())
+        try:
+            count = await session.select(sa.func.count()).select_from(LessonNote).where(LessonNote.user_id == old_end_user_id).fetchval()
+            return int(count or 0)
+        finally:
+            await session.close()
+
+    assert _run_db(old_note_count()) == 0
+
+    # Expose the published Remote Config Server template to the real FirebaseOtpTestPolicy reader.
+    monkeypatch.setattr(remote_config, "get_server_template", reset_env.remote_config_store.as_sdk_get_server_template)
+    policy_reader = FirebaseOtpTestPolicy(credentials_dict=settings.FIREBASE_CREDENTIALS)
+    mailer = StubOtpMailer()
+
+    container = Container()
+    container.wire(modules=["portal.routers.apis.v1.auth"])
+    app = FastAPI()
+    app.include_router(app_auth_router, prefix="/auth")
+    app.dependency_overrides.update({dependency.dependency: lambda: None for dependency in WRITE_RATE_LIMITERS})
+
+    @app.exception_handler(ApiBaseException)
+    async def handle_api_exception(_request, exc: ApiBaseException):
+        return JSONResponse(status_code=exc.status_code, content={"detail": exc.detail})
+
+    async def verify_http_signin() -> None:
+        session = Session(echo=False, use_poll=False, postgres_connection=PostgresConnection())
+        try:
+            user_repo = UserRepository(session)
+            end_user_repo = EndUserRepository(session)
+            prefs_repo = PreferencesRepository(session)
+            bible_repo = BibleRepository(session)
+            provisioning = EndUserProvisioningService(
+                user_repository=user_repo,
+                end_user_repository=end_user_repo,
+                preferences_repository=prefs_repo,
+                bible_repository=bible_repo,
+                password_provider=StubPasswordProvider(),
+            )
+            login_service = MemberLoginService(
+                user_repository=user_repo,
+                preferences_repository=prefs_repo,
+                jwt_provider=StubJwtProvider(),
+                refresh_token_provider=StubRefreshTokenProvider(),
+                member_refresh_app_binding_provider=StubMemberRefreshAppBindingProvider(),
+                member_web_app_registry=StubMemberWebAppRegistry(),
+            )
+            passcode_service = OtpTestPasscodeService(otp_test_policy=policy_reader, otp_token_store=reset_env.otp_store)
+            auth_service = AppAuthService(
+                provisioning_service=provisioning,
+                user_repository=user_repo,
+                end_user_repository=end_user_repo,
+                otp_token_store=reset_env.otp_store,
+                otp_mailer=mailer,
+                member_login_service=login_service,
+                otp_test_passcode_service=passcode_service,
+            )
+            container.app_auth_service.override(auth_service)
+
+            transport = httpx.ASGITransport(app=app)
+            async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+                # 1. Pre-reset challenge was cleared: verifying without a fresh request must fail.
+                stale_verify = await client.post("/auth/otp/verify", json={"email": "test001@test.local", "code": "654321"})
+                assert stale_verify.status_code == 401
+
+                # 2. Fresh OTP request observes the published Remote Config policy and selects fixed delivery mode.
+                otp_request = await client.post("/auth/otp", json={"email": "test001@test.local"})
+                assert otp_request.status_code == 200
+                assert otp_request.json()["deliveryMode"] == "fixed"
+                assert mailer.sent == []
+
+                # 3. Verifying the fresh fixed challenge signs into the recreated End user (new ID, not old ID).
+                otp_verify = await client.post("/auth/otp/verify", json={"email": "test001@test.local", "code": "654321"})
+                assert otp_verify.status_code == 200
+                payload = otp_verify.json()
+                assert payload["member"]["email"] == "test001@test.local"
+                assert payload["member"]["id"] == str(new_end_user_id)
+                assert payload["member"]["id"] != str(old_end_user_id)
+                assert payload["token"]["accessToken"] == "access-token"
+
+                # 4. Single-use consumption rejects replay of the same fixed challenge.
+                replay = await client.post("/auth/otp/verify", json={"email": "test001@test.local", "code": "654321"})
+                assert replay.status_code == 401
+        finally:
+            await session.close()
+
+    try:
+        _run_db(verify_http_signin())
+    finally:
+        container.unwire()

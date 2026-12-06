@@ -9,7 +9,7 @@ from uuid import UUID
 from pydantic import BaseModel, Field
 
 from portal.domain.app.constants import WeekStart
-from portal.domain.app.entities import ContributionCounts, GroupAwaitingLeader, OwnedFellowship
+from portal.domain.app.entities import ContributionCounts, GroupAwaitingLeader, OtpTestPolicySyncOutcome, OwnedFellowship
 
 
 class ProvisionIdentityResult(BaseModel):
@@ -52,7 +52,7 @@ class ProvisionedFixedTestUser(BaseModel):
 
 
 class FixedTestUsersResetResult(BaseModel):
-    """Outcome of the database-reset phase for the ten fixed test End users (ROO-226)."""
+    """Outcome of the database-reset and Remote Config synchronization phases for the ten fixed test End users."""
 
     environment: str
     firebase_project_id: str
@@ -60,3 +60,5 @@ class FixedTestUsersResetResult(BaseModel):
     users: list[ProvisionedFixedTestUser]
     dissolved_fellowship_count: int = 0
     otp_challenges_cleared: bool = False
+    remote_config_sync: Optional[OtpTestPolicySyncOutcome] = None
+    remote_config_error: Optional[str] = None

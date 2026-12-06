@@ -1,5 +1,6 @@
 """
-Reset the ten fixed test End users (test001@test.local..test010@test.local) in dev/stg (ROO-226).
+Reset the ten fixed test End users (test001@test.local..test010@test.local) in dev/stg and synchronize
+the Firebase Remote Config Server template test-passcode policy (ROO-226, ROO-227).
 """
 
 import asyncio
@@ -11,8 +12,10 @@ from portal.application.app.fixed_test_user_reset_service import FixedTestUserRe
 from portal.application.app.results import FixedTestUsersResetResult
 from portal.config import settings
 from portal.container import Container
+from portal.domain.app.ports import OtpTestPolicySynchronizerPort
 from portal.domain.auth.ports import OtpTokenPort
 from portal.infrastructure.cache.otp_token_cache import OtpTokenCache
+from portal.infrastructure.firebase.firebase_otp_test_policy_sync import FirebaseOtpTestPolicySynchronizer
 from portal.infrastructure.firebase.project_validator import FirebaseCredentialsProjectValidator
 from portal.infrastructure.persistence.repositories.app.end_user_repository import EndUserRepository, PreferencesRepository
 from portal.infrastructure.persistence.repositories.app.fixed_test_user_reset_repository import FixedTestUserResetRepository
@@ -23,6 +26,10 @@ from portal.libs.logger import logger
 
 def _create_otp_token_store(container: Container) -> OtpTokenPort:
     return OtpTokenCache(redis_client=container.redis_client())
+
+
+def _create_remote_config_synchronizer() -> OtpTestPolicySynchronizerPort:
+    return FirebaseOtpTestPolicySynchronizer(settings.FIREBASE_CREDENTIALS)
 
 
 def _format_reset_report(result: FixedTestUsersResetResult) -> list[str]:
@@ -37,12 +44,25 @@ def _format_reset_report(result: FixedTestUsersResetResult) -> list[str]:
         lines.append(f"  - {user.email} ({user.display_name}) [{action}] auth_user_id={user.auth_user_id} end_user_id={user.end_user_id}")
     otp_status = "cleared" if result.otp_challenges_cleared else "FAILED (database changes were NOT rolled back)"
     lines.append(f"OTP challenges: {otp_status}")
-    lines.append("Remote Config: not configured by this command (fixed-code allowlist synchronization is a separate step)")
+    if result.remote_config_sync is not None:
+        sync = result.remote_config_sync
+        version_suffix = f", version={sync.version_number}" if sync.version_number else ""
+        lines.append(
+            f"Remote Config: published to {sync.project_id} Server template "
+            f"(otp_test_mode_enabled=true, otp_test_allowlist={sync.allowlist_count} entries, {len(sync.added_emails)} added{version_suffix})"
+        )
+    elif result.remote_config_error is not None:
+        lines.append(
+            f"Remote Config: FAILED ({result.remote_config_error}; database changes were NOT rolled back; "
+            "rerunning performs another destructive reset before retrying configuration)"
+        )
+    else:
+        lines.append("Remote Config: not published")
     return lines
 
 
 async def reset_test_end_users() -> FixedTestUsersResetResult:
-    """Run the transactional database reset and post-commit OTP challenge cleanup."""
+    """Run the transactional database reset, post-commit OTP challenge cleanup, and Remote Config synchronization."""
     container = Container()
     session = container.db_session()
     try:
@@ -59,6 +79,7 @@ async def reset_test_end_users() -> FixedTestUsersResetResult:
             bible_repository=bible_repository,
             provisioning_service=provisioning_service,
             firebase_project_validator=FirebaseCredentialsProjectValidator(settings.FIREBASE_CREDENTIALS),
+            remote_config_synchronizer=_create_remote_config_synchronizer(),
             otp_token_store=_create_otp_token_store(container),
             commit=session.commit,
             rollback=session.rollback,
