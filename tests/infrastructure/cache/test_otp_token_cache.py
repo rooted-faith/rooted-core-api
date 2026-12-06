@@ -197,3 +197,17 @@ async def test_request_quota_applies_to_fixed_mode(redis_pool: RedisPool):
 
     with pytest.raises(TooManyRequestsException):
         await _request(service)
+
+
+@pytest.mark.asyncio
+async def test_clear_removes_both_emailed_and_fixed_challenges(redis_pool: RedisPool):
+    store = OtpTokenCache(redis_pool)
+    await store.store(TESTER, OtpChallenge.of(TESTER, "123456", OtpDeliveryMode.FIXED), 600)
+    await store.store("jay@example.com", OtpChallenge.of("jay@example.com", "654321", OtpDeliveryMode.EMAIL), 600)
+
+    await store.clear(TESTER)
+    await store.clear("jay@example.com")
+
+    assert await store.get(TESTER) is None
+    assert await store.get("jay@example.com") is None
+    assert await store.list_fixed() == []

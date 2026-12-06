@@ -39,3 +39,24 @@ class AccountDeletionImpactResult(BaseModel):
     owned_fellowships: list[OwnedFellowship] = Field(default_factory=list)
     groups_awaiting_leader: list[GroupAwaitingLeader] = Field(default_factory=list)
     contributions: ContributionCounts
+
+
+class ProvisionedFixedTestUser(BaseModel):
+    """One recreated or newly created identity from the fixed test End-user reset."""
+
+    email: str
+    display_name: str
+    auth_user_id: UUID
+    end_user_id: UUID
+    replaced: bool = False
+
+
+class FixedTestUsersResetResult(BaseModel):
+    """Outcome of the database-reset phase for the ten fixed test End users (ROO-226)."""
+
+    environment: str
+    firebase_project_id: str
+    bible_version: str
+    users: list[ProvisionedFixedTestUser]
+    dissolved_fellowship_count: int = 0
+    otp_challenges_cleared: bool = False

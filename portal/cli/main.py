@@ -15,6 +15,7 @@ from .init_all import init_all_process
 from .init_locale import init_locales_process
 from .rbac import init_rbac_process, reset_rbac_process, sync_rbac_process
 from .refill_bible import list_legacy_bible_chapters_process, parse_chapters, refill_bible_chapters_process
+from .reset_test_end_users import reset_test_end_users_process
 from .seed_identity_providers import seed_identity_providers_process
 from .seed_legal_documents import seed_legal_documents_process
 from .seed_system_settings import seed_system_settings_process
@@ -102,6 +103,19 @@ def import_daily_devotions_cmd(csv_path: str, start_date, dry_run: bool, replace
     The whole batch is validated first and written in one transaction.
     """
     import_daily_devotions_process(csv_path=csv_path, start_date=start_date.date() if start_date else None, dry_run=dry_run, replace_schedule=replace_schedule)
+
+
+@cli.command(name="reset-test-end-users")
+def reset_test_end_users_cmd():
+    """
+    Reset the ten fixed test End users (test001@test.local..test010@test.local) in dev/stg.
+
+    Destructively removes existing target identities, their private data, their owned Fellowships
+    (including shared content inside them), and their contributions in non-owned Fellowships,
+    then provisions fresh identities with Traditional Chinese Bible defaults in one transaction.
+    Does not publish Firebase Remote Config.
+    """
+    reset_test_end_users_process()
 
 
 @cli.command(name="seed-identity-providers")
