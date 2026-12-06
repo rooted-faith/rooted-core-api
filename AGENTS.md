@@ -70,6 +70,9 @@ uv run python -m portal.cli.main import-daily-devotions --dry-run [--csv-path PA
 # RBAC seed data (docs/operations/rbac-sync.md): sync-rbac for shared environments (insert-only); init-rbac for empty / dev databases only
 uv run python -m portal.cli.main sync-rbac
 
+# Reset ten fixed test End users in dev/stg (docs/operations/test-passcodes.md; destructive for test001..test010@test.local)
+uv run python -m portal.cli.main reset-test-end-users
+
 # Format (layout, then import sort — I only)
 uv run ruff format
 uv run ruff check --fix

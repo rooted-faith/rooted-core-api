@@ -77,6 +77,10 @@ class OtpTokenPort(Protocol):
         """Atomically remove the live challenge when it equals `challenge`; True for exactly one caller."""
         ...
 
+    async def clear(self, email: str) -> None:
+        """Remove any outstanding challenge (emailed or fixed) for email."""
+        ...
+
     async def list_fixed(self) -> list[tuple[str, OtpChallenge]]:
         """Return every live fixed-code challenge with its email."""
         ...

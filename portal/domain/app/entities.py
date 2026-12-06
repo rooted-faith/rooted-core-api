@@ -63,3 +63,12 @@ class ContributionCounts(BaseModel):
     comments: int = 0
     announcements: int = 0
     gatherings: int = 0
+
+
+class FixedTestUserCredential(BaseModel):
+    """Existing credential matched to one of the fixed test End-user emails during reset preflight."""
+
+    auth_user_id: UUID
+    email: str
+    end_user_id: Optional[UUID] = None
+    is_admin_identity: bool = False

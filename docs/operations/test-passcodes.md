@@ -25,6 +25,40 @@ Ordinary End-user OTP validation uses `EmailStr`, which rejects reserved `.local
 - **Policy still governs sign-in:** passing input validation does **not** authorize fixed-code login. All ADR 0016 gates (`ENV`, Firebase project `rooted-app-dev`, fresh valid Server template, `otp_test_mode_enabled`, and `otp_test_allowlist`), request-before-verify, expiry, rate limits, and single-use consumption still apply.
 - **Unchanged surfaces:** other reserved-domain addresses (including `test000@test.local`, `test011@test.local`, and arbitrary `test.local` addresses), ordinary email validation, ordinary email-OTP flows, and Admin sign-in validation remain unchanged.
 
+## Resetting the ten fixed test End users
+
+```bash
+uv run python -m portal.cli.main reset-test-end-users
+```
+
+This command prepares exactly `test001@test.local` through `test010@test.local` (`Test User 01` through `Test User 10`) in the configured database, then clears their outstanding OTP challenges in Redis.
+
+### Required preflight guards & defaults
+
+- **`ENV`:** must be explicitly set to `dev` or `stg` (never `prod`, unset, or unknown).
+- **Firebase credentials:** must be configured and belong to project `rooted-app-dev`.
+- **Active Bible catalog:** Traditional Chinese Bible version `1392` must already be present and active in `bible.versions` (the command does not create catalog data).
+- **No Admin collision:** if any of the ten addresses belongs to an Admin User identity (`is_admin`, `is_superuser`, any `auth.user_role`, or a non-null `password_hash`), the entire batch is rejected before any writes.
+
+### Provisioned state
+
+- Missing identities are created; existing identities are hard-deleted and recreated with **new** `auth.user.id` and `app.user.id` values in one database transaction.
+- Provisioned with Traditional Chinese locale defaults (selecting Bible version `1392`, no stored UI-language preference per ADR 0009), no password, no Admin privileges, no social Identity links, and no sample content.
+- Existing refresh tokens are removed with the old credentials, old access tokens no longer resolve to a live `auth.user`, and outstanding OTP challenges for the ten emails are cleared after commit.
+
+### Destructive scope (including shared content)
+
+This operational reset is intentionally separate from ordinary self-requested Account deletion (whose Owner-blocking and Announcement/Gathering retention rules remain unchanged):
+
+- **Owned Fellowships:** every Fellowship owned by any of the ten old test End users — including attributable already-dissolved Fellowships — is dissolved and **physically purged** along with its Groups, invitations, applications, reentry restrictions, publications of every kind, audience rows, comments, prayers, gatherings, RSVPs, care records, notification preferences, and reports, **including shared contributions from other members inside those owned Fellowships**. Other members' Auth credentials, End-user identities, private data, and unrelated memberships survive (with their `primary_fellowship_id` cleared if it pointed to a purged Fellowship).
+- **Non-owned Fellowships:** the ten targets' memberships, publications of every kind (including Announcements and Gatherings), comments, prayers, RSVPs, invitations they issued, reports they filed, applications, care records, and notification preferences are removed. Dependent contributions by other users on those removed publications cascade with the parent. Unrelated Fellowships and other members' identities/private data are preserved, and existing Awaiting Group Leader behavior is retained if a removed test user was a Group's last leader.
+
+### Remote Config scope & failure behavior
+
+- This command **does not** modify or publish Firebase Remote Config (`otp_test_mode_enabled` / `otp_test_allowlist`). Fixed-code eligibility must be configured separately until the Remote Config synchronization step is added.
+- Any preflight or database error rolls back the entire database transaction and leaves existing rows untouched.
+- If clearing Redis OTP challenges fails after the database transaction commits, the command exits nonzero and reports both the committed new IDs and the OTP cleanup failure without claiming a database rollback.
+
 ## Settings
 
 | Setting | Where | Default |

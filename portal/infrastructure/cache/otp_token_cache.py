@@ -86,6 +86,13 @@ class OtpTokenCache:
         result = await self._redis.eval(_CONSUME_LUA, 1, self._cache_key(email), self._encode(challenge))
         return bool(result)
 
+    async def clear(self, email: str) -> None:
+        normalized = email.strip().lower()
+        async with self._redis.pipeline(transaction=True) as pipeline:
+            pipeline.delete(self._cache_key(normalized))
+            pipeline.zrem(self._fixed_index_key(), normalized)
+            await pipeline.execute()
+
     async def list_fixed(self) -> list[tuple[str, OtpChallenge]]:
         index_key = self._fixed_index_key()
         await self._redis.zremrangebyscore(index_key, "-inf", time.time() - _INDEX_PRUNE_GRACE_SECONDS)

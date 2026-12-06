@@ -2,10 +2,11 @@
 Ports for End user identity and Preferences persistence.
 """
 
-from typing import Optional, Protocol
+from datetime import datetime
+from typing import Optional, Protocol, Sequence
 from uuid import UUID
 
-from portal.domain.app.entities import ContributionCounts, EndUser, GroupAwaitingLeader, OwnedFellowship, UserPreferences
+from portal.domain.app.entities import ContributionCounts, EndUser, FixedTestUserCredential, GroupAwaitingLeader, OwnedFellowship, UserPreferences
 
 
 class EndUserRepositoryPort(Protocol):
@@ -71,4 +72,44 @@ class AccountDeletionRepositoryPort(Protocol):
 
     async def revoke_session_family(self, *, auth_user_id: UUID, family_id: UUID) -> None:
         """Revoke the refresh-token family the deletion request was signed in with."""
+        ...
+
+
+class FirebaseProjectValidatorPort(Protocol):
+    """Inspect configured Firebase credentials without network calls to verify the target project."""
+
+    def get_project_id(self) -> Optional[str]:
+        """Return the validated Firebase project ID, None when unconfigured, or raise ValueError if malformed."""
+        ...
+
+
+class FixedTestUserResetRepositoryPort(Protocol):
+    """Database preflight and purge operations for resetting the fixed test End-user set (ROO-226)."""
+
+    async def list_existing_credentials(self, emails: Sequence[str]) -> list[FixedTestUserCredential]:
+        """Return all existing auth.user rows matching `emails` (including soft-deleted rows) with Admin flags."""
+        ...
+
+    async def list_owned_fellowship_ids(self, end_user_ids: Sequence[UUID]) -> list[UUID]:
+        """Return active owned Fellowships and attributable already-dissolved Fellowships for these End users."""
+        ...
+
+    async def list_member_fellowship_ids(self, end_user_ids: Sequence[UUID]) -> list[UUID]:
+        """Return active Fellowships where any of these End users holds an active membership."""
+        ...
+
+    async def lock_fellowships(self, fellowship_ids: Sequence[UUID]) -> None:
+        """Acquire row locks on Fellowships in ascending ID order until commit/rollback."""
+        ...
+
+    async def lock_end_users(self, end_user_ids: Sequence[UUID]) -> None:
+        """Acquire row locks on End users in ascending ID order until commit/rollback."""
+        ...
+
+    async def dissolve_and_purge_owned_fellowships(self, fellowship_ids: Sequence[UUID], *, decided_at: datetime) -> None:
+        """Apply dissolution semantics and physically purge owned Fellowships and all dependent rows."""
+        ...
+
+    async def purge_non_owned_contributions_and_identities(self, *, end_user_ids: Sequence[UUID], auth_user_ids: Sequence[UUID]) -> None:
+        """Physically remove target contributions (including Announcements, Gatherings, invitations, reports) and old identities."""
         ...
