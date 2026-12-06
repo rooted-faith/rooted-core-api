@@ -277,6 +277,15 @@ class EffectiveOccurrence(BaseModel):
         return datetime.combine(self.start_date, self.start_time, tzinfo=ZoneInfo(self.time_zone)).astimezone(UTC)
 
 
+class GatheringNextStart(BaseModel):
+    """When a Gathering next starts: effective local date/time, IANA zone, and UTC instant (ROO-228)."""
+
+    start_date: date
+    start_time: time
+    time_zone: str
+    starts_at: datetime
+
+
 class RsvpCounts(BaseModel):
     """Current members' answers to a One-time gathering; who answered is never listed."""
 

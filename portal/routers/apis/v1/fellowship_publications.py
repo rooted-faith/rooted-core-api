@@ -79,6 +79,7 @@ async def list_publications(
     scope: Optional[str] = Query(default=None, description="fellowship | groups"),
     group_id: Optional[UUID] = Query(default=None, description="Audience includes this Group; implies scope=groups"),
     own: Optional[bool] = Query(default=None, description="true: caller's publications under the current membership only"),
+    order: Optional[str] = Query(default=None, description="published (default) | next_start (upcoming Gatherings by next start)"),
     page: int = Query(default=0, ge=0),
     page_size: int = Query(default=20, ge=1, le=100),
     publication_service: FellowshipPublicationService = Depends(Provide[Container.fellowship_publication_service]),
@@ -91,6 +92,7 @@ async def list_publications(
         scope=scope,
         group_id=group_id,
         own=own,
+        order=order,
         page=page,
         page_size=page_size,
     )

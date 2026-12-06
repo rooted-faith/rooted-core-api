@@ -273,6 +273,13 @@ class PublicationStatus(str, Enum):
     WITHDRAWN = "withdrawn"
 
 
+class PublicationOrder(str, Enum):
+    """Ordering for `GET /publications`: publish order (default) or upcoming Gatherings by next start (ROO-228)."""
+
+    PUBLISHED = "published"
+    NEXT_START = "next_start"
+
+
 PUBLICATION_TITLE_MAX_LENGTH = 120
 PUBLICATION_BODY_MAX_LENGTH = 5000
 
@@ -358,6 +365,8 @@ GATHERING_OCCURRENCE_PREVIEW_WEEKS_MAX = 26
 OCCURRENCE_PAGE_LIMIT_DEFAULT = 10
 OCCURRENCE_PAGE_LIMIT_MIN = 1
 OCCURRENCE_PAGE_LIMIT_MAX = 50
+# Next-start Gathering list (ROO-228): how far ahead to search for a Regular gathering's next non-cancelled occurrence.
+GATHERING_NEXT_START_LOOKAHEAD_WEEKS = 52
 
 
 class ReportReason(str, Enum):

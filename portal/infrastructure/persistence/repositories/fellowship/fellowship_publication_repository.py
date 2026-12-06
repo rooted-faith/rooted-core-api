@@ -283,21 +283,30 @@ class FellowshipPublicationRepository:
         )
         return None if publication is None else (await self._with_gatherings([publication]))[0]
 
-    async def list_readable(
+    @staticmethod
+    def _apply_gathering_schedule(query, gathering_schedule: Optional[GatheringSchedule]):
+        if gathering_schedule is None:
+            return query
+        return query.where(
+            sa.select(sa.literal_column("1"))
+            .where(FellowshipPublicationGathering.publication_id == FellowshipPublication.id)
+            .where(FellowshipPublicationGathering.schedule == gathering_schedule.value)
+            .exists()
+        )
+
+    def _readable_query(
         self,
         *,
         reader: PublicationReader,
         kind: Optional[PublicationKind],
         pinned: Optional[bool],
-        page: int,
-        page_size: int,
         gathering_schedule: Optional[GatheringSchedule] = None,
         audience_scope: Optional[AudienceScope] = None,
         audience_group_id: Optional[UUID] = None,
         own: bool = False,
-    ) -> tuple[list[Publication], int]:
+    ):
         if audience_group_id is not None and not reader.reads_everything and audience_group_id not in reader.group_ids and not own:
-            return [], 0
+            return None
         query = (
             self._select()
             .where(FellowshipPublication.fellowship_id == reader.fellowship_id)
@@ -334,7 +343,57 @@ class FellowshipPublicationRepository:
             )
         if own:
             query = query.where(FellowshipPublication.author_membership_id == reader.membership_id)
-        return await self._page(query, gathering_schedule=gathering_schedule, page=page, page_size=page_size)
+        return self._apply_gathering_schedule(query, gathering_schedule)
+
+    async def list_readable(
+        self,
+        *,
+        reader: PublicationReader,
+        kind: Optional[PublicationKind],
+        pinned: Optional[bool],
+        page: int,
+        page_size: int,
+        gathering_schedule: Optional[GatheringSchedule] = None,
+        audience_scope: Optional[AudienceScope] = None,
+        audience_group_id: Optional[UUID] = None,
+        own: bool = False,
+    ) -> tuple[list[Publication], int]:
+        query = self._readable_query(
+            reader=reader,
+            kind=kind,
+            pinned=pinned,
+            gathering_schedule=gathering_schedule,
+            audience_scope=audience_scope,
+            audience_group_id=audience_group_id,
+            own=own,
+        )
+        if query is None:
+            return [], 0
+        return await self._page(query, gathering_schedule=None, page=page, page_size=page_size)
+
+    async def list_readable_gatherings(
+        self,
+        *,
+        reader: PublicationReader,
+        pinned: Optional[bool],
+        gathering_schedule: Optional[GatheringSchedule] = None,
+        audience_scope: Optional[AudienceScope] = None,
+        audience_group_id: Optional[UUID] = None,
+        own: bool = False,
+    ) -> list[Publication]:
+        query = self._readable_query(
+            reader=reader,
+            kind=PublicationKind.GATHERING,
+            pinned=pinned,
+            gathering_schedule=gathering_schedule,
+            audience_scope=audience_scope,
+            audience_group_id=audience_group_id,
+            own=own,
+        )
+        if query is None:
+            return []
+        rows = await query.order_by([FellowshipPublication.created_at, FellowshipPublication.id]).fetch(as_model=Publication)
+        return await self._with_gatherings(rows or [])
 
     async def list_public(
         self, *, fellowship_id: UUID, kind: Optional[PublicationKind], gathering_schedule: Optional[GatheringSchedule], page: int, page_size: int
@@ -354,13 +413,7 @@ class FellowshipPublicationRepository:
 
     async def _page(self, query, *, gathering_schedule: Optional[GatheringSchedule], page: int, page_size: int) -> tuple[list[Publication], int]:
         """Narrow to one Gathering schedule if asked, then one page in the shared order: pinned first, then newest first."""
-        if gathering_schedule is not None:
-            query = query.where(
-                sa.select(sa.literal_column("1"))
-                .where(FellowshipPublicationGathering.publication_id == FellowshipPublication.id)
-                .where(FellowshipPublicationGathering.schedule == gathering_schedule.value)
-                .exists()
-            )
+        query = self._apply_gathering_schedule(query, gathering_schedule)
         rows, total = await (
             query.order_by(
                 [
@@ -425,8 +478,14 @@ class FellowshipPublicationRepository:
         )
 
     async def list_rule_versions(self, publication_id: UUID) -> list[GatheringRuleVersion]:
+        return (await self.list_rule_versions_by_publication_ids([publication_id])).get(publication_id, [])
+
+    async def list_rule_versions_by_publication_ids(self, publication_ids: list[UUID]) -> dict[UUID, list[GatheringRuleVersion]]:
+        if not publication_ids:
+            return {}
         rows = await (
             self._session.select(
+                FellowshipGatheringRuleVersion.publication_id,
                 FellowshipGatheringRuleVersion.effective_from,
                 FellowshipGatheringRuleVersion.time_zone,
                 FellowshipGatheringRuleVersion.weekday,
@@ -438,15 +497,24 @@ class FellowshipPublicationRepository:
                 FellowshipGatheringRuleVersion.longitude,
                 FellowshipGatheringRuleVersion.online_url,
             )
-            .where(FellowshipGatheringRuleVersion.publication_id == publication_id)
-            .order_by([FellowshipGatheringRuleVersion.effective_from])
+            .where(FellowshipGatheringRuleVersion.publication_id.in_(publication_ids))
+            .order_by([FellowshipGatheringRuleVersion.publication_id, FellowshipGatheringRuleVersion.effective_from])
             .fetch()
         )
-        return [_rule_version_from_row(row) for row in rows or []]
+        grouped: dict[UUID, list[GatheringRuleVersion]] = {}
+        for row in rows or []:
+            grouped.setdefault(row["publication_id"], []).append(_rule_version_from_row(row))
+        return grouped
 
     async def list_occurrence_exceptions(self, publication_id: UUID) -> list[GatheringOccurrenceException]:
+        return (await self.list_occurrence_exceptions_by_publication_ids([publication_id])).get(publication_id, [])
+
+    async def list_occurrence_exceptions_by_publication_ids(self, publication_ids: list[UUID]) -> dict[UUID, list[GatheringOccurrenceException]]:
+        if not publication_ids:
+            return {}
         rows = await (
             self._session.select(
+                FellowshipGatheringOccurrenceException.publication_id,
                 FellowshipGatheringOccurrenceException.original_date,
                 FellowshipGatheringOccurrenceException.kind,
                 FellowshipGatheringOccurrenceException.start_date,
@@ -458,11 +526,14 @@ class FellowshipPublicationRepository:
                 FellowshipGatheringOccurrenceException.longitude,
                 FellowshipGatheringOccurrenceException.online_url,
             )
-            .where(FellowshipGatheringOccurrenceException.publication_id == publication_id)
-            .order_by([FellowshipGatheringOccurrenceException.original_date])
+            .where(FellowshipGatheringOccurrenceException.publication_id.in_(publication_ids))
+            .order_by([FellowshipGatheringOccurrenceException.publication_id, FellowshipGatheringOccurrenceException.original_date])
             .fetch()
         )
-        return [_occurrence_exception_from_row(row) for row in rows or []]
+        grouped: dict[UUID, list[GatheringOccurrenceException]] = {}
+        for row in rows or []:
+            grouped.setdefault(row["publication_id"], []).append(_occurrence_exception_from_row(row))
+        return grouped
 
     async def insert_rule_version(self, *, publication_id: UUID, fellowship_id: UUID, version: GatheringRuleVersion) -> None:
         await (
