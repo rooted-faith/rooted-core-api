@@ -3,26 +3,39 @@ Member authentication serializers.
 """
 
 from datetime import datetime
-from typing import Optional
+from typing import Annotated, Optional
 from uuid import UUID
 
-from pydantic import BaseModel, EmailStr, Field
+from pydantic import BaseModel, EmailStr, Field, ValidatorFunctionWrapHandler, WrapValidator
 
-from portal.domain.auth.constants import OtpDeliveryMode
+from portal.config import settings
+from portal.domain.auth.constants import OTP_FIXED_TEST_USER_EMAILS, OTP_TEST_ENVIRONMENTS, OtpDeliveryMode
 from portal.domain.common.mixins import UUIDModel
 from portal.serializers.mixins import LoginResponse, TokenResponse
+
+
+def _validate_end_user_otp_email(value: object, handler: ValidatorFunctionWrapHandler) -> str:
+    """Allow the ten fixed dev/stg test.local identities through OTP validation without relaxing EmailStr elsewhere."""
+    if isinstance(value, str):
+        normalized = value.strip().lower()
+        if settings.explicit_env in OTP_TEST_ENVIRONMENTS and normalized in OTP_FIXED_TEST_USER_EMAILS:
+            return normalized
+    return handler(value)
+
+
+EndUserOtpEmail = Annotated[EmailStr, WrapValidator(_validate_end_user_otp_email)]
 
 
 class MemberOtpRequest(BaseModel):
     """Request a one-time passcode by email."""
 
-    email: EmailStr = Field(..., description="End user email")
+    email: EndUserOtpEmail = Field(..., description="End user email")
 
 
 class MemberOtpVerifyRequest(BaseModel):
     """Verify a one-time passcode and sign in."""
 
-    email: EmailStr = Field(..., description="End user email")
+    email: EndUserOtpEmail = Field(..., description="End user email")
     code: str = Field(..., min_length=6, max_length=6, pattern=r"^\d{6}$", description="Six-digit one-time passcode", repr=False)
 
 

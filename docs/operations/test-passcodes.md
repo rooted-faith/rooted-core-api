@@ -16,6 +16,15 @@ All of these must hold. Otherwise the backend emails a random code.
 
 Clients cannot ask for a mode. The OTP request response reports the selected one as `deliveryMode`: `email` or `fixed`.
 
+## Fixed `test.local` validation exception
+
+Ordinary End-user OTP validation uses `EmailStr`, which rejects reserved `.local` domains. To make the ten fixed manual-testing identities usable without weakening normal email validation or ADR 0008 / ADR 0016 boundaries, `POST /api/v1/auth/otp` and `POST /api/v1/auth/otp/verify` include a narrow validation exception:
+
+- **Allowed identities:** only the exact ten addresses `test001@test.local` through `test010@test.local` (surrounding whitespace trimmed, matched case-insensitively).
+- **Allowed environments:** only when `ENV` is explicitly set to `dev` or `stg`. Production (`ENV=prod`), missing `ENV`, and unrecognized values reject these addresses with `422`.
+- **Policy still governs sign-in:** passing input validation does **not** authorize fixed-code login. All ADR 0016 gates (`ENV`, Firebase project `rooted-app-dev`, fresh valid Server template, `otp_test_mode_enabled`, and `otp_test_allowlist`), request-before-verify, expiry, rate limits, and single-use consumption still apply.
+- **Unchanged surfaces:** other reserved-domain addresses (including `test000@test.local`, `test011@test.local`, and arbitrary `test.local` addresses), ordinary email validation, ordinary email-OTP flows, and Admin sign-in validation remain unchanged.
+
 ## Settings
 
 | Setting | Where | Default |

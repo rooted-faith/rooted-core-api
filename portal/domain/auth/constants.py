@@ -8,6 +8,7 @@ from enum import Enum
 OTP_TEST_ENVIRONMENTS = frozenset({"dev", "stg"})
 OTP_TEST_FIREBASE_PROJECT_ID = "rooted-app-dev"
 OTP_TEST_POLICY_REFRESH_SECONDS = 60.0
+OTP_FIXED_TEST_USER_EMAILS = frozenset(f"test{index:03d}@test.local" for index in range(1, 11))
 
 
 class OtpDeliveryMode(str, Enum):
