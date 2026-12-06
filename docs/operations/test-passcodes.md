@@ -31,18 +31,21 @@ Ordinary End-user OTP validation uses `EmailStr`, which rejects reserved `.local
 uv run python -m portal.cli.main reset-test-end-users
 ```
 
-This command prepares exactly `test001@test.local` through `test010@test.local` (`Test User 01` through `Test User 10`) in the configured database, then clears their outstanding OTP challenges in Redis.
+This command prepares exactly `test001@test.local` through `test010@test.local` (`Test User 01` through `Test User 10`) in the configured `dev` or `stg` database, clears their outstanding OTP challenges in Redis, and synchronizes the `rooted-app-dev` Firebase Remote Config **Server** template so all ten exact addresses are eligible for test-passcode sign-in.
 
-### Required preflight guards & defaults
+### Required preflight guards & prerequisites
+
+All preflight checks run **before** any destructive database write:
 
 - **`ENV`:** must be explicitly set to `dev` or `stg` (never `prod`, unset, or unknown).
-- **Firebase credentials:** must be configured and belong to project `rooted-app-dev`.
+- **Firebase credentials & permissions:** must be configured and belong to project `rooted-app-dev`. While the runtime API only needs read access (`cloudconfig.configs.get`), this CLI command requires **read and write** permissions (`cloudconfig.configs.get` and `cloudconfig.configs.update`, such as `roles/firebaseremoteconfig.admin`) on the `rooted-app-dev` **Server** template (`namespaces/firebase-server`). It never targets the Client template or `rooted-app-prod`.
 - **Active Bible catalog:** Traditional Chinese Bible version `1392` must already be present and active in `bible.versions` (the command does not create catalog data).
 - **No Admin collision:** if any of the ten addresses belongs to an Admin User identity (`is_admin`, `is_superuser`, any `auth.user_role`, or a non-null `password_hash`), the entire batch is rejected before any writes.
+- **Valid Remote Config Server template:** the current `rooted-app-dev` Server template is fetched and validated before any database mutation. Invalid existing `otp_test_mode_enabled` or `otp_test_allowlist` values, missing ETags, or an effective conditional override that would leave any of the ten addresses ineligible reject the run before destructive writes.
 
 ### Provisioned state
 
-- Missing identities are created; existing identities are hard-deleted and recreated with **new** `auth.user.id` and `app.user.id` values in one database transaction.
+- Missing identities are created; existing identities are hard-deleted and recreated with **new** `auth.user.id` and `app.user.id` values on every run, in one database transaction.
 - Provisioned with Traditional Chinese locale defaults (selecting Bible version `1392`, no stored UI-language preference per ADR 0009), no password, no Admin privileges, no social Identity links, and no sample content.
 - Existing refresh tokens are removed with the old credentials, old access tokens no longer resolve to a live `auth.user`, and outstanding OTP challenges for the ten emails are cleared after commit.
 
@@ -53,11 +56,27 @@ This operational reset is intentionally separate from ordinary self-requested Ac
 - **Owned Fellowships:** every Fellowship owned by any of the ten old test End users — including attributable already-dissolved Fellowships — is dissolved and **physically purged** along with its Groups, invitations, applications, reentry restrictions, publications of every kind, audience rows, comments, prayers, gatherings, RSVPs, care records, notification preferences, and reports, **including shared contributions from other members inside those owned Fellowships**. Other members' Auth credentials, End-user identities, private data, and unrelated memberships survive (with their `primary_fellowship_id` cleared if it pointed to a purged Fellowship).
 - **Non-owned Fellowships:** the ten targets' memberships, publications of every kind (including Announcements and Gatherings), comments, prayers, RSVPs, invitations they issued, reports they filed, applications, care records, and notification preferences are removed. Dependent contributions by other users on those removed publications cascade with the parent. Unrelated Fellowships and other members' identities/private data are preserved, and existing Awaiting Group Leader behavior is retained if a removed test user was a Group's last leader.
 
-### Remote Config scope & failure behavior
+### Remote Config synchronization & failure / retry semantics
 
-- This command **does not** modify or publish Firebase Remote Config (`otp_test_mode_enabled` / `otp_test_allowlist`). Fixed-code eligibility must be configured separately until the Remote Config synchronization step is added.
-- Any preflight or database error rolls back the entire database transaction and leaves existing rows untouched.
-- If clearing Redis OTP challenges fails after the database transaction commits, the command exits nonzero and reports both the committed new IDs and the OTP cleanup failure without claiming a database rollback.
+- **Post-commit merge & publish:** only after the database transaction commits does the command fetch the latest `rooted-app-dev` Server template, merge the ten exact emails (`test001@test.local` through `test010@test.local`) into `otp_test_allowlist` without duplicates (retaining all valid existing entries, unrelated parameters, parameter groups, and conditional configuration — never replacing the list with a wildcard), set `otp_test_mode_enabled` to `true`, verify effective SDK evaluation, and publish with ETag (`If-Match`) optimistic concurrency protection.
+- **No forced overwrites:** if another edit changed the Server template between fetch and publish, publication fails with a concurrent-edit conflict rather than overwriting with `If-Match: *`.
+- **Distinct PostgreSQL and Firebase outcomes:**
+  - Any preflight failure prevents destructive database writes and Remote Config publication.
+  - Any database error rolls back the entire database transaction and does not publish Remote Config.
+  - PostgreSQL and Firebase do not share a transaction. If OTP cleanup or Remote Config publication fails after database commit, the command exits nonzero and explicitly reports the committed new user IDs alongside the failure without claiming a database rollback.
+  - **Retry warning:** rerunning `reset-test-end-users` performs **another destructive database reset** (and assigns new user IDs again) before retrying Remote Config synchronization. If you only need to repair Remote Config after a committed reset, you can alternatively fix the Server template in the Firebase console directly.
+- **Policy refresh delay:** running API instances cache the Remote Config Server template for up to **60 seconds**, so wait up to ~60 seconds after publication before verifying fixed-code OTP sign-in.
+- **No secret output:** command output reports the ten emails, new IDs, database completion, and Remote Config publication outcome; it never prints `OTP_FIXED_CODE`, OTP challenges, tokens, or credentials.
+
+### Operational verification checklist (live dev / stg)
+
+Automated tests use a controlled Firebase Server template store and stubbed mail transport; they **do not** prove live Firebase IAM permissions, real service-account configuration, or environment isolation. Run these ordered checks when operating in a live `dev` or `stg` environment:
+
+1. **Verify target environment:** confirm `ENV` is `dev` or `stg`, `FIREBASE_CREDENTIALS` points to `rooted-app-dev` with Remote Config Server template read/write permissions, and Bible version `1392` is active in `bible.versions`.
+2. **Run the reset command:** execute `uv run python -m portal.cli.main reset-test-end-users` and confirm exit code `0`, ten newly reported `auth_user_id` / `end_user_id` pairs, `OTP challenges: cleared`, and `Remote Config: published to rooted-app-dev Server template`.
+3. **Wait for policy refresh:** allow up to **60 seconds** for running backend instances to refresh the published Server template.
+4. **Verify old state is gone:** confirm any pre-reset session token or pre-reset OTP challenge for `test001@test.local` is rejected (`401`).
+5. **Request and verify a fresh OTP:** call `POST /api/v1/auth/otp` for `test001@test.local`, confirm `deliveryMode: "fixed"` (no email sent), then call `POST /api/v1/auth/otp/verify` with the configured `OTP_FIXED_CODE` and confirm sign-in returns the new `end_user_id` with empty personal state and Bible preference `1392`.
 
 ## Settings
 

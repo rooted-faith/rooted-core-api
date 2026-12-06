@@ -1,9 +1,10 @@
 """
-Operational reset of the ten fixed test End users (ROO-226).
+Operational reset of the ten fixed test End users and Remote Config test-passcode sync (ROO-226, ROO-227).
 
-Prepares exactly test001@test.local through test010@test.local in dev/stg with
-fresh Auth credentials, End users, and Preferences in one database transaction,
-then clears outstanding OTP challenges for those identities.
+Preflights environment, Firebase project, active Bible catalog, Admin collisions, and the Firebase Remote Config
+Server template before destructive database work. Prepares exactly test001@test.local through test010@test.local
+in dev/stg with fresh Auth credentials, End users, and Preferences in one database transaction, clears outstanding
+OTP challenges, and then merges and publishes the test-passcode policy to Firebase Remote Config.
 """
 
 from collections.abc import Awaitable, Callable
@@ -15,8 +16,8 @@ from portal.application.app.commands import ProvisionIdentityCommand
 from portal.application.app.end_user_provisioning_service import EndUserProvisioningService
 from portal.application.app.results import FixedTestUsersResetResult, ProvisionedFixedTestUser
 from portal.domain.app.constants import FIXED_TEST_END_USER_BIBLE_VERSION_ID, FIXED_TEST_END_USER_LOCALE_CODE, FIXED_TEST_END_USERS
-from portal.domain.app.entities import FixedTestUserCredential
-from portal.domain.app.ports import FirebaseProjectValidatorPort, FixedTestUserResetRepositoryPort
+from portal.domain.app.entities import FixedTestUserCredential, OtpTestPolicySyncOutcome
+from portal.domain.app.ports import FirebaseProjectValidatorPort, FixedTestUserResetRepositoryPort, OtpTestPolicySyncError, OtpTestPolicySynchronizerPort
 from portal.domain.auth.constants import OTP_TEST_ENVIRONMENTS, OTP_TEST_FIREBASE_PROJECT_ID
 from portal.domain.auth.ports import OtpTokenPort
 from portal.domain.bible.ports import BibleRepositoryPort
@@ -32,16 +33,19 @@ class FixedTestUserResetPreflightError(FixedTestUserResetError):
 
 
 class FixedTestUserResetPostCommitError(FixedTestUserResetError):
-    """Raised when the database reset committed, but post-commit external store cleanup failed."""
+    """Raised when the database reset committed, but post-commit OTP cleanup or Remote Config sync failed."""
 
-    def __init__(self, message: str, *, result: FixedTestUsersResetResult, failed_emails: tuple[str, ...]) -> None:
+    def __init__(
+        self, message: str, *, result: FixedTestUsersResetResult, failed_emails: tuple[str, ...] = (), remote_config_error: Optional[str] = None
+    ) -> None:
         super().__init__(message)
         self.result = result
         self.failed_emails = failed_emails
+        self.remote_config_error = remote_config_error
 
 
 class FixedTestUserResetService:
-    """Reset the ten fixed test End users in one database transaction and clear their OTP challenges."""
+    """Reset the ten fixed test End users in one database transaction, clear OTP challenges, and sync Remote Config."""
 
     def __init__(
         self,
@@ -50,6 +54,7 @@ class FixedTestUserResetService:
         bible_repository: BibleRepositoryPort,
         provisioning_service: EndUserProvisioningService,
         firebase_project_validator: FirebaseProjectValidatorPort,
+        remote_config_synchronizer: OtpTestPolicySynchronizerPort,
         otp_token_store: OtpTokenPort,
         commit: Callable[[], Awaitable[None]],
         rollback: Callable[[], Awaitable[None]],
@@ -60,6 +65,7 @@ class FixedTestUserResetService:
         self._bible_repository = bible_repository
         self._provisioning_service = provisioning_service
         self._firebase_project_validator = firebase_project_validator
+        self._remote_config_synchronizer = remote_config_synchronizer
         self._otp_token_store = otp_token_store
         self._commit = commit
         self._rollback = rollback
@@ -99,6 +105,13 @@ class FixedTestUserResetService:
             raise FixedTestUserResetPreflightError(
                 f"Refusing to reset test End users: target email(s) belong to Admin User identities ({', '.join(admin_collisions)})"
             )
+
+        try:
+            await self._remote_config_synchronizer.preflight(fixed_emails)
+        except OtpTestPolicySyncError as error:
+            raise FixedTestUserResetPreflightError(f"Refusing to reset test End users: Remote Config preflight failed ({error})") from error
+        except Exception as error:  # noqa: BLE001 - unexpected remote preflight failure must block destructive DB work
+            raise FixedTestUserResetPreflightError(f"Refusing to reset test End users: Remote Config preflight failed ({type(error).__name__})") from error
 
         by_email = {item.email.strip().lower(): item for item in existing}
         return self._explicit_env, project_id, by_email
@@ -165,13 +178,23 @@ class FixedTestUserResetService:
             raise
 
         failed_emails: list[str] = []
-        last_error: Optional[Exception] = None
+        last_otp_error: Optional[Exception] = None
         for email, _ in FIXED_TEST_END_USERS:
             try:
                 await self._otp_token_store.clear(email)
             except Exception as error:  # noqa: BLE001 - external Redis failure after DB commit must be reported accurately
                 failed_emails.append(email)
-                last_error = error
+                last_otp_error = error
+
+        fixed_emails = [email for email, _ in FIXED_TEST_END_USERS]
+        remote_config_sync: Optional[OtpTestPolicySyncOutcome] = None
+        remote_config_error: Optional[str] = None
+        try:
+            remote_config_sync = await self._remote_config_synchronizer.synchronize(fixed_emails)
+        except OtpTestPolicySyncError as error:
+            remote_config_error = str(error)
+        except Exception as error:  # noqa: BLE001 - external Firebase failure after DB commit must be reported accurately
+            remote_config_error = f"{type(error).__name__}: {error}"
 
         result = FixedTestUsersResetResult(
             environment=environment,
@@ -180,12 +203,24 @@ class FixedTestUserResetService:
             users=provisioned_users,
             dissolved_fellowship_count=len(dissolved_fellowship_ids),
             otp_challenges_cleared=not failed_emails,
+            remote_config_sync=remote_config_sync,
+            remote_config_error=remote_config_error,
         )
-        if failed_emails:
+        if failed_emails or remote_config_error is not None:
+            problems: list[str] = []
+            if failed_emails:
+                problems.append(
+                    f"clearing outstanding OTP challenges failed for {len(failed_emails)} email(s) ({type(last_otp_error).__name__}: {last_otp_error})"
+                )
+            if remote_config_error is not None:
+                problems.append(
+                    f"Firebase Remote Config setup failed ({remote_config_error}); "
+                    "rerunning this command will perform another destructive reset before retrying configuration"
+                )
             raise FixedTestUserResetPostCommitError(
-                f"Database reset committed, but clearing outstanding OTP challenges failed for {len(failed_emails)} email(s) "
-                f"({type(last_error).__name__}: {last_error}). Database changes were NOT rolled back.",
+                f"Database reset committed, but {'; '.join(problems)}. Database changes were NOT rolled back.",
                 result=result,
                 failed_emails=tuple(failed_emails),
+                remote_config_error=remote_config_error,
             )
         return result
