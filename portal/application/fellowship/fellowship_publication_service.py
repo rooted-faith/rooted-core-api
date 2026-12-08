@@ -1028,6 +1028,8 @@ class FellowshipPublicationService:
         preview_weeks = command.preview_weeks if command.preview_weeks is not None else GATHERING_OCCURRENCE_PREVIEW_WEEKS_DEFAULT
         if preview_weeks < 1 or preview_weeks > GATHERING_OCCURRENCE_PREVIEW_WEEKS_MAX:
             raise self._invalid_occurrence_change(f"preview_weeks must be between 1 and {GATHERING_OCCURRENCE_PREVIEW_WEEKS_MAX}")
+        if command.effective_from < local_today(gathering.time_zone, self._clock()):
+            raise self._invalid_occurrence_change("effective_from must be today or later in the gathering's time zone")
         if conflicting_future_rule(versions, command.effective_from) is not None:
             raise ConflictErrorException(
                 detail="A later rule change already takes effect on or after this date", error_code=FellowshipErrorCode.CONFLICTING_GATHERING_RULE.value
@@ -1081,7 +1083,7 @@ class FellowshipPublicationService:
         exceptions = await self._publication_repository.list_occurrence_exceptions(publication.id)
         try:
             occurrences, next_after = page_forward_occurrences(
-                gathering, versions, exceptions, after=query.after, limit=query.limit, today=local_today(gathering.time_zone)
+                gathering, versions, exceptions, after=query.after, limit=query.limit, today=local_today(gathering.time_zone, self._clock())
             )
         except GatheringRuleError as exc:
             raise self._invalid_gathering(str(exc)) from exc

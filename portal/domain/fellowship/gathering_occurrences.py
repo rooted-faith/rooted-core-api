@@ -23,9 +23,9 @@ from portal.domain.fellowship.gatherings import GatheringRuleError, build_gather
 _WEEKDAY_INDEX = {Weekday.MONDAY: 0, Weekday.TUESDAY: 1, Weekday.WEDNESDAY: 2, Weekday.THURSDAY: 3, Weekday.FRIDAY: 4, Weekday.SATURDAY: 5, Weekday.SUNDAY: 6}
 
 
-def local_today(time_zone: str) -> date:
-    """Today's calendar date in the gathering's IANA zone."""
-    return datetime.now(ZoneInfo(time_zone)).date()
+def local_today(time_zone: str, now: datetime) -> date:
+    """The calendar date at `now` in the gathering's IANA zone."""
+    return now.astimezone(ZoneInfo(time_zone)).date()
 
 
 def _weekday_dates(weekday: Weekday, range_from: date, range_to: date) -> list[date]:
@@ -214,7 +214,7 @@ def rules_from_today(base: Gathering, versions: Sequence[GatheringRuleVersion], 
     """
     if base.schedule != GatheringSchedule.REGULAR or base.weekday is None:
         raise GatheringRuleError("Only a Regular gathering has dated weekly rules")
-    today = now.astimezone(ZoneInfo(base.time_zone)).date()
+    today = local_today(base.time_zone, now)
     in_force = GatheringRule(
         effective_from=None,
         time_zone=base.time_zone,

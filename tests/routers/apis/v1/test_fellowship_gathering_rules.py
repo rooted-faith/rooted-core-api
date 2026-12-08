@@ -78,10 +78,12 @@ async def test_every_member_read_carries_the_rules_from_today_onward(monkeypatch
 @pytest.mark.asyncio
 async def test_a_rule_taking_effect_today_replaces_the_one_before_it(monkeypatch) -> None:
     world, people, _, _ = await gathering_world(monkeypatch)
-    set_clock(world, NOW)
+    # Both changes were scheduled in October, before either took effect.
+    set_clock(world, datetime(2026, 10, 1, 12, 0, tzinfo=UTC))
     event = await world.gathering(world.owner, weekly())
     await apply_rule(world, world.owner, event["id"], **saturday_hybrid(effective_from="2026-11-01", weekday="sunday"))
     await apply_rule(world, world.owner, event["id"], **saturday_hybrid(effective_from="2026-12-08", weekday="tuesday"))
+    set_clock(world, NOW)
 
     rules = (await world.read(people["member_a"], event["id"]))["gathering"]["rules"]
 
@@ -91,6 +93,7 @@ async def test_a_rule_taking_effect_today_replaces_the_one_before_it(monkeypatch
 @pytest.mark.asyncio
 async def test_today_follows_the_gathering_zone(monkeypatch) -> None:
     world, people, _, _ = await gathering_world(monkeypatch)
+    set_clock(world, NOW)
     event = await world.gathering(world.owner, weekly())
     await apply_rule(world, world.owner, event["id"], **saturday_hybrid(effective_from="2026-12-09"))
 

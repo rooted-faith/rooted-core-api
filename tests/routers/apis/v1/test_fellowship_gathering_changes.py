@@ -5,7 +5,7 @@ publication, so audiences, authorship, hiding, and archival behave exactly as fo
 Preview and apply return the same shape, so a client can confirm what it saw is what persisted.
 """
 
-from datetime import date
+from datetime import UTC, date, datetime, time
 from typing import Optional
 from uuid import UUID
 
@@ -26,9 +26,9 @@ from tests.routers.apis.v1.test_fellowship_groups import expect_error
 
 
 def freeze_occurrence_today(monkeypatch, day: str) -> None:
-    """Pin the gathering-local "today" used by forward occurrence paging."""
-    frozen = date.fromisoformat(day)
-    monkeypatch.setattr("portal.application.fellowship.fellowship_publication_service.local_today", lambda _time_zone: frozen)
+    """Pin the publication world's clock to noon UTC on `day`, the same local date in Asia/Taipei and America/New_York."""
+    frozen = datetime.combine(date.fromisoformat(day), time(12, 0), tzinfo=UTC)
+    monkeypatch.setattr("tests.routers.apis.v1.test_fellowship_publications.START", frozen)
 
 
 async def occurrence_page(world, actor: EndUser, publication_id: str, *, after: Optional[str] = None, limit: int = 10) -> dict:
@@ -263,6 +263,7 @@ async def test_a_rule_change_preserves_a_future_exception(monkeypatch) -> None:
 
 @pytest.mark.asyncio
 async def test_a_rule_change_that_conflicts_with_a_later_one_is_refused(monkeypatch) -> None:
+    freeze_occurrence_today(monkeypatch, "2026-03-01")
     world, _, _, _ = await gathering_world(monkeypatch)
     event = await world.gathering(world.owner, weekly())
     await apply_rule(
@@ -293,6 +294,21 @@ async def test_a_rule_change_that_conflicts_with_a_later_one_is_refused(monkeypa
             409,
             FellowshipErrorCode.CONFLICTING_GATHERING_RULE,
         )
+
+
+@pytest.mark.asyncio
+async def test_a_rule_change_cannot_take_effect_before_today_in_the_gathering_zone(monkeypatch) -> None:
+    freeze_occurrence_today(monkeypatch, "2026-03-10")
+    world, _, _, _ = await gathering_world(monkeypatch)
+    event = await world.gathering(world.owner, weekly())
+    change = {"time_zone": "Asia/Taipei", "weekday": "monday", "start_time": "20:00", "format": "in_person", "destination": CHURCH}
+
+    for route in (preview_rule, apply_rule):
+        await expect_error(route(world, world.owner, event["id"], effective_from="2026-03-09", **change), 400, FellowshipErrorCode.INVALID_OCCURRENCE_CHANGE)
+    assert (await occurrences(world, world.owner, event["id"], limit=1))[0]["startTime"] == "19:30"
+
+    applied = await apply_rule(world, world.owner, event["id"], effective_from="2026-03-10", **change)
+    assert {item["startTime"] for item in applied["after"]} == {"20:00"}
 
 
 # --- Regular gatherings own their rule through these routes, not a plain edit --------------
