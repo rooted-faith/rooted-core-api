@@ -174,6 +174,10 @@ _Avoid_: silently dropping exceptions when the weekly rule changes
 A new fixed weekly arrangement for a Regular gathering from an inclusive local **effective date** onward. Earlier dates keep earlier arrangements. Conflicting future effective dates are refused.
 _Avoid_: rewriting the series-starting weekday/time in place once dated versions exist
 
+**Gathering rule (聚會規則)**:
+A Regular gathering's weekly arrangement as readers see it: the series-starting arrangement or a dated rule version. The rule **in force** is the one whose effective date is the latest on or before today in the gathering's time zone; the series-starting one has no effective date. Reads show the rule in force and every later one.
+_Avoid_: deriving the rule in force from occurrences, or reading the series-starting arrangement as the current one
+
 **Gathering format (聚會形式)**:
 Whether a gathering takes place in person, online, or as a hybrid of both. A hybrid gathering offers both a physical location and an online meeting link.
 _Avoid_: making a physical address and an online meeting link mutually exclusive for hybrid gatherings

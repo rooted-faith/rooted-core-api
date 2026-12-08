@@ -130,7 +130,7 @@ Mounted at `/admin/api/v1/support/fellowship-reports`.
 }
 ```
 
-- `content` is the publication exactly as its author wrote it, join link included for Gatherings (`gathering` has the same shape as in the member contract). It is `null` once the author withdrew the publication (a withdrawal means nobody reads it afterwards, platform review included) or the row is gone; `target.status` still says `withdrawn`.
+- `content` is the publication exactly as its author wrote it, join link included for Gatherings (`gathering` has the same shape as in the member contract, except that `rules` and `nextStart` are always `null` here: the report shows the series-starting arrangement as published). It is `null` once the author withdrew the publication (a withdrawal means nobody reads it afterwards, platform review included) or the row is gone; `target.status` still says `withdrawn`.
 - `reporter` and `content.author` are `null` after that person deleted their account.
 
 ### Review a report

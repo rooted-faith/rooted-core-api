@@ -16,6 +16,7 @@ from portal.domain.fellowship.gathering_occurrences import (
     original_occurrence_dates,
     page_forward_occurrences,
     rule_for_date,
+    rules_from_today,
 )
 from portal.domain.fellowship.gatherings import GatheringRuleError
 from tests.domain.fellowship.test_gatherings import CHURCH, one_time, regular
@@ -337,3 +338,73 @@ def test_next_start_skips_nonexistent_dst_gap_occurrence_without_failing() -> No
 
     assert result is not None
     assert (result.start_date, result.start_time, result.starts_at) == (date(2027, 3, 21), time(2, 30), datetime(2027, 3, 21, 6, 30, tzinfo=UTC))
+
+
+# --- Rules from today onward (ROO-231) ----------------------------------------------------
+
+# 2026-12-08 12:00 UTC is 2026-12-08 20:00 in Asia/Taipei.
+NOW = datetime(2026, 12, 8, 12, 0, tzinfo=UTC)
+
+
+def _summary(rules) -> list[tuple]:
+    return [(rule.effective_from, rule.weekday, rule.start_time) for rule in rules]
+
+
+def test_without_versions_the_series_starting_arrangement_is_the_only_rule() -> None:
+    rules = rules_from_today(regular(), [], now=NOW)
+
+    assert len(rules) == 1
+    only = rules[0]
+    assert (only.effective_from, only.time_zone, only.weekday, only.start_time, only.format, only.destination, only.online_url) == (
+        None,
+        "Asia/Taipei",
+        Weekday.FRIDAY,
+        time(19, 30),
+        GatheringFormat.IN_PERSON,
+        CHURCH,
+        None,
+    )
+
+
+def test_a_future_rule_follows_the_rule_in_force() -> None:
+    versions = [friday_version(date(2027, 1, 2), weekday="saturday", start_time=time(10, 0), format="hybrid", online_url="https://meet.example.com/abc")]
+
+    rules = rules_from_today(regular(), versions, now=NOW)
+
+    assert _summary(rules) == [(None, Weekday.FRIDAY, time(19, 30)), (date(2027, 1, 2), Weekday.SATURDAY, time(10, 0))]
+    assert (rules[1].format, rules[1].online_url) == (GatheringFormat.HYBRID, "https://meet.example.com/abc")
+
+
+def test_a_rule_taking_effect_today_is_in_force_and_drops_the_earlier_one() -> None:
+    versions = [friday_version(date(2026, 12, 8), weekday="tuesday", start_time=time(20, 0))]
+
+    assert _summary(rules_from_today(regular(), versions, now=NOW)) == [(date(2026, 12, 8), Weekday.TUESDAY, time(20, 0))]
+
+
+def test_past_rules_superseded_by_a_later_one_are_left_out() -> None:
+    versions = [
+        friday_version(date(2027, 2, 1), weekday="monday"),
+        friday_version(date(2026, 10, 1), weekday="wednesday"),
+        friday_version(date(2026, 11, 1), weekday="thursday"),
+    ]
+
+    assert _summary(rules_from_today(regular(), versions, now=NOW)) == [
+        (date(2026, 11, 1), Weekday.THURSDAY, time(19, 30)),
+        (date(2027, 2, 1), Weekday.MONDAY, time(19, 30)),
+    ]
+
+
+def test_today_is_the_gathering_calendar_date_not_the_utc_date() -> None:
+    versions = [friday_version(date(2026, 12, 9), weekday="wednesday")]
+    # 2026-12-08 15:59 UTC is 23:59 on the 8th in Taipei: the rule from the 9th is still ahead.
+    before_midnight = rules_from_today(regular(), versions, now=datetime(2026, 12, 8, 15, 59, tzinfo=UTC))
+    # 2026-12-08 16:00 UTC is already the 9th in Taipei, though still the 8th in UTC.
+    after_midnight = rules_from_today(regular(), versions, now=datetime(2026, 12, 8, 16, 0, tzinfo=UTC))
+
+    assert _summary(before_midnight) == [(None, Weekday.FRIDAY, time(19, 30)), (date(2026, 12, 9), Weekday.WEDNESDAY, time(19, 30))]
+    assert _summary(after_midnight) == [(date(2026, 12, 9), Weekday.WEDNESDAY, time(19, 30))]
+
+
+def test_only_a_regular_gathering_has_rules() -> None:
+    with pytest.raises(GatheringRuleError):
+        rules_from_today(one_time(), [], now=NOW)

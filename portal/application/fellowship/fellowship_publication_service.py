@@ -10,7 +10,7 @@ never land in a Group that is being archived or be edited by an author who is be
 """
 
 from datetime import UTC, date, datetime, timedelta
-from typing import Callable, Optional
+from typing import Callable, Optional, Sequence
 from uuid import UUID, uuid4
 
 from portal.application.fellowship.commands import (
@@ -43,6 +43,7 @@ from portal.application.fellowship.results import (
     GatheringNextStartResult,
     GatheringOnlineResult,
     GatheringResult,
+    GatheringRuleResult,
     OccurrenceListResult,
     PrayerResult,
     PublicationAuthorResult,
@@ -86,6 +87,7 @@ from portal.domain.fellowship.entities import (
     GatheringDestination,
     GatheringNextStart,
     GatheringOccurrenceException,
+    GatheringRule,
     GatheringRuleVersion,
     Publication,
     PublicationComment,
@@ -102,6 +104,7 @@ from portal.domain.fellowship.gathering_occurrences import (
     occurrence_matches_rule,
     page_forward_occurrences,
     rule_for_date,
+    rules_from_today,
 )
 from portal.domain.fellowship.gatherings import GatheringRuleError, build_gathering
 from portal.domain.fellowship.notifications import FellowshipNotificationEvent, NotificationType
@@ -138,18 +141,35 @@ from portal.exceptions.responses import BadRequestException, ConflictErrorExcept
 from portal.libs.tracing.distributed_trace import distributed_trace
 
 
-def gathering_to_result(gathering: Optional[Gathering], *, next_start: Optional[GatheringNextStart] = None) -> Optional[GatheringResult]:
+def _destination_result(destination: Optional[GatheringDestination]) -> Optional[GatheringDestinationResult]:
+    if destination is None:
+        return None
+    coordinates = destination.coordinates
+    return GatheringDestinationResult(
+        name=destination.name,
+        address=destination.address,
+        coordinates=None if coordinates is None else GatheringCoordinatesResult(latitude=coordinates.latitude, longitude=coordinates.longitude),
+    )
+
+
+def _rule_result(rule: GatheringRule) -> GatheringRuleResult:
+    return GatheringRuleResult(
+        effective_from=rule.effective_from,
+        time_zone=rule.time_zone,
+        weekday=rule.weekday,
+        start_time=rule.start_time,
+        format=rule.format,
+        destination=_destination_result(rule.destination),
+        online=None if rule.online_url is None else GatheringOnlineResult(url=rule.online_url),
+    )
+
+
+def gathering_to_result(
+    gathering: Optional[Gathering], *, next_start: Optional[GatheringNextStart] = None, rules: Optional[Sequence[GatheringRule]] = None
+) -> Optional[GatheringResult]:
     """The arrangement as members read it, join link included; public reads drop the link."""
     if gathering is None:
         return None
-    destination = None
-    if gathering.destination is not None:
-        coordinates = gathering.destination.coordinates
-        destination = GatheringDestinationResult(
-            name=gathering.destination.name,
-            address=gathering.destination.address,
-            coordinates=None if coordinates is None else GatheringCoordinatesResult(latitude=coordinates.latitude, longitude=coordinates.longitude),
-        )
     next_start_result = None
     if next_start is not None:
         next_start_result = GatheringNextStartResult(
@@ -164,8 +184,9 @@ def gathering_to_result(gathering: Optional[Gathering], *, next_start: Optional[
         starts_at=gathering.starts_at(),
         next_start=next_start_result,
         format=gathering.format,
-        destination=destination,
+        destination=_destination_result(gathering.destination),
         online=None if gathering.online_url is None else GatheringOnlineResult(url=gathering.online_url),
+        rules=None if rules is None else [_rule_result(rule) for rule in rules],
     )
 
 
@@ -263,6 +284,7 @@ class FellowshipPublicationService:
         groups: list[FellowshipGroup],
         *,
         has_prayed: bool,
+        rules: Optional[Sequence[GatheringRule]],
         rsvp_answer: Optional[RsvpAnswer] = None,
         next_start: Optional[GatheringNextStart] = None,
     ) -> PublicationResult:
@@ -295,7 +317,7 @@ class FellowshipPublicationService:
                 answer_note=publication.answer_note,
                 prayer_count=publication.prayer_count if reads_thread else None,
             ),
-            gathering=gathering_to_result(publication.gathering, next_start=next_start),
+            gathering=gathering_to_result(publication.gathering, next_start=next_start, rules=rules),
             rsvp=cls._rsvp_result(publication, reads_thread=reads_thread, answer=rsvp_answer),
             # The own-content path (after a transfer, or while hidden) shows the publication but not its responses.
             comment_count=publication.comment_count if reads_thread else None,
@@ -324,10 +346,28 @@ class FellowshipPublicationService:
         answers = await self._publication_repository.rsvp_answers(membership_id=caller.membership_id, publication_ids=[publication.id])
         return answers.get(publication.id)
 
+    async def _rules_by_publication_id(
+        self, publications: Sequence[Publication], versions_by_id: Optional[dict[UUID, list[GatheringRuleVersion]]] = None
+    ) -> dict[UUID, list[GatheringRule]]:
+        """Each Regular gathering's rules from today onward; other kinds and One-time gatherings have none."""
+        regular = [item for item in publications if item.gathering is not None and item.gathering.schedule == GatheringSchedule.REGULAR]
+        if not regular:
+            return {}
+        if versions_by_id is None:
+            versions_by_id = await self._publication_repository.list_rule_versions_by_publication_ids([item.id for item in regular])
+        now = self._clock()
+        return {item.id: rules_from_today(item.gathering, versions_by_id.get(item.id, []), now=now) for item in regular if item.gathering is not None}
+
     async def _reread(self, caller: FellowshipMember, publication_id: UUID) -> PublicationResult:
         publication, groups = await self._require_readable(caller, publication_id)
+        rules_by_id = await self._rules_by_publication_id([publication])
         return self._result(
-            caller, publication, groups, has_prayed=await self._has_prayed(caller, publication), rsvp_answer=await self._rsvp_answer(caller, publication)
+            caller,
+            publication,
+            groups,
+            has_prayed=await self._has_prayed(caller, publication),
+            rules=rules_by_id.get(publication.id),
+            rsvp_answer=await self._rsvp_answer(caller, publication),
         )
 
     # --- Parsing ---------------------------------------------------------------------------
@@ -563,9 +603,18 @@ class FellowshipPublicationService:
         answers = await self._publication_repository.rsvp_answers(
             membership_id=caller.membership_id, publication_ids=[item.id for item, _ in page_entries if item.is_one_time_gathering]
         )
+        rules_by_id = await self._rules_by_publication_id([item for item, _ in page_entries], versions_by_id)
         return PublicationPageResult(
             items=[
-                self._result(caller, item, self._audience_groups(item, groups_by_id), has_prayed=False, rsvp_answer=answers.get(item.id), next_start=resolved)
+                self._result(
+                    caller,
+                    item,
+                    self._audience_groups(item, groups_by_id),
+                    has_prayed=False,
+                    rules=rules_by_id.get(item.id),
+                    rsvp_answer=answers.get(item.id),
+                    next_start=resolved,
+                )
                 for item, resolved in page_entries
             ],
             page=query.page,
@@ -609,9 +658,17 @@ class FellowshipPublicationService:
         answers = await self._publication_repository.rsvp_answers(
             membership_id=caller.membership_id, publication_ids=[item.id for item in items if item.is_one_time_gathering]
         )
+        rules_by_id = await self._rules_by_publication_id(items)
         return PublicationPageResult(
             items=[
-                self._result(caller, item, self._audience_groups(item, groups_by_id), has_prayed=item.id in prayed, rsvp_answer=answers.get(item.id))
+                self._result(
+                    caller,
+                    item,
+                    self._audience_groups(item, groups_by_id),
+                    has_prayed=item.id in prayed,
+                    rules=rules_by_id.get(item.id),
+                    rsvp_answer=answers.get(item.id),
+                )
                 for item in items
             ],
             page=query.page,
@@ -671,7 +728,9 @@ class FellowshipPublicationService:
             self._notify(NotificationType.ANNOUNCEMENT_PUBLISHED, actor=caller, publication=publication)
         elif publication.is_one_time_gathering:
             self._notify(NotificationType.GATHERING_PUBLISHED, actor=caller, publication=publication)
-        return self._result(caller, publication, groups, has_prayed=False)
+        # A new publication has no dated rules yet.
+        rules_by_id = await self._rules_by_publication_id([publication], versions_by_id={})
+        return self._result(caller, publication, groups, has_prayed=False, rules=rules_by_id.get(publication.id))
 
     @distributed_trace()
     async def edit(self, *, auth_user_id: UUID, command: EditPublicationCommand) -> PublicationResult:
@@ -818,7 +877,7 @@ class FellowshipPublicationService:
         self._refuse_non_prayer(publication)
         self._require_thread(caller, publication, groups)
         if await self._has_prayed(caller, publication):
-            return self._result(caller, publication, groups, has_prayed=True)
+            return self._result(caller, publication, groups, has_prayed=True, rules=None)
         self._refuse_hidden(publication)
         self._refuse_archived(groups)
         if publication.prayer_outcome == PrayerOutcome.ANSWERED:
@@ -1171,13 +1230,16 @@ class FellowshipPublicationService:
         return fellowship, publication
 
     @classmethod
-    def _public_gathering(cls, gathering: Optional[Gathering]) -> Optional[GatheringResult]:
-        """The arrangement without its join link: a meeting link (often with a passcode) is for members only."""
-        result = gathering_to_result(gathering)
-        return None if result is None else result.model_copy(update={"online": None})
+    def _public_gathering(cls, gathering: Optional[Gathering], rules: Optional[Sequence[GatheringRule]]) -> Optional[GatheringResult]:
+        """The arrangement and its rules without join links: a meeting link (often with a passcode) is for members only."""
+        result = gathering_to_result(gathering, rules=rules)
+        if result is None:
+            return None
+        public_rules = None if result.rules is None else [rule.model_copy(update={"online": None}) for rule in result.rules]
+        return result.model_copy(update={"online": None, "rules": public_rules})
 
     @classmethod
-    def _public_result(cls, fellowship: Fellowship, publication: Publication) -> PublicPublicationResult:
+    def _public_result(cls, fellowship: Fellowship, publication: Publication, rules: Optional[Sequence[GatheringRule]]) -> PublicPublicationResult:
         """Built field by field from what is safe to show anyone, so nothing internal can slip through by default."""
         return PublicPublicationResult(
             id=publication.id,
@@ -1189,7 +1251,7 @@ class FellowshipPublicationService:
             is_pinned=publication.pinned_at is not None,
             created_at=publication.created_at,
             edited_at=publication.edited_at,
-            gathering=cls._public_gathering(publication.gathering),
+            gathering=cls._public_gathering(publication.gathering, rules),
         )
 
     @classmethod
@@ -1208,8 +1270,9 @@ class FellowshipPublicationService:
         items, total = await self._publication_repository.list_public(
             fellowship_id=query.fellowship_id, kind=kind, gathering_schedule=schedule, page=query.page, page_size=query.page_size
         )
+        rules_by_id = await self._rules_by_publication_id(items)
         return PublicPublicationPageResult(
-            items=[self._public_result(fellowship, item) for item in items],
+            items=[self._public_result(fellowship, item, rules_by_id.get(item.id)) for item in items],
             page=query.page,
             page_size=query.page_size,
             total=total,
@@ -1219,7 +1282,8 @@ class FellowshipPublicationService:
     @distributed_trace()
     async def get_public_publication(self, *, fellowship_id: UUID, publication_id: UUID) -> PublicPublicationResult:
         fellowship, publication = await self._require_public(fellowship_id, publication_id)
-        return self._public_result(fellowship, publication)
+        rules_by_id = await self._rules_by_publication_id([publication])
+        return self._public_result(fellowship, publication, rules_by_id.get(publication.id))
 
     @distributed_trace()
     async def list_public_occurrences(self, *, query: OccurrenceListQuery) -> OccurrenceListResult:

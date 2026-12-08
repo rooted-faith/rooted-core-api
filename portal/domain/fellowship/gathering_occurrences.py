@@ -15,6 +15,7 @@ from portal.domain.fellowship.entities import (
     GatheringDestination,
     GatheringNextStart,
     GatheringOccurrenceException,
+    GatheringRule,
     GatheringRuleVersion,
 )
 from portal.domain.fellowship.gatherings import GatheringRuleError, build_gathering, require_existing_local_time, resolve_time_zone
@@ -204,6 +205,41 @@ def page_forward_occurrences(
     page = sorted(by_original.values(), key=lambda item: item.original_date)[:limit]
     next_after = page[-1].original_date if len(page) == limit else None
     return page, next_after
+
+
+def rules_from_today(base: Gathering, versions: Sequence[GatheringRuleVersion], *, now: datetime) -> list[GatheringRule]:
+    """The rule in force today, then every later rule by effective date (ROO-231).
+
+    "Today" is the calendar date in the series-starting arrangement's zone, the same one occurrence paging uses.
+    """
+    if base.schedule != GatheringSchedule.REGULAR or base.weekday is None:
+        raise GatheringRuleError("Only a Regular gathering has dated weekly rules")
+    today = now.astimezone(ZoneInfo(base.time_zone)).date()
+    in_force = GatheringRule(
+        effective_from=None,
+        time_zone=base.time_zone,
+        weekday=base.weekday,
+        start_time=base.start_time,
+        format=base.format,
+        destination=base.destination,
+        online_url=base.online_url,
+    )
+    later: list[GatheringRule] = []
+    for version in _sorted_versions(versions):
+        rule = GatheringRule(
+            effective_from=version.effective_from,
+            time_zone=version.time_zone,
+            weekday=version.weekday,
+            start_time=version.start_time,
+            format=version.format,
+            destination=version.destination,
+            online_url=version.online_url,
+        )
+        if version.effective_from <= today:
+            in_force = rule
+        else:
+            later.append(rule)
+    return [in_force, *later]
 
 
 def conflicting_future_rule(versions: Sequence[GatheringRuleVersion], effective_from: date) -> Optional[GatheringRuleVersion]:

@@ -1,6 +1,6 @@
 # Fellowship publications: HTTP contract
 
-Contract for Posts, Shares, Announcements, Prayer requests, and Gatherings with explicit audiences, and for prayer, RSVPs, and comments on them ([ADR 0017](../adr/0017-fellowship-and-group-boundaries.md), ROO-131, ROO-133, ROO-135, ROO-137), and for public publishing with anonymous reduced reads (ROO-139). Reporting and platform moderation are in [fellowship-reports.md](fellowship-reports.md) (ROO-145). The Flutter lists, composers, and homepage summaries (ROO-132), the Prayer wall and comment journeys (ROO-134), the gathering journeys (ROO-136), the public publishing and anonymous reading journeys (ROO-140), and the API specification in `rooted-docs` depend on this page. Persistence rollout steps are in [docs/migrations/roo-131-fellowship-publications-checklist.md](../migrations/roo-131-fellowship-publications-checklist.md), [docs/migrations/roo-133-fellowship-prayer-comments-checklist.md](../migrations/roo-133-fellowship-prayer-comments-checklist.md), [docs/migrations/roo-135-fellowship-gatherings-checklist.md](../migrations/roo-135-fellowship-gatherings-checklist.md), [docs/migrations/roo-137-gathering-occurrence-changes-checklist.md](../migrations/roo-137-gathering-occurrence-changes-checklist.md), and [docs/migrations/roo-139-public-publications-checklist.md](../migrations/roo-139-public-publications-checklist.md). Group membership, transfer, and archive are in [fellowship-groups.md](fellowship-groups.md); leaving and removal are in [fellowship-departure.md](fellowship-departure.md).
+Contract for Posts, Shares, Announcements, Prayer requests, and Gatherings with explicit audiences, and for prayer, RSVPs, and comments on them ([ADR 0017](../adr/0017-fellowship-and-group-boundaries.md), ROO-131, ROO-133, ROO-135, ROO-137, ROO-231), and for public publishing with anonymous reduced reads (ROO-139). Reporting and platform moderation are in [fellowship-reports.md](fellowship-reports.md) (ROO-145). The Flutter lists, composers, and homepage summaries (ROO-132), the Prayer wall and comment journeys (ROO-134), the gathering journeys (ROO-136), the public publishing and anonymous reading journeys (ROO-140), and the API specification in `rooted-docs` depend on this page. Persistence rollout steps are in [docs/migrations/roo-131-fellowship-publications-checklist.md](../migrations/roo-131-fellowship-publications-checklist.md), [docs/migrations/roo-133-fellowship-prayer-comments-checklist.md](../migrations/roo-133-fellowship-prayer-comments-checklist.md), [docs/migrations/roo-135-fellowship-gatherings-checklist.md](../migrations/roo-135-fellowship-gatherings-checklist.md), [docs/migrations/roo-137-gathering-occurrence-changes-checklist.md](../migrations/roo-137-gathering-occurrence-changes-checklist.md), and [docs/migrations/roo-139-public-publications-checklist.md](../migrations/roo-139-public-publications-checklist.md). Group membership, transfer, and archive are in [fellowship-groups.md](fellowship-groups.md); leaving and removal are in [fellowship-departure.md](fellowship-departure.md).
 
 Every route needs a signed-in End user (`Authorization: Bearer …`), except the [public reads](#public-reads-no-sign-in), which need none. Responses are camelCase JSON with no `data` wrapper. Requests may use snake_case. The author is always the caller; no request carries an author, role, or actor.
 
@@ -82,6 +82,13 @@ Every route needs a signed-in End user (`Authorization: Bearer …`), except the
   - `restore`: remove the exception, bringing the original occurrence back. Restoring an occurrence that has no exception is `400 FELLOWSHIP_INVALID_OCCURRENCE_CHANGE`.
   - The `originalDate` must be an original occurrence under the current rules, or already carry an exception; otherwise `404 FELLOWSHIP_OCCURRENCE_NOT_FOUND`. An override follows the same format/location rules as any arrangement (`400 FELLOWSHIP_INVALID_GATHERING` otherwise).
 - **A dated rule change** (organizer only) sets a new weekly arrangement from an inclusive local `effectiveFrom` onward: earlier dates keep the earlier rule, later dates use the new one. Exceptions are never dropped: an exception whose `originalDate` is on or after `effectiveFrom` is reported in `preservedExceptions` and survives the change. A rule change whose `effectiveFrom` is on or before an existing later rule's date is `409 FELLOWSHIP_CONFLICTING_GATHERING_RULE`.
+- **Rules on every read (ROO-231).** Every read of a Regular gathering (get, both list orders, the publish/edit/RSVP responses, and the public copy) carries `gathering.rules`, so a client never rebuilds rules from occurrences (an occurrence carries no effective date, and an exception hides the rule it overrides):
+  - `rules[0]` is the rule in force **today** in the gathering's time zone (the series-starting `timeZone`, the same "today" `…/gathering/occurrences` pages from). Its `effectiveFrom` is the local date it took effect, or `null` when it is the series-starting arrangement.
+  - Later items are the scheduled future rules, ordered by `effectiveFrom`. Rules that stopped applying before today are left out.
+  - Each item carries its own `timeZone`, `weekday`, `startTime`, `format`, `destination`, and `online`, with the same meaning as the arrangement.
+  - The top-level arrangement fields keep their meaning: they are the **series-starting** arrangement, not the rule in force. An edit that sends them back unchanged still passes the `FELLOWSHIP_USE_GATHERING_CHANGE` check. Show the rule in force (and the next scheduled change) from `rules`; prefill a further rule change from the **last** `rules` item.
+  - **Earliest allowed `effective_from`** for a new rule change: the day after the last `rules` item's `effectiveFrom`. Anything on or before it is `409 FELLOWSHIP_CONFLICTING_GATHERING_RULE`. When the last item's `effectiveFrom` is `null` (no dated rule exists yet), no date conflicts; a client should still offer today or later in the gathering's time zone.
+  - `rules` is `null` for One-time gatherings; `gathering` itself is `null` for every other kind.
 - **Preview then apply.** Each change has a `…/preview` route and an apply route that return the **same** `GatheringChangePreview` shape (`before`, `after`, `preservedExceptions`), so a client can confirm what it previewed is what persisted. Preview saves nothing; apply persists the exception or rule version. The preview window is `previewWeeks` weeks from the change (default 8, maximum 26) for a rule change, and the affected weeks for an occurrence change.
 - **Only Regular gatherings** have occurrences and dated rules. These routes on a One-time gathering (or any other kind) answer `400 FELLOWSHIP_NOT_A_REGULAR_GATHERING`.
 - **RSVP (One-time only).** `PUT …/rsvp` with `attending`, `uncertain`, or `unavailable`. Each End user has **one current answer**: a new answer replaces the previous one (unique per person and gathering in the database), and repeating the same answer changes nothing. There is no "clear my answer" yet.
@@ -91,7 +98,7 @@ Every route needs a signed-in End user (`Authorization: Bearer …`), except the
   - A **One-time** gathering counts when its `startsAt` is now or later; past ones are excluded.
   - A **Regular** gathering counts by its earliest non-cancelled effective occurrence (dated rules and exceptions applied, the same rules as `…/gathering/occurrences`) whose start instant falls within the **52-week** look-ahead from now; a Regular gathering whose occurrences are all cancelled within that 52-week look-ahead is excluded.
   - Each item in `order=next_start` populates `gathering.nextStart` (`startDate`, `startTime`, `timeZone`, `startsAt`) with that effective next start, so clients can render "next on Fri 12 Dec" without a second request per Gathering. On publish-order lists, single-publication reads, and public reads, `gathering.nextStart` is `null`.
-- **Public representation.** A public Gathering's public copy carries `gathering` (schedule, time zone, format, destination) as members see it, plus its occurrences for a Regular gathering, but **never the online join link**: `online` is always `null` there, while `format` still says `online` or `hybrid`. A join link (often with a passcode) is for members only. `rsvp`, comments, and every count are omitted too (see [Public reads](#public-reads-no-sign-in)).
+- **Public representation.** A public Gathering's public copy carries `gathering` (schedule, time zone, format, destination, and `rules`) as members see it, plus its occurrences for a Regular gathering, but **never the online join link**: `online` is always `null` there, at the top level and in every `rules` item, while `format` still says `online` or `hybrid`. A join link (often with a passcode) is for members only. `rsvp`, comments, and every count are omitted too (see [Public reads](#public-reads-no-sign-in)).
 
 ### Comments and Encouragements
 
@@ -175,7 +182,8 @@ A One-time gathering (hybrid, with coordinates):
     "nextStart": null,
     "format": "hybrid",
     "destination": {"name": "Grace Church", "address": "1 Main St, Taipei", "coordinates": {"latitude": 25.033, "longitude": 121.5654}},
-    "online": {"url": "https://meet.example.com/abc"}
+    "online": {"url": "https://meet.example.com/abc"},
+    "rules": null
   },
   "rsvp": {"counts": {"attending": 5, "uncertain": 1, "unavailable": 2}, "viewerAnswer": "attending"},
   "commentCount": 0,
@@ -199,14 +207,18 @@ A Regular gathering (in person, address not resolved to coordinates):
     "nextStart": {"startDate": "2026-12-12", "startTime": "20:00", "timeZone": "Asia/Taipei", "startsAt": "2026-12-12T12:00:00Z"},
     "format": "in_person",
     "destination": {"name": null, "address": "Back room, 3F, 1 Main St", "coordinates": null},
-    "online": null
+    "online": null,
+    "rules": [
+      {"effectiveFrom": null, "timeZone": "Asia/Taipei", "weekday": "friday", "startTime": "19:30", "format": "in_person", "destination": {"name": null, "address": "Back room, 3F, 1 Main St", "coordinates": null}, "online": null},
+      {"effectiveFrom": "2027-01-02", "timeZone": "Asia/Taipei", "weekday": "saturday", "startTime": "10:00", "format": "hybrid", "destination": {"name": "Grace Church", "address": "1 Main St, Taipei", "coordinates": null}, "online": {"url": "https://meet.example.com/abc"}}
+    ]
   },
   "rsvp": null,
   "viewer": {"canRsvp": false}
 }
 ```
 
-(Other fields as above. `nextStart` is shown here as returned by `order=next_start` — e.g. a Friday gathering rescheduled onto Saturday `2026-12-12` at `20:00` — and is `null` on publish-order lists, single-publication reads, and public reads.)
+(Other fields as above. `nextStart` is shown here as returned by `order=next_start` — e.g. a Friday gathering rescheduled onto Saturday `2026-12-12` at `20:00` — and is `null` on publish-order lists, single-publication reads, and public reads. `rules` is shown on 2026-12-08 after a rule change from `2027-01-02`: the series-starting Friday rule is still in force, and the next rule change may take effect from `2027-01-03` at the earliest.)
 
 **Effective occurrence** (one weekly meeting after dated rules and exceptions):
 
@@ -445,7 +457,7 @@ The body replaces all three fields. Unknown fields are refused (`422`), includin
 }
 ```
 
-- `effective_from` is the inclusive local date the new weekly rule takes effect. `weekday`, `start_time`, `time_zone`, `format`, `destination`, and `online` are the new arrangement (same validation as publishing). `preview_weeks` is optional, 1–26 (default 8). Unknown fields are refused (`422`).
+- `effective_from` is the inclusive local date the new weekly rule takes effect. It must be later than the last `gathering.rules` item's `effectiveFrom` (see [Gatherings](#gatherings)); the next read shows the new rule in `gathering.rules` with this `effectiveFrom`. `weekday`, `start_time`, `time_zone`, `format`, `destination`, and `online` are the new arrangement (same validation as publishing). `preview_weeks` is optional, 1–26 (default 8). Unknown fields are refused (`422`).
 
 ### List comments
 
@@ -486,11 +498,11 @@ All under `/api/v1/public/fellowships/{fellowship_id}`. No `Authorization` heade
   "isPinned": false,
   "createdAt": "2026-11-28T12:00:00Z",
   "editedAt": null,
-  "gathering": {/* the member Publication's gathering, with "online": null */}
+  "gathering": {/* the member Publication's gathering, with "online": null at the top level and in every "rules" item */}
 }
 ```
 
-- `kind` is `post`, `announcement`, or `gathering`. `gathering` is `null` for every kind but `gathering`. Its `online` is always `null`, even for `online` and `hybrid` gatherings; show "online — ask the organizer" or similar instead of a link.
+- `kind` is `post`, `announcement`, or `gathering`. `gathering` is `null` for every kind but `gathering`. Its `online` (and each `rules[].online`) is always `null`, even for `online` and `hybrid` gatherings; show "online — ask the organizer" or similar instead of a link.
 - `author` is `null` once the author's account is deleted ([account-deletion.md](account-deletion.md)); `displayName` may be `null`.
 
 **Public publication page**: `{"items": [/* Public publication */], "page": 0, "pageSize": 20, "total": 1, "totalPages": 1}`, pinned first, then newest.
