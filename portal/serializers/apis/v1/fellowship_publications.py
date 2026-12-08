@@ -152,6 +152,19 @@ class OnlineResponse(BaseModel):
     url: str
 
 
+class GatheringNextStartResponse(BaseModel):
+    """When a Gathering next starts, populated when listing with `order=next_start`."""
+
+    start_date: date = Field(..., serialization_alias="startDate", description="Effective local date in timeZone")
+    start_time: time = Field(..., serialization_alias="startTime", description="Effective local HH:MM in timeZone")
+    time_zone: str = Field(..., serialization_alias="timeZone")
+    starts_at: datetime = Field(..., serialization_alias="startsAt", description="Effective start instant (UTC)")
+
+    @field_serializer("start_time")
+    def _minutes(self, value: time) -> str:
+        return value.strftime("%H:%M")
+
+
 class GatheringResponse(BaseModel):
     schedule: str = Field(..., description="regular | one_time")
     time_zone: str = Field(..., serialization_alias="timeZone")
@@ -159,6 +172,9 @@ class GatheringResponse(BaseModel):
     start_date: Optional[date] = Field(default=None, serialization_alias="startDate", description="one_time only: local date in timeZone")
     start_time: time = Field(..., serialization_alias="startTime", description="Local HH:MM in timeZone")
     starts_at: Optional[datetime] = Field(default=None, serialization_alias="startsAt", description="one_time only: the start instant (UTC)")
+    next_start: Optional[GatheringNextStartResponse] = Field(
+        default=None, serialization_alias="nextStart", description="Populated when listing with order=next_start (effective next start); null otherwise"
+    )
     format: str = Field(..., description="in_person | online | hybrid")
     destination: Optional[DestinationResponse] = None
     online: Optional[OnlineResponse] = None

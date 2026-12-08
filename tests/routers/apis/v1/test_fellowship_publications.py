@@ -126,6 +126,22 @@ class StubPublications:
         items.sort(key=lambda item: (item.pinned_at is None, -(item.pinned_at or START).timestamp(), -item.created_at.timestamp()))
         return [self._with_author(item) for item in items[page * page_size : (page + 1) * page_size]], len(items)
 
+    async def list_readable_gatherings(
+        self, *, reader: PublicationReader, pinned, gathering_schedule=None, audience_scope=None, audience_group_id=None, own: bool = False
+    ) -> list[Publication]:
+        items, _ = await self.list_readable(
+            reader=reader,
+            kind=PublicationKind.GATHERING,
+            pinned=pinned,
+            page=0,
+            page_size=max(len(self.rows), 1),
+            gathering_schedule=gathering_schedule,
+            audience_scope=audience_scope,
+            audience_group_id=audience_group_id,
+            own=own,
+        )
+        return items
+
     async def list_public(self, *, fellowship_id: UUID, kind, gathering_schedule, page: int, page_size: int):
         """Mirrors the public-read SQL: active, public, Fellowship-wide, publicly publishable kinds only."""
         items = [
@@ -165,8 +181,14 @@ class StubPublications:
     async def list_rule_versions(self, publication_id: UUID) -> list[GatheringRuleVersion]:
         return sorted(self.rule_versions.get(publication_id, []), key=lambda item: item.effective_from)
 
+    async def list_rule_versions_by_publication_ids(self, publication_ids: list[UUID]) -> dict[UUID, list[GatheringRuleVersion]]:
+        return {pid: await self.list_rule_versions(pid) for pid in publication_ids if pid in self.rule_versions}
+
     async def list_occurrence_exceptions(self, publication_id: UUID) -> list[GatheringOccurrenceException]:
         return [self.occurrence_exceptions[publication_id][key] for key in sorted(self.occurrence_exceptions.get(publication_id, {}))]
+
+    async def list_occurrence_exceptions_by_publication_ids(self, publication_ids: list[UUID]) -> dict[UUID, list[GatheringOccurrenceException]]:
+        return {pid: await self.list_occurrence_exceptions(pid) for pid in publication_ids if pid in self.occurrence_exceptions}
 
     async def insert_rule_version(self, *, publication_id: UUID, fellowship_id: UUID, version: GatheringRuleVersion) -> None:
         self.rule_versions.setdefault(publication_id, []).append(version)
@@ -268,7 +290,9 @@ class World(LifecycleWorld):
         response = await get_publication(fellowship_id=self.fellowship_id, publication_id=UUID(publication_id), publication_service=self.publication_service)
         return response.model_dump(mode="json", by_alias=True)
 
-    async def feed(self, actor: EndUser, *, kind=None, pinned=None, gathering_schedule=None, scope=None, group_id=None, own=None, page=0, page_size=20) -> dict:
+    async def feed(
+        self, actor: EndUser, *, kind=None, pinned=None, gathering_schedule=None, scope=None, group_id=None, own=None, order=None, page=0, page_size=20
+    ) -> dict:
         self.act_as(actor)
         response = await list_publications(
             fellowship_id=self.fellowship_id,
@@ -278,6 +302,7 @@ class World(LifecycleWorld):
             scope=scope,
             group_id=None if group_id is None else UUID(str(group_id)),
             own=own,
+            order=order,
             page=page,
             page_size=page_size,
             publication_service=self.publication_service,

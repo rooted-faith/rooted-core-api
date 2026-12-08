@@ -328,3 +328,44 @@ async def test_dated_rule_versions_and_occurrence_exceptions_round_trip(committe
     await repo.delete_occurrence_exception(publication_id=gathering_id, original_date=date(2026, 12, 11))
     await committed.session.commit()
     assert await repo.list_occurrence_exceptions(gathering_id) == []
+
+
+@pytest.mark.asyncio
+async def test_next_start_order_batches_rules_and_exceptions_on_real_postgres(committed) -> None:
+    """ROO-228 persistence seam: batch rule/exception loading and upcoming-first paging on PostgreSQL."""
+    missing = await committed.session.fetchval(
+        "SELECT to_regclass('fellowship.gathering_rule_version') IS NULL OR to_regclass('fellowship.gathering_occurrence_exception') IS NULL"
+    )
+    if missing:
+        pytest.skip("ROO-137 schema is not migrated yet (docs/migrations/roo-137-gathering-occurrence-changes-checklist.md)")
+
+    from portal.application.fellowship.commands import OccurrenceChangeCommand
+
+    owner = await committed.fellowship_with_owner()
+    # Past one-time (excluded), far one-time (2099-07-04), and a Regular Friday gathering.
+    await as_request(committed, organize(committed, owner, one_time(start_date=date(2020, 1, 1))))
+    far_id = await as_request(committed, organize(committed, owner, one_time(start_date=date(2099, 7, 4), start_time=time(10, 0))))
+    regular_id = await as_request(committed, organize(committed, owner, weekly(weekday="friday", start_time=time(19, 30))))
+
+    # Reschedule one future Friday occurrence so batch exception loading is exercised end-to-end.
+    async def list_next(services):
+        return await services.publications.list_publications(
+            auth_user_id=owner.auth_user_id, query=PublicationListQuery(fellowship_id=committed.fellowship_id, kind="gathering", order="next_start")
+        )
+
+    before = await as_request(committed, list_next)
+    assert [item.id for item in before.items] == [regular_id, far_id]
+    assert before.items[0].gathering is not None and before.items[0].gathering.next_start is not None
+    first_friday = before.items[0].gathering.next_start.start_date
+
+    async def cancel_first(services):
+        await services.publications.apply_occurrence_change(
+            auth_user_id=owner.auth_user_id,
+            command=OccurrenceChangeCommand(fellowship_id=committed.fellowship_id, publication_id=regular_id, original_date=first_friday, action="cancel"),
+        )
+
+    await as_request(committed, cancel_first)
+    after = await as_request(committed, list_next)
+    assert [item.id for item in after.items] == [regular_id, far_id]
+    assert after.items[0].gathering is not None and after.items[0].gathering.next_start is not None
+    assert after.items[0].gathering.next_start.start_date > first_friday

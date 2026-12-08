@@ -40,6 +40,7 @@ from portal.application.fellowship.results import (
     GatheringChangePreviewResult,
     GatheringCoordinatesResult,
     GatheringDestinationResult,
+    GatheringNextStartResult,
     GatheringOnlineResult,
     GatheringResult,
     OccurrenceListResult,
@@ -70,6 +71,7 @@ from portal.domain.fellowship.constants import (
     OccurrenceChangeAction,
     PrayerOutcome,
     PublicationKind,
+    PublicationOrder,
     PublicationStatus,
     PublicationVisibility,
     RsvpAnswer,
@@ -82,6 +84,7 @@ from portal.domain.fellowship.entities import (
     Gathering,
     GatheringCoordinates,
     GatheringDestination,
+    GatheringNextStart,
     GatheringOccurrenceException,
     GatheringRuleVersion,
     Publication,
@@ -95,6 +98,7 @@ from portal.domain.fellowship.gathering_occurrences import (
     conflicting_future_rule,
     expand_occurrences,
     local_today,
+    next_gathering_start,
     occurrence_matches_rule,
     page_forward_occurrences,
     rule_for_date,
@@ -134,7 +138,7 @@ from portal.exceptions.responses import BadRequestException, ConflictErrorExcept
 from portal.libs.tracing.distributed_trace import distributed_trace
 
 
-def gathering_to_result(gathering: Optional[Gathering]) -> Optional[GatheringResult]:
+def gathering_to_result(gathering: Optional[Gathering], *, next_start: Optional[GatheringNextStart] = None) -> Optional[GatheringResult]:
     """The arrangement as members read it, join link included; public reads drop the link."""
     if gathering is None:
         return None
@@ -146,6 +150,11 @@ def gathering_to_result(gathering: Optional[Gathering]) -> Optional[GatheringRes
             address=gathering.destination.address,
             coordinates=None if coordinates is None else GatheringCoordinatesResult(latitude=coordinates.latitude, longitude=coordinates.longitude),
         )
+    next_start_result = None
+    if next_start is not None:
+        next_start_result = GatheringNextStartResult(
+            start_date=next_start.start_date, start_time=next_start.start_time, time_zone=next_start.time_zone, starts_at=next_start.starts_at
+        )
     return GatheringResult(
         schedule=gathering.schedule,
         time_zone=gathering.time_zone,
@@ -153,6 +162,7 @@ def gathering_to_result(gathering: Optional[Gathering]) -> Optional[GatheringRes
         start_date=gathering.start_date,
         start_time=gathering.start_time,
         starts_at=gathering.starts_at(),
+        next_start=next_start_result,
         format=gathering.format,
         destination=destination,
         online=None if gathering.online_url is None else GatheringOnlineResult(url=gathering.online_url),
@@ -247,7 +257,14 @@ class FellowshipPublicationService:
 
     @classmethod
     def _result(
-        cls, caller: FellowshipMember, publication: Publication, groups: list[FellowshipGroup], *, has_prayed: bool, rsvp_answer: Optional[RsvpAnswer] = None
+        cls,
+        caller: FellowshipMember,
+        publication: Publication,
+        groups: list[FellowshipGroup],
+        *,
+        has_prayed: bool,
+        rsvp_answer: Optional[RsvpAnswer] = None,
+        next_start: Optional[GatheringNextStart] = None,
     ) -> PublicationResult:
         reads_thread = can_read_responses(caller, publication, groups)
         author = None
@@ -278,7 +295,7 @@ class FellowshipPublicationService:
                 answer_note=publication.answer_note,
                 prayer_count=publication.prayer_count if reads_thread else None,
             ),
-            gathering=gathering_to_result(publication.gathering),
+            gathering=gathering_to_result(publication.gathering, next_start=next_start),
             rsvp=cls._rsvp_result(publication, reads_thread=reads_thread, answer=rsvp_answer),
             # The own-content path (after a transfer, or while hidden) shows the publication but not its responses.
             comment_count=publication.comment_count if reads_thread else None,
@@ -493,13 +510,88 @@ class FellowshipPublicationService:
             audience_scope = AudienceScope.GROUPS
         return audience_scope, audience_group_id, bool(query.own)
 
+    @staticmethod
+    def _parse_order(value: Optional[str], kind: Optional[PublicationKind]) -> PublicationOrder:
+        if value is None:
+            return PublicationOrder.PUBLISHED
+        try:
+            order = PublicationOrder(value)
+        except ValueError as exc:
+            raise BadRequestException(detail="order must be published or next_start", error_code=FellowshipErrorCode.INVALID_PUBLICATION_FILTER.value) from exc
+        if order == PublicationOrder.NEXT_START and kind is not None and kind != PublicationKind.GATHERING:
+            raise BadRequestException(
+                detail="order=next_start applies to Gatherings only (use kind=gathering or omit kind)",
+                error_code=FellowshipErrorCode.INVALID_PUBLICATION_FILTER.value,
+            )
+        return order
+
+    async def _list_upcoming_gatherings(
+        self,
+        *,
+        caller: FellowshipMember,
+        query: PublicationListQuery,
+        schedule: Optional[GatheringSchedule],
+        groups_by_id: dict[UUID, FellowshipGroup],
+        audience_scope: Optional[AudienceScope],
+        audience_group_id: Optional[UUID],
+        own: bool,
+    ) -> PublicationPageResult:
+        gatherings = await self._publication_repository.list_readable_gatherings(
+            reader=publication_reader(caller, list(groups_by_id.values())),
+            pinned=query.pinned,
+            gathering_schedule=schedule,
+            audience_scope=audience_scope,
+            audience_group_id=audience_group_id,
+            own=own,
+        )
+        regular_ids = [item.id for item in gatherings if item.gathering is not None and item.gathering.schedule == GatheringSchedule.REGULAR]
+        versions_by_id = await self._publication_repository.list_rule_versions_by_publication_ids(regular_ids)
+        exceptions_by_id = await self._publication_repository.list_occurrence_exceptions_by_publication_ids(regular_ids)
+
+        now = self._clock()
+        ranked: list[tuple[Publication, GatheringNextStart]] = []
+        for item in gatherings:
+            if item.gathering is None:
+                continue
+            resolved = next_gathering_start(item.gathering, versions_by_id.get(item.id, []), exceptions_by_id.get(item.id, []), now=now)
+            if resolved is not None:
+                ranked.append((item, resolved))
+
+        ranked.sort(key=lambda pair: (pair[1].starts_at, pair[0].created_at, pair[0].id))
+        total = len(ranked)
+        page_entries = ranked[query.page * query.page_size : (query.page + 1) * query.page_size]
+        answers = await self._publication_repository.rsvp_answers(
+            membership_id=caller.membership_id, publication_ids=[item.id for item, _ in page_entries if item.is_one_time_gathering]
+        )
+        return PublicationPageResult(
+            items=[
+                self._result(caller, item, self._audience_groups(item, groups_by_id), has_prayed=False, rsvp_answer=answers.get(item.id), next_start=resolved)
+                for item, resolved in page_entries
+            ],
+            page=query.page,
+            page_size=query.page_size,
+            total=total,
+            total_pages=(total + query.page_size - 1) // query.page_size,
+        )
+
     @distributed_trace()
     async def list_publications(self, *, auth_user_id: UUID, query: PublicationListQuery) -> PublicationPageResult:
         caller = await self._require_member(auth_user_id=auth_user_id, fellowship_id=query.fellowship_id)
         kind = None if query.kind is None else self._parse_kind(query.kind)
         schedule = None if query.gathering_schedule is None else self._parse_schedule(query.gathering_schedule)
+        order = self._parse_order(query.order, kind)
         groups_by_id = await self._groups_by_id(query.fellowship_id)
         audience_scope, audience_group_id, own = self._parse_list_filters(query, groups_by_id)
+        if order == PublicationOrder.NEXT_START:
+            return await self._list_upcoming_gatherings(
+                caller=caller,
+                query=query,
+                schedule=schedule,
+                groups_by_id=groups_by_id,
+                audience_scope=audience_scope,
+                audience_group_id=audience_group_id,
+                own=own,
+            )
         items, total = await self._publication_repository.list_readable(
             reader=publication_reader(caller, list(groups_by_id.values())),
             kind=kind,

@@ -87,7 +87,10 @@ Every route needs a signed-in End user (`Authorization: Bearer …`), except the
 - **RSVP (One-time only).** `PUT …/rsvp` with `attending`, `uncertain`, or `unavailable`. Each End user has **one current answer**: a new answer replaces the previous one (unique per person and gathering in the database), and repeating the same answer changes nothing. There is no "clear my answer" yet.
   - Who may answer: anyone who may comment (below). Hidden: `409 FELLOWSHIP_PUBLICATION_HIDDEN`. Any archived audience Group: `409 FELLOWSHIP_GROUP_ARCHIVED`. The own-content path: `403 FELLOWSHIP_PERMISSION_DENIED`.
   - An answer belongs to the membership it was given under, like authorship. `rsvp.counts` counts answers whose membership is still active: someone who leaves stops counting, and rejoining does **not** bring their old answer back (`viewerAnswer` is `null` until they answer again). Someone transferred to another Group keeps their answer in the count, though they can no longer read the gathering. `counts` is `null` on the own-content path. `rsvp.viewerAnswer` is the caller's own answer. **No route lists who answered.**
-- **Lists.** `GET …/publications?kind=gathering` lists Gatherings; `gathering_schedule=regular` or `one_time` narrows to one schedule (and implies Gatherings). Order is the shared one (pinned first, then newest).
+- **Lists.** `GET …/publications?kind=gathering` lists Gatherings; `gathering_schedule=regular` or `one_time` narrows to one schedule (and implies Gatherings). Default order (`order=published`) is the shared one (pinned first, then newest). Pass `order=next_start` to list upcoming Gatherings soonest-first by their next start instant in UTC (ties broken by `createdAt` ascending, then `id` ascending):
+  - A **One-time** gathering counts when its `startsAt` is now or later; past ones are excluded.
+  - A **Regular** gathering counts by its earliest non-cancelled effective occurrence (dated rules and exceptions applied, the same rules as `…/gathering/occurrences`) whose start instant falls within the **52-week** look-ahead from now; a Regular gathering whose occurrences are all cancelled within that 52-week look-ahead is excluded.
+  - Each item in `order=next_start` populates `gathering.nextStart` (`startDate`, `startTime`, `timeZone`, `startsAt`) with that effective next start, so clients can render "next on Fri 12 Dec" without a second request per Gathering. On publish-order lists, single-publication reads, and public reads, `gathering.nextStart` is `null`.
 - **Public representation.** A public Gathering's public copy carries `gathering` (schedule, time zone, format, destination) as members see it, plus its occurrences for a Regular gathering, but **never the online join link**: `online` is always `null` there, while `format` still says `online` or `hybrid`. A join link (often with a passcode) is for members only. `rsvp`, comments, and every count are omitted too (see [Public reads](#public-reads-no-sign-in)).
 
 ### Comments and Encouragements
@@ -169,6 +172,7 @@ A One-time gathering (hybrid, with coordinates):
     "startDate": "2026-12-24",
     "startTime": "19:00",
     "startsAt": "2026-12-24T11:00:00Z",
+    "nextStart": null,
     "format": "hybrid",
     "destination": {"name": "Grace Church", "address": "1 Main St, Taipei", "coordinates": {"latitude": 25.033, "longitude": 121.5654}},
     "online": {"url": "https://meet.example.com/abc"}
@@ -192,6 +196,7 @@ A Regular gathering (in person, address not resolved to coordinates):
     "startDate": null,
     "startTime": "19:30",
     "startsAt": null,
+    "nextStart": {"startDate": "2026-12-12", "startTime": "20:00", "timeZone": "Asia/Taipei", "startsAt": "2026-12-12T12:00:00Z"},
     "format": "in_person",
     "destination": {"name": null, "address": "Back room, 3F, 1 Main St", "coordinates": null},
     "online": null
@@ -201,7 +206,7 @@ A Regular gathering (in person, address not resolved to coordinates):
 }
 ```
 
-(Other fields as above.)
+(Other fields as above. `nextStart` is shown here as returned by `order=next_start` — e.g. a Friday gathering rescheduled onto Saturday `2026-12-12` at `20:00` — and is `null` on publish-order lists, single-publication reads, and public reads.)
 
 **Effective occurrence** (one weekly meeting after dated rules and exceptions):
 
@@ -279,7 +284,7 @@ All under `/api/v1/fellowships/{fellowship_id}`.
 
 ### List publications
 
-`GET /publications?kind=&pinned=&gathering_schedule=&scope=&group_id=&own=&page=0&page_size=20` → Publication page.
+`GET /publications?kind=&pinned=&gathering_schedule=&scope=&group_id=&own=&order=&page=0&page_size=20` → Publication page.
 
 - `kind`: `post`, `share`, `announcement`, `prayer`, or `gathering`. Omit for every kind.
 - `pinned`: `true` for pinned Announcements only, `false` for unpinned only.
@@ -287,9 +292,10 @@ All under `/api/v1/fellowships/{fellowship_id}`.
 - `scope`: `fellowship` (Fellowship-wide audience only) or `groups` (any Group audience).
 - `group_id`: audience includes this Group. Implies `scope=groups`. Unknown Group: `404 FELLOWSHIP_GROUP_NOT_FOUND`.
 - `own`: `true` returns only what the caller wrote under their **current** membership and has not withdrawn (includes hidden and transferred-away items via the own-content path; excludes withdrawn). After leave and rejoin, earlier publications belong to the old membership, so `own=true` is empty. `own=false` is the same as omitting `own`.
+- `order`: `published` (default: pinned first, then newest) or `next_start` (upcoming Gatherings ordered soonest-first by `gathering.nextStart.startsAt` in UTC; ties broken by `createdAt` ascending, then `id` ascending). `order=next_start` implies `kind=gathering` (passing any other `kind` is `400 FELLOWSHIP_INVALID_PUBLICATION_FILTER`), populates `gathering.nextStart` on every item, and excludes past One-time gatherings and Regular gatherings with no non-cancelled occurrence within the 52-week look-ahead.
 - `page_size`: 1–100.
 
-Every filter combines with AND with the others. The server applies them to what the caller may already read, **then** counts and pages: `total` and `totalPages` describe the filtered list. Filters only narrow. A `group_id` outside the caller's reach (another Group for a Member, or a former Group after transfer) answers `200` with an empty page. Owners and Admins may pass any Group of the Fellowship, archived ones included, to read its history. `scope=fellowship` with `group_id`, or an unknown `scope` (including `public`, which is a visibility), is `400 FELLOWSHIP_INVALID_PUBLICATION_FILTER`.
+Every filter combines with AND with the others. The server applies them to what the caller may already read, **then** counts and pages: `total` and `totalPages` describe the filtered list. Filters only narrow. A `group_id` outside the caller's reach (another Group for a Member, or a former Group after transfer) answers `200` with an empty page. Owners and Admins may pass any Group of the Fellowship, archived ones included, to read its history. `scope=fellowship` with `group_id`, an unknown `scope` (including `public`, which is a visibility), an unknown `order`, or `order=next_start` with a `kind` other than `gathering` is `400 FELLOWSHIP_INVALID_PUBLICATION_FILTER`.
 
 ### Audience options
 
@@ -522,7 +528,7 @@ The usual error envelope: `{"detail": "…", "error_code": "…"}`. Every refusa
 | 400 | `FELLOWSHIP_NOT_A_ONE_TIME_GATHERING` | RSVP to a Regular gathering or to any other kind |
 | 400 | `FELLOWSHIP_INVALID_RSVP_ANSWER` | `answer` is not `attending`, `uncertain`, or `unavailable` |
 | 400 | `FELLOWSHIP_INVALID_AUDIENCE` | Unknown scope (including `public`, which is a visibility); `fellowship` with Groups; `groups` with none or with duplicates |
-| 400 | `FELLOWSHIP_INVALID_PUBLICATION_FILTER` | List `scope` is not `fellowship` or `groups` (including `public`); `scope=fellowship` with `group_id` |
+| 400 | `FELLOWSHIP_INVALID_PUBLICATION_FILTER` | List `scope` is not `fellowship` or `groups` (including `public`); `scope=fellowship` with `group_id`; `order` is not `published` or `next_start`; `order=next_start` with a `kind` other than `gathering` |
 | 400 | `FELLOWSHIP_INVALID_VISIBILITY` | `visibility` is not `internal` or `public` |
 | 400 | `FELLOWSHIP_PUBLIC_PUBLICATION_NOT_ALLOWED` | `visibility: "public"` on a Prayer request or Share, or with a Group audience |
 | 400 | `FELLOWSHIP_INVALID_OCCURRENCE_PAGE` | Occurrence list with `limit` outside 1–50, or `after` that is not a calendar date `YYYY-MM-DD` |

@@ -12,12 +12,13 @@ from portal.domain.fellowship.gathering_occurrences import (
     build_rule_version,
     conflicting_future_rule,
     expand_occurrences,
+    next_gathering_start,
     original_occurrence_dates,
     page_forward_occurrences,
     rule_for_date,
 )
 from portal.domain.fellowship.gatherings import GatheringRuleError
-from tests.domain.fellowship.test_gatherings import CHURCH, regular
+from tests.domain.fellowship.test_gatherings import CHURCH, one_time, regular
 
 HALL = GatheringDestination(name="Hall", address="2 Side St")
 
@@ -239,3 +240,100 @@ def test_page_forward_carries_overflow_past_moved_onto_later_pages() -> None:
     assert [item.original_date for item in first] == [date(2026, 11, 6), date(2026, 11, 13)]
     assert [item.original_date for item in first + second] == [item.original_date for item in larger]
     assert date(2026, 11, 20) in {item.original_date for item in second}
+
+
+# --- Next start resolution (ROO-228) -------------------------------------------------------
+
+
+def test_next_start_for_one_time_includes_now_or_later_and_excludes_past() -> None:
+    event = one_time(time_zone="Asia/Taipei", start_date=date(2026, 12, 12), start_time=time(19, 30))
+    starts_at = datetime(2026, 12, 12, 11, 30, tzinfo=UTC)
+
+    exact = next_gathering_start(event, [], [], now=starts_at)
+    assert exact is not None
+    assert (exact.start_date, exact.start_time, exact.time_zone, exact.starts_at) == (date(2026, 12, 12), time(19, 30), "Asia/Taipei", starts_at)
+
+    assert next_gathering_start(event, [], [], now=datetime(2026, 12, 12, 11, 30, 1, tzinfo=UTC)) is None
+
+
+def test_next_start_for_regular_skips_past_same_day_and_cancelled_occurrences() -> None:
+    base = regular(time_zone="Asia/Taipei", weekday="friday", start_time=time(19, 30))
+    # 2026-12-04 19:30 Asia/Taipei = 2026-12-04 11:30 UTC; now is 12:00 UTC (already started).
+    # 2026-12-11 is cancelled, so next start is 2026-12-18.
+    cancelled = build_cancelled_exception(date(2026, 12, 11))
+
+    result = next_gathering_start(base, [], [cancelled], now=datetime(2026, 12, 4, 12, 0, tzinfo=UTC))
+
+    assert result is not None
+    assert (result.start_date, result.start_time, result.time_zone, result.starts_at) == (
+        date(2026, 12, 18),
+        time(19, 30),
+        "Asia/Taipei",
+        datetime(2026, 12, 18, 11, 30, tzinfo=UTC),
+    )
+
+
+def test_next_start_excludes_regular_when_all_occurrences_in_lookahead_are_cancelled() -> None:
+    base = regular(time_zone="Asia/Taipei", weekday="friday", start_time=time(19, 30))
+    now = datetime(2026, 12, 1, 0, 0, tzinfo=UTC)
+    cancelled = [build_cancelled_exception(day) for day in original_occurrence_dates(base, [], range_from=date(2026, 12, 1), range_to=date(2026, 12, 31))]
+
+    assert next_gathering_start(base, [], cancelled, now=now, lookahead_weeks=4) is None
+
+
+def test_next_start_uses_rescheduled_exception_and_picks_earliest_effective_instant() -> None:
+    base = regular(time_zone="Asia/Taipei", weekday="friday", start_time=time(19, 30))
+    now = datetime(2026, 12, 7, 0, 0, tzinfo=UTC)
+    # Move 2026-12-11 past 2026-12-18 to 2026-12-19: the earlier effective occurrence is 2026-12-18.
+    moved_later = build_override_exception(
+        original_date=date(2026, 12, 11),
+        start_date=date(2026, 12, 19),
+        start_time=time(10, 0),
+        format=None,
+        destination=None,
+        online_url=None,
+        arrangement=base,
+    )
+    later_result = next_gathering_start(base, [], [moved_later], now=now)
+    assert later_result is not None and later_result.start_date == date(2026, 12, 18)
+
+    # Past original (2026-12-04) rescheduled forward onto 2026-12-09 beats 2026-12-11.
+    past_moved = build_override_exception(
+        original_date=date(2026, 12, 4), start_date=date(2026, 12, 9), start_time=time(18, 0), format=None, destination=None, online_url=None, arrangement=base
+    )
+    past_result = next_gathering_start(base, [], [past_moved], now=now)
+    assert past_result is not None
+    assert (past_result.start_date, past_result.start_time, past_result.starts_at) == (date(2026, 12, 9), time(18, 0), datetime(2026, 12, 9, 10, 0, tzinfo=UTC))
+
+
+def test_next_start_follows_dated_rule_version_and_daylight_saving() -> None:
+    base = regular(time_zone="America/New_York", weekday="sunday", start_time=time(10, 0))
+    # US spring forward 2027-03-14: 10:00 EDT is 14:00 UTC (vs 15:00 UTC in EST).
+    before_spring = next_gathering_start(base, [], [], now=datetime(2027, 3, 7, 15, 0, 1, tzinfo=UTC))
+    assert before_spring is not None
+    assert (before_spring.start_date, before_spring.start_time, before_spring.time_zone, before_spring.starts_at) == (
+        date(2027, 3, 14),
+        time(10, 0),
+        "America/New_York",
+        datetime(2027, 3, 14, 14, 0, tzinfo=UTC),
+    )
+
+    # A dated rule version changes weekday, time, and time zone.
+    versions = [friday_version(date(2027, 3, 10), time_zone="Asia/Taipei", weekday="saturday", start_time=time(9, 0))]
+    changed = next_gathering_start(base, versions, [], now=datetime(2027, 3, 10, 0, 0, tzinfo=UTC))
+    assert changed is not None
+    assert (changed.start_date, changed.start_time, changed.time_zone, changed.starts_at) == (
+        date(2027, 3, 13),
+        time(9, 0),
+        "Asia/Taipei",
+        datetime(2027, 3, 13, 1, 0, tzinfo=UTC),
+    )
+
+
+def test_next_start_skips_nonexistent_dst_gap_occurrence_without_failing() -> None:
+    # 2027-03-14 02:30 does not exist in America/New_York; next valid occurrence is 2027-03-21 02:30 EDT (06:30 UTC).
+    base = regular(time_zone="America/New_York", weekday="sunday", start_time=time(2, 30))
+    result = next_gathering_start(base, [], [], now=datetime(2027, 3, 8, 0, 0, tzinfo=UTC))
+
+    assert result is not None
+    assert (result.start_date, result.start_time, result.starts_at) == (date(2027, 3, 21), time(2, 30), datetime(2027, 3, 21, 6, 30, tzinfo=UTC))

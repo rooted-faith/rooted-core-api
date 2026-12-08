@@ -81,6 +81,7 @@ async def test_a_group_leader_organizes_a_regular_weekly_gathering_with_no_rsvp_
         "startDate": None,
         "startTime": "19:30",
         "startsAt": None,
+        "nextStart": None,
         "format": "in_person",
         "destination": {"name": "Grace Church", "address": "1 Main St, Taipei", "coordinates": None},
         "online": None,

@@ -4,12 +4,19 @@ Occurrences are identified by their original local calendar date under the rule 
 Wall-clock times stay in the gathering's IANA zone; expansion never freezes a UTC weekly hour.
 """
 
-from datetime import date, datetime, time, timedelta
+from datetime import UTC, date, datetime, time, timedelta
 from typing import Optional, Sequence
 from zoneinfo import ZoneInfo
 
-from portal.domain.fellowship.constants import OccurrenceExceptionKind, Weekday
-from portal.domain.fellowship.entities import EffectiveOccurrence, Gathering, GatheringDestination, GatheringOccurrenceException, GatheringRuleVersion
+from portal.domain.fellowship.constants import GATHERING_NEXT_START_LOOKAHEAD_WEEKS, GatheringSchedule, OccurrenceExceptionKind, Weekday
+from portal.domain.fellowship.entities import (
+    EffectiveOccurrence,
+    Gathering,
+    GatheringDestination,
+    GatheringNextStart,
+    GatheringOccurrenceException,
+    GatheringRuleVersion,
+)
 from portal.domain.fellowship.gatherings import GatheringRuleError, build_gathering, require_existing_local_time, resolve_time_zone
 
 _WEEKDAY_INDEX = {Weekday.MONDAY: 0, Weekday.TUESDAY: 1, Weekday.WEDNESDAY: 2, Weekday.THURSDAY: 3, Weekday.FRIDAY: 4, Weekday.SATURDAY: 5, Weekday.SUNDAY: 6}
@@ -121,6 +128,24 @@ def _apply_exception(arrangement: Gathering, exception: GatheringOccurrenceExcep
     )
 
 
+def _build_effective_occurrence(arrangement: Gathering, original_date: date, exception: Optional[GatheringOccurrenceException]) -> EffectiveOccurrence:
+    if exception is not None:
+        return _apply_exception(arrangement, exception)
+    zone = resolve_time_zone(arrangement.time_zone)
+    require_existing_local_time(original_date, arrangement.start_time, zone)
+    return EffectiveOccurrence(
+        original_date=original_date,
+        start_date=original_date,
+        start_time=arrangement.start_time,
+        time_zone=arrangement.time_zone,
+        format=arrangement.format,
+        destination=arrangement.destination,
+        online_url=arrangement.online_url,
+        is_cancelled=False,
+        has_exception=False,
+    )
+
+
 def expand_occurrences(
     base: Gathering, versions: Sequence[GatheringRuleVersion], exceptions: Sequence[GatheringOccurrenceException], *, range_from: date, range_to: date
 ) -> list[EffectiveOccurrence]:
@@ -129,29 +154,10 @@ def expand_occurrences(
     originals = set(original_occurrence_dates(base, versions, range_from=range_from, range_to=range_to))
     originals |= {item.original_date for item in exceptions if range_from <= item.original_date <= range_to}
 
-    occurrences: list[EffectiveOccurrence] = []
-    for original_date in sorted(originals):
-        arrangement = rule_for_date(base, versions, original_date)
-        exception = exception_by_date.get(original_date)
-        if exception is not None:
-            occurrences.append(_apply_exception(arrangement, exception))
-            continue
-        zone = resolve_time_zone(arrangement.time_zone)
-        require_existing_local_time(original_date, arrangement.start_time, zone)
-        occurrences.append(
-            EffectiveOccurrence(
-                original_date=original_date,
-                start_date=original_date,
-                start_time=arrangement.start_time,
-                time_zone=arrangement.time_zone,
-                format=arrangement.format,
-                destination=arrangement.destination,
-                online_url=arrangement.online_url,
-                is_cancelled=False,
-                has_exception=False,
-            )
-        )
-    return occurrences
+    return [
+        _build_effective_occurrence(rule_for_date(base, versions, original_date), original_date, exception_by_date.get(original_date))
+        for original_date in sorted(originals)
+    ]
 
 
 def _past_moved_still_upcoming(exception: GatheringOccurrenceException, *, today: date, after: Optional[date]) -> bool:
@@ -284,3 +290,63 @@ def build_cancelled_exception(original_date: date) -> GatheringOccurrenceExcepti
 def occurrence_matches_rule(base: Gathering, versions: Sequence[GatheringRuleVersion], original_date: date) -> bool:
     """Whether `original_date` is an original occurrence under the dated rules."""
     return original_date in set(original_occurrence_dates(base, versions, range_from=original_date, range_to=original_date))
+
+
+def next_gathering_start(
+    gathering: Gathering,
+    versions: Sequence[GatheringRuleVersion],
+    exceptions: Sequence[GatheringOccurrenceException],
+    *,
+    now: datetime,
+    lookahead_weeks: int = GATHERING_NEXT_START_LOOKAHEAD_WEEKS,
+) -> Optional[GatheringNextStart]:
+    """Resolve the next upcoming start of a Gathering at or after `now` (ROO-228).
+
+    - One-time: counts when `starts_at >= now`.
+    - Regular: the earliest non-cancelled effective occurrence (dated rules + exceptions applied) whose
+      UTC instant falls in `[now, now + lookahead_weeks]`. Non-existent DST spring-forward wall-clock
+      times are skipped rather than failing the scan.
+    """
+    now_utc = now.astimezone(UTC)
+    if gathering.schedule == GatheringSchedule.ONE_TIME:
+        starts_at = gathering.starts_at()
+        if starts_at is None or gathering.start_date is None or starts_at < now_utc:
+            return None
+        return GatheringNextStart(start_date=gathering.start_date, start_time=gathering.start_time, time_zone=gathering.time_zone, starts_at=starts_at)
+
+    # Pad calendar dates by ±1 day around UTC bounds so any IANA zone (UTC-12 .. UTC+14) is covered.
+    lookahead_end = now_utc + timedelta(weeks=lookahead_weeks)
+    range_from = now_utc.date() - timedelta(days=1)
+    range_to = lookahead_end.date() + timedelta(days=1)
+
+    exception_by_date = {item.original_date: item for item in exceptions}
+    originals = set(original_occurrence_dates(gathering, versions, range_from=range_from, range_to=range_to))
+    for item in exceptions:
+        if range_from <= item.original_date <= range_to:
+            originals.add(item.original_date)
+        elif item.kind != OccurrenceExceptionKind.CANCELLED and item.start_date is not None and range_from <= item.start_date <= range_to:
+            originals.add(item.original_date)
+
+    best: Optional[EffectiveOccurrence] = None
+    best_starts_at: Optional[datetime] = None
+
+    for original_date in sorted(originals):
+        arrangement = rule_for_date(gathering, versions, original_date)
+        exception = exception_by_date.get(original_date)
+        if exception is not None and exception.kind == OccurrenceExceptionKind.CANCELLED:
+            continue
+        try:
+            occurrence = _build_effective_occurrence(arrangement, original_date, exception)
+        except GatheringRuleError:
+            continue
+
+        occ_starts_at = occurrence.starts_at()
+        if occ_starts_at is None or occ_starts_at < now_utc or occ_starts_at > lookahead_end:
+            continue
+        if best_starts_at is None or occ_starts_at < best_starts_at:
+            best = occurrence
+            best_starts_at = occ_starts_at
+
+    if best is None or best_starts_at is None:
+        return None
+    return GatheringNextStart(start_date=best.start_date, start_time=best.start_time, time_zone=best.time_zone, starts_at=best_starts_at)

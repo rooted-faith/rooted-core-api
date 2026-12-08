@@ -198,6 +198,19 @@ class PublicationRepositoryPort(Protocol):
         """
         ...
 
+    async def list_readable_gatherings(
+        self,
+        *,
+        reader: PublicationReader,
+        pinned: Optional[bool],
+        gathering_schedule: Optional[GatheringSchedule] = None,
+        audience_scope: Optional[AudienceScope] = None,
+        audience_group_id: Optional[UUID] = None,
+        own: bool = False,
+    ) -> list[Publication]:
+        """All readable Gatherings matching the same visibility and list filters as `list_readable` (ROO-228)."""
+        ...
+
     async def list_public(
         self, *, fellowship_id: UUID, kind: Optional[PublicationKind], gathering_schedule: Optional[GatheringSchedule], page: int, page_size: int
     ) -> tuple[list[Publication], int]:
@@ -235,8 +248,16 @@ class PublicationRepositoryPort(Protocol):
         """Dated Regular-gathering rule versions, earliest effective date first (ROO-137). Empty for a gathering with none."""
         ...
 
+    async def list_rule_versions_by_publication_ids(self, publication_ids: list[UUID]) -> dict[UUID, list[GatheringRuleVersion]]:
+        """Batch form of `list_rule_versions` keyed by publication id (ROO-228)."""
+        ...
+
     async def list_occurrence_exceptions(self, publication_id: UUID) -> list[GatheringOccurrenceException]:
         """Explicit occurrence exceptions keyed by original local date (ROO-137)."""
+        ...
+
+    async def list_occurrence_exceptions_by_publication_ids(self, publication_ids: list[UUID]) -> dict[UUID, list[GatheringOccurrenceException]]:
+        """Batch form of `list_occurrence_exceptions` keyed by publication id (ROO-228)."""
         ...
 
     async def insert_rule_version(self, *, publication_id: UUID, fellowship_id: UUID, version: GatheringRuleVersion) -> None:

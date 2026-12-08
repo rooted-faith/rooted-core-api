@@ -172,6 +172,7 @@ class PublicationListQuery(BaseModel):
     scope: Optional[str] = Field(default=None, description="fellowship | groups")
     group_id: Optional[UUID] = None
     own: Optional[bool] = None
+    order: Optional[str] = Field(default=None, description="published (default) | next_start (upcoming Gatherings by next start)")
     page: int = Field(default=0, ge=0)
     page_size: int = Field(default=20, ge=1, le=100)
 

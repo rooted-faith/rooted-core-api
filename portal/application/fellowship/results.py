@@ -305,6 +305,15 @@ class GatheringOnlineResult(BaseModel):
     url: str
 
 
+class GatheringNextStartResult(BaseModel):
+    """When a Gathering next starts, populated when listing with `order=next_start` (ROO-228)."""
+
+    start_date: date
+    start_time: time
+    time_zone: str
+    starts_at: datetime
+
+
 class GatheringResult(BaseModel):
     """The arrangement, safe for any reader of the publication (a later public representation reuses it). No RSVP data here."""
 
@@ -314,6 +323,7 @@ class GatheringResult(BaseModel):
     start_date: Optional[date] = None
     start_time: time
     starts_at: Optional[datetime] = None
+    next_start: Optional[GatheringNextStartResult] = None
     format: GatheringFormat
     destination: Optional[GatheringDestinationResult] = None
     online: Optional[GatheringOnlineResult] = None
