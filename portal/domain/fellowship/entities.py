@@ -241,6 +241,21 @@ class GatheringRuleVersion(BaseModel):
     online_url: Optional[str] = None
 
 
+class GatheringRule(BaseModel):
+    """A Regular gathering's weekly arrangement as readers see it (ROO-231).
+
+    `effective_from` is the inclusive local date the rule took effect, or None for the series-starting arrangement.
+    """
+
+    effective_from: Optional[date] = None
+    time_zone: str
+    weekday: Weekday
+    start_time: time
+    format: GatheringFormat
+    destination: Optional[GatheringDestination] = None
+    online_url: Optional[str] = None
+
+
 class GatheringOccurrenceException(BaseModel):
     """One explicit exception keyed by the occurrence's original local date (stable identity)."""
 

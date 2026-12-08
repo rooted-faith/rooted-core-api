@@ -165,6 +165,24 @@ class GatheringNextStartResponse(BaseModel):
         return value.strftime("%H:%M")
 
 
+class GatheringRuleResponse(BaseModel):
+    """One weekly rule of a Regular gathering, in force from `effectiveFrom` (inclusive, local) until the next rule."""
+
+    effective_from: Optional[date] = Field(
+        default=None, serialization_alias="effectiveFrom", description="Local date the rule took effect; null for the series-starting arrangement"
+    )
+    time_zone: str = Field(..., serialization_alias="timeZone")
+    weekday: str = Field(..., description="monday … sunday, in timeZone")
+    start_time: time = Field(..., serialization_alias="startTime", description="Local HH:MM in timeZone")
+    format: str = Field(..., description="in_person | online | hybrid")
+    destination: Optional[DestinationResponse] = None
+    online: Optional[OnlineResponse] = Field(default=None, description="Always null on public reads")
+
+    @field_serializer("start_time")
+    def _minutes(self, value: time) -> str:
+        return value.strftime("%H:%M")
+
+
 class GatheringResponse(BaseModel):
     schedule: str = Field(..., description="regular | one_time")
     time_zone: str = Field(..., serialization_alias="timeZone")
@@ -178,6 +196,9 @@ class GatheringResponse(BaseModel):
     format: str = Field(..., description="in_person | online | hybrid")
     destination: Optional[DestinationResponse] = None
     online: Optional[OnlineResponse] = None
+    rules: Optional[list[GatheringRuleResponse]] = Field(
+        default=None, description="regular only: the rule in force today in timeZone, then later rules by effectiveFrom; null for one_time"
+    )
 
     @field_serializer("start_time")
     def _minutes(self, value: time) -> str:

@@ -85,6 +85,17 @@ async def test_a_group_leader_organizes_a_regular_weekly_gathering_with_no_rsvp_
         "format": "in_person",
         "destination": {"name": "Grace Church", "address": "1 Main St, Taipei", "coordinates": None},
         "online": None,
+        "rules": [
+            {
+                "effectiveFrom": None,
+                "timeZone": "Asia/Taipei",
+                "weekday": "friday",
+                "startTime": "19:30",
+                "format": "in_person",
+                "destination": {"name": "Grace Church", "address": "1 Main St, Taipei", "coordinates": None},
+                "online": None,
+            }
+        ],
     }
     assert payload["rsvp"] is None
     assert payload["viewer"]["canRsvp"] is False

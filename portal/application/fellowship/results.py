@@ -314,6 +314,18 @@ class GatheringNextStartResult(BaseModel):
     starts_at: datetime
 
 
+class GatheringRuleResult(BaseModel):
+    """One weekly rule of a Regular gathering (ROO-231); `effective_from` is None for the series-starting arrangement."""
+
+    effective_from: Optional[date] = None
+    time_zone: str
+    weekday: Weekday
+    start_time: time
+    format: GatheringFormat
+    destination: Optional[GatheringDestinationResult] = None
+    online: Optional[GatheringOnlineResult] = None
+
+
 class GatheringResult(BaseModel):
     """The arrangement, safe for any reader of the publication (a later public representation reuses it). No RSVP data here."""
 
@@ -327,6 +339,7 @@ class GatheringResult(BaseModel):
     format: GatheringFormat
     destination: Optional[GatheringDestinationResult] = None
     online: Optional[GatheringOnlineResult] = None
+    rules: Optional[list[GatheringRuleResult]] = None
 
 
 class EffectiveOccurrenceResult(BaseModel):
