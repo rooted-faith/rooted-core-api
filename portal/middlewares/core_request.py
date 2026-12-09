@@ -93,7 +93,17 @@ class CoreRequestMiddleware(BaseHTTPMiddleware):
                 return locale_code
         return None
 
+    @staticmethod
+    def _relative_path(request: Request) -> str:
+        root_path = (request.scope.get("root_path") or "").rstrip("/")
+        path = request.url.path
+        if root_path and (path == root_path or path.startswith(f"{root_path}/")):
+            path = path[len(root_path) :]
+        return path.rstrip("/") or "/"
+
     async def dispatch(self, request: Request, call_next):
+        if self._relative_path(request) == "/healthz":
+            return await call_next(request)
         req_ctx_token = None
         container: Container = request.app.container
         db_session = container.db_session()
