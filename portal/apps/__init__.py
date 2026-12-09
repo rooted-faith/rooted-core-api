@@ -50,11 +50,12 @@ def _register_admin_stack(application: FastAPI) -> None:
 
 def _register_public_stack(application: FastAPI) -> None:
     """
-
+    Root public routes (/healthz, webhooks) do not need DB sessions, locale detection, or
+    RequestContext; mounted /admin and /api sub-applications each register their own
+    CoreRequestMiddleware.
     :param application:
     :return:
     """
-    _register_core_request_middleware(application)
     _register_cors(application)
 
 
