@@ -1,9 +1,8 @@
 ### Custom
-.cursor
+
 .idea/
 .vscode/
 bible_data
-.codex
 docs/*
 !docs/api/
 !docs/adr/
@@ -16,6 +15,12 @@ docs/*
 .agents/
 temp/
 graphify-out/
+
+## AI Tools
+.claude
+.cursor
+.codex
+.gemini
 
 ### direnv template
 .direnv
