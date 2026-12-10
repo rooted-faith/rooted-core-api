@@ -44,6 +44,10 @@ _SUPPORTED_HOSTS: dict[str, Callable[[str, str], bool]] = {
 }
 
 
+def _has_dot_segment(path: str) -> bool:
+    return any(segment.lower().replace("%2e", ".") in (".", "..") for segment in path.split("/"))
+
+
 def is_supported_map_url(url: str) -> bool:
     """Whether `url` is an official Google Maps or Apple Maps share link this API accepts."""
     if not url or len(url) > GATHERING_MAP_URL_MAX_LENGTH:
@@ -57,6 +61,8 @@ def is_supported_map_url(url: str) -> bool:
         if parts.port is not None:
             return False
     except ValueError:
+        return False
+    if _has_dot_segment(parts.path):
         return False
     path_matches = _SUPPORTED_HOSTS.get(parts.hostname or "")
     return path_matches is not None and path_matches(parts.path, parts.query)

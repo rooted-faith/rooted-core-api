@@ -24,6 +24,9 @@ from portal.domain.fellowship.map_links import is_supported_map_url
         "https://MAPS.APPLE.COM/place?name=Grace",
         "https://www.google.com/maps/place/台北101",
         "https://maps.app.goo.gl/AbCdEf123#fragment",
+        "https://maps.google.com/?q=1.2+Main+St..",
+        "https://maps.apple.com/?q=..&ll=25.03,121.56",
+        "https://maps.google.com/maps?q=.",
     ],
 )
 def test_official_share_links_are_supported(url) -> None:
@@ -73,6 +76,23 @@ def test_official_share_links_are_supported(url) -> None:
         "https://maps.app.goo.gl",
         "https://maps.apple/",
         "https://maps.apple/other/AbCdEf",
+        # Dot segments (including percent-encoded dots) on any supported host.
+        "https://www.google.com/maps/../url?q=https://evil.example",
+        "https://google.com/maps/../url?q=https://evil.example",
+        "https://maps.google.com/maps/../url?q=https://evil.example",
+        "https://maps.google.com/maps/%2e%2E/url?q=https://evil.example",
+        "https://maps.apple/p/..",
+        "https://goo.gl/maps/../AbC",
+        "https://maps.app.goo.gl/..",
+        "https://maps.app.goo.gl/.",
+        "https://maps.apple.com/place/../other",
+        "https://maps.apple.com/.",
+        "https://www.google.com/maps/.",
+        "https://www.google.com/maps/./place/Taipei",
+        "https://maps.google.com/maps/%2e/place/Taipei",
+        "https://maps.google.com/maps/%2E/place/Taipei",
+        "https://maps.apple/p/.%2e",
+        "https://maps.apple/p/%2E.",
         # Whitespace and control characters inside the link.
         "https://maps.apple.com/place?name=Grace Church",
         "https://maps.apple.com/place?name=Grace\nChurch",
