@@ -15,6 +15,7 @@ docs/*
 !docs/specs/
 .agents/
 temp/
+graphify-out/
 
 ### direnv template
 .direnv
