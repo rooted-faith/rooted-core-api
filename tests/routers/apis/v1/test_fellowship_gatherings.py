@@ -437,23 +437,6 @@ async def test_switching_modes_in_an_edit_keeps_nothing_from_the_previous_mode(m
     assert (await world.read(people["leader_a"], event["id"]))["gathering"]["destination"] == back["gathering"]["destination"]
 
 
-@pytest.mark.asyncio
-async def test_map_link_writes_are_refused_until_the_rollout_enables_them(monkeypatch) -> None:
-    world, people, group_a, _ = await gathering_world(monkeypatch)
-    linked = await world.gathering(people["leader_a"], weekly(destination=LINKED), groups=[group_a])
-    world.publication_service = FellowshipPublicationService(
-        end_user_repository=world.end_users,
-        fellowship_repository=world.fellowships,
-        group_repository=world.groups,
-        publication_repository=world.publications,
-        map_link_destinations_enabled=False,
-    )
-
-    await expect_error(world.gathering(world.owner, dated(destination=LINKED)), 400, FellowshipErrorCode.GATHERING_MAP_LINKS_DISABLED)
-    assert (await world.gathering(world.owner, dated()))["gathering"]["destination"] == CHURCH_RESPONSE
-    assert (await world.read(people["member_a"], linked["id"]))["gathering"]["destination"] == LINKED_RESPONSE
-
-
 # --- Required details ---------------------------------------------------------------------
 
 

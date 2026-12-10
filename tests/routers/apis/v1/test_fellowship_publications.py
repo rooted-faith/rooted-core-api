@@ -251,7 +251,6 @@ class World(LifecycleWorld):
             group_repository=self.groups,
             publication_repository=self.publications,
             clock=lambda: START.replace(second=0, microsecond=next(self.ticks)),
-            map_link_destinations_enabled=True,
         )
 
     def act_as(self, end_user: EndUser) -> None:

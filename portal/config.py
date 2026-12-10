@@ -136,9 +136,6 @@ class Configuration(BaseSettings):
     RESEND_API_KEY: str = os.getenv(key="RESEND_API_KEY", default="")
     OTP_EMAIL_SENDER: str = os.getenv(key="OTP_EMAIL_SENDER", default="Rooted <account@rootedfaith.app>")
 
-    # [Gathering map-link destinations — ROO-236. Off until every supported App build reads link-mode destinations.]
-    GATHERING_MAP_LINKS_ENABLED: bool = os.getenv("GATHERING_MAP_LINKS_ENABLED", False)
-
     # [Resend email event webhooks. Svix signing secret (whsec_...); empty makes the endpoint fail so Resend retries.]
     RESEND_WEBHOOK_SECRET: str = os.getenv(key="RESEND_WEBHOOK_SECRET", default="")
 

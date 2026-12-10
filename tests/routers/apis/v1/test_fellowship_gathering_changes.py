@@ -220,42 +220,6 @@ async def test_occurrence_changes_switch_destination_modes_and_apply_what_they_p
     assert (hybrid["destination"], hybrid["online"]) == (LINKED_RESPONSE, MEET)
 
 
-@pytest.mark.asyncio
-async def test_map_link_changes_are_refused_until_the_rollout_enables_them(monkeypatch) -> None:
-    freeze_occurrence_today(monkeypatch, "2026-03-01")
-    world, _, _, _ = await gathering_world(monkeypatch)
-    event = await world.gathering(world.owner, weekly())
-    world.publication_service = FellowshipPublicationService(
-        end_user_repository=world.end_users,
-        fellowship_repository=world.fellowships,
-        group_repository=world.groups,
-        publication_repository=world.publications,
-        clock=lambda: datetime(2026, 3, 1, 12, 0, tzinfo=UTC),
-        map_link_destinations_enabled=False,
-    )
-
-    await expect_error(
-        apply_occurrence(world, world.owner, event["id"], original_date="2026-03-13", action="update", destination=LINKED),
-        400,
-        FellowshipErrorCode.GATHERING_MAP_LINKS_DISABLED,
-    )
-    await expect_error(
-        apply_rule(
-            world,
-            world.owner,
-            event["id"],
-            effective_from="2026-03-16",
-            time_zone="Asia/Taipei",
-            weekday="monday",
-            start_time="20:00",
-            format="in_person",
-            destination=LINKED,
-        ),
-        400,
-        FellowshipErrorCode.GATHERING_MAP_LINKS_DISABLED,
-    )
-
-
 # --- Dated rule changes -------------------------------------------------------------------
 
 

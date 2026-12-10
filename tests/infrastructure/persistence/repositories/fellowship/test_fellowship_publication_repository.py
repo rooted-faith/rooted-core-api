@@ -85,7 +85,6 @@ async def as_request(committed: Committed, call):
             fellowship_repository=fellowships,
             group_repository=groups,
             publication_repository=FellowshipPublicationRepository(session),
-            map_link_destinations_enabled=True,
         ),
         departures=FellowshipDepartureService(
             end_user_repository=end_users,

@@ -67,7 +67,6 @@ from portal.domain.fellowship.constants import (
     AudienceScope,
     CommentStatus,
     FellowshipErrorCode,
-    GatheringDestinationMode,
     GatheringSchedule,
     GroupStatus,
     OccurrenceChangeAction,
@@ -208,7 +207,6 @@ class FellowshipPublicationService:
         publication_repository: PublicationRepositoryPort,
         clock: Optional[Callable[[], datetime]] = None,
         notifications: Optional[FellowshipNotificationPublisherPort] = None,
-        map_link_destinations_enabled: bool = False,
     ):
         self._end_user_repository = end_user_repository
         self._fellowship_repository = fellowship_repository
@@ -216,7 +214,6 @@ class FellowshipPublicationService:
         self._publication_repository = publication_repository
         self._clock = clock or (lambda: datetime.now(UTC))
         self._notifications = notifications or NullFellowshipNotificationPublisher()
-        self._map_link_destinations_enabled = map_link_destinations_enabled
 
     # --- Access ----------------------------------------------------------------------------
 
@@ -426,18 +423,14 @@ class FellowshipPublicationService:
     def _invalid_gathering(detail: str) -> BadRequestException:
         return BadRequestException(detail=detail, error_code=FellowshipErrorCode.INVALID_GATHERING.value)
 
-    def _destination_from_command(self, command: Optional[GatheringDestinationCommand]) -> Optional[GatheringDestination]:
+    @staticmethod
+    def _destination_from_command(command: Optional[GatheringDestinationCommand]) -> Optional[GatheringDestination]:
         """The submitted destination in its parsed mode; the arrangement rules then check its fields."""
         if command is None:
             return None
-        mode = parse_destination_mode(command.mode)
-        if mode == GatheringDestinationMode.LINK and not self._map_link_destinations_enabled:
-            raise BadRequestException(
-                detail="Map-link destinations are not available yet; use an address", error_code=FellowshipErrorCode.GATHERING_MAP_LINKS_DISABLED.value
-            )
         coordinates = command.coordinates
         return GatheringDestination(
-            mode=mode,
+            mode=parse_destination_mode(command.mode),
             name=command.name,
             address=command.address,
             map_url=command.map_url,
@@ -457,7 +450,8 @@ class FellowshipPublicationService:
             or new.online_url != current.online_url
         )
 
-    def _parse_gathering(self, kind: PublicationKind, command: Optional[GatheringCommand], title: Optional[str]) -> Optional[Gathering]:
+    @classmethod
+    def _parse_gathering(cls, kind: PublicationKind, command: Optional[GatheringCommand], title: Optional[str]) -> Optional[Gathering]:
         """A Gathering needs a title and an arrangement; every other kind refuses one."""
         if kind != PublicationKind.GATHERING:
             if command is not None:
@@ -466,9 +460,9 @@ class FellowshipPublicationService:
                 )
             return None
         if command is None:
-            raise self._invalid_gathering("A Gathering needs its schedule and location")
+            raise cls._invalid_gathering("A Gathering needs its schedule and location")
         if title is None:
-            raise self._invalid_gathering("A Gathering needs a title")
+            raise cls._invalid_gathering("A Gathering needs a title")
         try:
             return build_gathering(
                 schedule=command.schedule,
@@ -477,11 +471,11 @@ class FellowshipPublicationService:
                 start_date=command.start_date,
                 start_time=command.start_time,
                 format=command.format,
-                destination=self._destination_from_command(command.destination),
+                destination=cls._destination_from_command(command.destination),
                 online_url=command.online_url,
             )
         except GatheringRuleError as exc:
-            raise self._invalid_gathering(str(exc)) from exc
+            raise cls._invalid_gathering(str(exc)) from exc
 
     @staticmethod
     def _parse_schedule(value: str) -> GatheringSchedule:

@@ -1,10 +1,10 @@
 # Human Alembic checklist — Gathering address or map-link destinations (ROO-236)
 
-Agents must **not** add, modify, or delete files under `alembic/versions/`. The ORM is on the feature branch; this delta needs a human-authored revision on top of the current head.
+Agents must **not** add, modify, or delete files under `alembic/versions/`. The ORM change ships with a human-authored revision.
 
 ## Status
 
-**Revision not generated yet.** The reference DDL below was checked on a throwaway database migrated to the current head: after applying it, `alembic check` reported no operations for this delta. Its only remaining item was a column comment on `fellowship.invitation.name` (ROO-221). That drift was already there and is not part of this ticket. The downgrade DDL was also applied and re-upgraded there. On that database, the Fellowship real-database tests passed (224 passed, 16 skipped for other tickets' reasons). Code-only checks do not prove a shared database is ready. Run the steps below on each environment.
+**Revision generated:** `alembic/versions/2026_12_10_0905-91e3e4b1299c.py` (`91e3e4b1299c`, revises `2f4d0735c6fb`). It matches the reference DDL below and touches no other table. On the local development database it upgraded, downgraded, and upgraded again cleanly, and `alembic check` then reported no new upgrade operations. `uv run pytest tests/infrastructure/persistence/repositories` passed there (152 passed, none skipped). The manual smoke below has not been run. Run the steps below on each other environment.
 
 **Hard prerequisite:** this code reads `destination_map_url` on **every** Gathering read (detail, lists, rules, occurrences, public reads). Without the column, those reads fail. Apply the migration before deploying.
 
@@ -106,23 +106,15 @@ The downgrade should fail while any link-mode row exists: re-adding `…_destina
 3. Apply to an isolated validation database: `uv run alembic upgrade head`, `downgrade -1`, `upgrade head`. Then `uv run alembic check` → no operations for these three tables.
 4. Run the real-database tests. The tests that read Gatherings **skip** until the column exists (`skip_unless_gathering_map_links`):
    `uv run pytest tests/infrastructure/persistence/repositories -q -rs`
-5. Smoke, with `GATHERING_MAP_LINKS_ENABLED=true` on that environment only. Owner A publishes to the Fellowship:
+5. Smoke. Owner A publishes to the Fellowship:
    - `POST …/publications` with `gathering.destination = {"mode": "link", "name": "Church, room 3F", "map_url": "https://maps.app.goo.gl/<id>"}` → `201`, `destination.mode = "link"`, `address: null`, `mapUrl` unchanged.
    - The same with `map_url: "https://example.com/maps"` → `400 FELLOWSHIP_INVALID_GATHERING`.
    - `PUT` it back to `{"mode": "address", "address": "1 Main St"}` → `mapUrl: null`. Then `SELECT destination_address, destination_map_url FROM fellowship.publication_gathering WHERE publication_id = '<id>'` → `('1 Main St', NULL)`.
    - An existing pre-ROO-236 Gathering reads `"mode": "address"` with its address and any coordinates unchanged.
-   - With the flag `false`, the link publish → `400 FELLOWSHIP_GATHERING_MAP_LINKS_DISABLED`.
 
 ## Rollout
 
-Link-mode destinations return `address: null`. Apps from before ROO-235 decode `address` as a required string (`rooted_flutter/lib/features/fellowship/domain/gathering_occurrence.dart`), so one link-mode Gathering would break their Gathering screens. Writes are therefore gated:
-
-1. **Migrate** (above), then **deploy ROO-236** with `GATHERING_MAP_LINKS_ENABLED=false` (the default) on stg and prod. Old Apps see only additive keys (`mode`, `mapUrl`) on address destinations. Their requests without `mode` keep working.
-2. **Integrate ROO-235** against dev (or any environment) with `GATHERING_MAP_LINKS_ENABLED=true`.
-3. **Per environment**, after a ROO-235 build ships: raise that environment's minimum supported build to it on both platforms, with enforcement on ([docs/operations/app-support-policy.md](../operations/app-support-policy.md)). Only then set `GATHERING_MAP_LINKS_ENABLED=true` and restart. Enabling it first would let a new App create link destinations that older, still-supported Apps cannot read.
-4. Setting it back to `false` refuses every link-mode write, including re-sending a stored link: organizers can then edit such a Gathering (even just its title), or change its rules and occurrences with a link, only by switching it to an address. Stored link destinations stay and are still returned. Treat `false` after `true` as an emergency stop, not a routine toggle.
-
-Set the variable to `true` or `false`. An empty value fails startup, like every other boolean setting.
+No staged rollout and no feature flag: the App has not launched, so no installed build has to keep reading `address` as a required string. Link-mode writes work as soon as this is deployed. Update the Flutter client (ROO-235) before it ships, because the current client still decodes `address` as a required string (`rooted_flutter/lib/features/fellowship/domain/gathering_occurrence.dart`).
 
 ## Out of scope
 

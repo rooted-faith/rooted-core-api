@@ -164,7 +164,6 @@ class AppContainer(containers.DeclarativeContainer):
         group_repository=fellowship_group_repository,
         publication_repository=fellowship_publication_repository,
         notifications=fellowship_notification_publisher,
-        map_link_destinations_enabled=app_settings.GATHERING_MAP_LINKS_ENABLED,
     )
     fellowship_care_repository = providers.Factory(FellowshipCareRepository, session=core.request_session)
     fellowship_care_service = providers.Factory(
