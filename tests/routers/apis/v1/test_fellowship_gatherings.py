@@ -9,6 +9,7 @@ from uuid import UUID
 import pytest
 from pydantic import ValidationError
 
+from portal.application.fellowship.fellowship_publication_service import FellowshipPublicationService
 from portal.domain.app.entities import EndUser
 from portal.domain.fellowship.constants import FellowshipErrorCode
 from portal.routers.apis.v1.fellowship_publications import rsvp
@@ -18,7 +19,12 @@ from tests.routers.apis.v1.test_fellowship_prayers_and_comments import World as 
 from tests.routers.apis.v1.test_fellowship_publications import EVERYONE, setup
 
 CHURCH = {"name": "Grace Church", "address": "1 Main St, Taipei"}
+CHURCH_RESPONSE = {"mode": "address", "name": "Grace Church", "address": "1 Main St, Taipei", "mapUrl": None, "coordinates": None}
 MEET = {"url": "https://meet.example.com/abc"}
+APPLE_LINK = "https://maps.apple.com/place?place-id=I7C250D2CDCB364A&name=Grace%20Church"
+GOOGLE_LINK = "https://maps.app.goo.gl/AbCdEf123"
+LINKED = {"mode": "link", "name": "Grace Church, room 3F", "map_url": APPLE_LINK}
+LINKED_RESPONSE = {"mode": "link", "name": "Grace Church, room 3F", "address": None, "mapUrl": APPLE_LINK, "coordinates": None}
 
 
 def weekly(**overrides) -> dict:
@@ -83,7 +89,7 @@ async def test_a_group_leader_organizes_a_regular_weekly_gathering_with_no_rsvp_
         "startsAt": None,
         "nextStart": None,
         "format": "in_person",
-        "destination": {"name": "Grace Church", "address": "1 Main St, Taipei", "coordinates": None},
+        "destination": CHURCH_RESPONSE,
         "online": None,
         "rules": [
             {
@@ -92,7 +98,7 @@ async def test_a_group_leader_organizes_a_regular_weekly_gathering_with_no_rsvp_
                 "weekday": "friday",
                 "startTime": "19:30",
                 "format": "in_person",
-                "destination": {"name": "Grace Church", "address": "1 Main St, Taipei", "coordinates": None},
+                "destination": CHURCH_RESPONSE,
                 "online": None,
             }
         ],
@@ -288,6 +294,8 @@ async def test_online_and_hybrid_gatherings_keep_the_link_and_the_destination_ap
     assert (online["gathering"]["format"], online["gathering"]["destination"], online["gathering"]["online"]) == ("online", None, MEET)
     assert hybrid["gathering"]["format"] == "hybrid"
     assert hybrid["gathering"]["destination"] == {
+        "mode": "address",
+        "mapUrl": None,
         "name": "Grace Church",
         "address": "1 Main St, Taipei",
         "coordinates": {"latitude": 25.033, "longitude": 121.5654},
@@ -301,7 +309,7 @@ async def test_unresolved_destinations_keep_their_readable_address_without_inven
 
     payload = await world.gathering(world.owner, weekly(destination={"address": "  Back room, 3F  "}))
 
-    assert payload["gathering"]["destination"] == {"name": None, "address": "Back room, 3F", "coordinates": None}
+    assert payload["gathering"]["destination"] == {"mode": "address", "name": None, "address": "Back room, 3F", "mapUrl": None, "coordinates": None}
 
 
 @pytest.mark.asyncio
@@ -316,6 +324,7 @@ async def test_unresolved_destinations_keep_their_readable_address_without_inven
         weekly(format="hybrid", destination=None, online=MEET),
         weekly(format="online", destination=None, online={"url": "javascript:alert(1)"}),
         weekly(destination={"address": "   "}),
+        weekly(destination={"name": "Hall"}),
         weekly(time_zone="Mars/Olympus"),
         weekly(weekday=None),
         weekly(weekday="funday"),
@@ -340,13 +349,109 @@ async def test_invalid_arrangements_are_refused_with_one_error_code(monkeypatch,
         weekly(destination={**CHURCH, "coordinates": {"latitude": 91, "longitude": 0}}),
         weekly(destination={**CHURCH, "coordinates": {"latitude": 0, "longitude": 181}}),
         weekly(destination={**CHURCH, "coordinates": {"latitude": 25.0}}),
-        weekly(destination={"name": "Hall"}),
         weekly(organizer="me"),
+        weekly(destination={**LINKED, "map_url": "https://maps.apple.com/place?name=" + "a" * 2048}),
+        weekly(destination={**LINKED, "name": "a" * 121}),
+        weekly(destination={**LINKED, "url": APPLE_LINK}),
     ],
 )
 def test_request_validation_refuses_impossible_coordinates_and_unknown_fields(arrangement) -> None:
     with pytest.raises(ValidationError):
         GatheringRequest.model_validate(arrangement)
+
+
+# --- Address or map-link destinations (ROO-236) -------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_a_map_link_destination_has_a_name_and_link_but_no_address(monkeypatch) -> None:
+    world, people, group_a, _ = await gathering_world(monkeypatch)
+
+    payload = await world.gathering(people["leader_a"], weekly(destination=LINKED), groups=[group_a])
+
+    assert payload["gathering"]["destination"] == LINKED_RESPONSE
+    assert payload["gathering"]["rules"][0]["destination"] == LINKED_RESPONSE
+    assert (await world.read(people["member_a"], payload["id"]))["gathering"]["destination"] == LINKED_RESPONSE
+
+
+@pytest.mark.asyncio
+async def test_a_hybrid_gathering_keeps_its_map_link_apart_from_its_join_link(monkeypatch) -> None:
+    world, _, _, _ = await gathering_world(monkeypatch)
+    linked = {"mode": "link", "name": "Grace Church", "map_url": GOOGLE_LINK}
+
+    payload = await world.gathering(world.owner, dated(format="hybrid", destination=linked, online=MEET))
+
+    assert payload["gathering"]["destination"] == {"mode": "link", "name": "Grace Church", "address": None, "mapUrl": GOOGLE_LINK, "coordinates": None}
+    assert payload["gathering"]["online"] == MEET
+
+
+@pytest.mark.asyncio
+async def test_requests_without_a_mode_stay_address_destinations_with_their_deprecated_coordinates(monkeypatch) -> None:
+    world, _, _, _ = await gathering_world(monkeypatch)
+    pinned = {**CHURCH, "coordinates": {"latitude": 25.033, "longitude": 121.5654}}
+
+    legacy = await world.gathering(world.owner, dated(destination=pinned))
+    explicit = await world.gathering(world.owner, dated(destination={"mode": "address", **CHURCH}))
+
+    assert legacy["gathering"]["destination"] == {**CHURCH_RESPONSE, "coordinates": {"latitude": 25.033, "longitude": 121.5654}}
+    assert explicit["gathering"]["destination"] == CHURCH_RESPONSE
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "destination",
+    [
+        {"mode": "map", **CHURCH},
+        {"mode": "", **CHURCH},
+        {"mode": "link", "map_url": APPLE_LINK},
+        {"mode": "link", "name": "   ", "map_url": APPLE_LINK},
+        {"mode": "link", "name": "Hall"},
+        {**LINKED, "address": "1 Main St"},
+        {**LINKED, "coordinates": {"latitude": 25.0, "longitude": 121.0}},
+        {**CHURCH, "map_url": APPLE_LINK},
+        {"name": "Hall", "map_url": APPLE_LINK},
+        {**LINKED, "map_url": "https://example.com/maps/place/Grace"},
+        {**LINKED, "map_url": "https://maps.apple.com.evil.example/place"},
+        {**LINKED, "map_url": "https://user:pass@maps.apple.com/place"},
+        {**LINKED, "map_url": "http://maps.apple.com/place"},
+        {**LINKED, "map_url": "https://meet.example.com/abc"},
+    ],
+)
+async def test_contradictory_or_unsupported_destinations_are_refused(monkeypatch, destination) -> None:
+    world, _, _, _ = await gathering_world(monkeypatch)
+
+    await expect_error(world.gathering(world.owner, weekly(destination=destination)), 400, FellowshipErrorCode.INVALID_GATHERING)
+
+
+@pytest.mark.asyncio
+async def test_switching_modes_in_an_edit_keeps_nothing_from_the_previous_mode(monkeypatch) -> None:
+    world, people, group_a, _ = await gathering_world(monkeypatch)
+    pinned = {**CHURCH, "coordinates": {"latitude": 25.033, "longitude": 121.5654}}
+    event = await world.gathering(people["leader_a"], dated(destination=pinned), groups=[group_a])
+
+    linked = await world.edit(people["leader_a"], event["id"], title="Christmas Eve", gathering=dated(destination=LINKED))
+    assert linked["gathering"]["destination"] == LINKED_RESPONSE
+
+    back = await world.edit(people["leader_a"], event["id"], title="Christmas Eve", gathering=dated(destination={"mode": "address", "address": "2 Side St"}))
+    assert back["gathering"]["destination"] == {"mode": "address", "name": None, "address": "2 Side St", "mapUrl": None, "coordinates": None}
+    assert (await world.read(people["leader_a"], event["id"]))["gathering"]["destination"] == back["gathering"]["destination"]
+
+
+@pytest.mark.asyncio
+async def test_map_link_writes_are_refused_until_the_rollout_enables_them(monkeypatch) -> None:
+    world, people, group_a, _ = await gathering_world(monkeypatch)
+    linked = await world.gathering(people["leader_a"], weekly(destination=LINKED), groups=[group_a])
+    world.publication_service = FellowshipPublicationService(
+        end_user_repository=world.end_users,
+        fellowship_repository=world.fellowships,
+        group_repository=world.groups,
+        publication_repository=world.publications,
+        map_link_destinations_enabled=False,
+    )
+
+    await expect_error(world.gathering(world.owner, dated(destination=LINKED)), 400, FellowshipErrorCode.GATHERING_MAP_LINKS_DISABLED)
+    assert (await world.gathering(world.owner, dated()))["gathering"]["destination"] == CHURCH_RESPONSE
+    assert (await world.read(people["member_a"], linked["id"]))["gathering"]["destination"] == LINKED_RESPONSE
 
 
 # --- Required details ---------------------------------------------------------------------

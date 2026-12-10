@@ -248,8 +248,10 @@ def _destination_to_command(request) -> Optional[GatheringDestinationCommand]:
         return None
     coordinates = request.coordinates
     return GatheringDestinationCommand(
+        mode=request.mode,
         name=request.name,
         address=request.address,
+        map_url=request.map_url,
         coordinates=None if coordinates is None else GatheringCoordinatesCommand(latitude=coordinates.latitude, longitude=coordinates.longitude),
     )
 

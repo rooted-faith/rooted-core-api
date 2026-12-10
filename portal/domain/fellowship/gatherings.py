@@ -1,8 +1,8 @@
 """Gathering arrangement rules (ADR 0017, ROO-135).
 
 Schedules are wall-clock values in the gathering's own IANA time zone, never the viewer's device or
-a stored UTC hour. Locations keep readable text and only the coordinates someone actually supplied:
-when nothing resolved a destination, it says so by having none.
+a stored UTC hour. A physical destination is either a readable address or a named map-share link
+(ROO-236); it never carries fields of the other mode, and nothing is geocoded or invented.
 """
 
 from datetime import UTC, date, datetime, time
@@ -11,8 +11,9 @@ from typing import Optional
 from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo, available_timezones
 
-from portal.domain.fellowship.constants import GatheringFormat, GatheringSchedule, Weekday
+from portal.domain.fellowship.constants import GatheringDestinationMode, GatheringFormat, GatheringSchedule, Weekday
 from portal.domain.fellowship.entities import Gathering, GatheringDestination
+from portal.domain.fellowship.map_links import is_supported_map_url
 
 _DESTINATION_FORMATS = frozenset({GatheringFormat.IN_PERSON, GatheringFormat.HYBRID})
 _ONLINE_FORMATS = frozenset({GatheringFormat.ONLINE, GatheringFormat.HYBRID})
@@ -80,10 +81,29 @@ def _destination(destination: Optional[GatheringDestination], gathering_format: 
         return None
     if destination is None:
         raise GatheringRuleError("In-person and hybrid gatherings need a physical destination")
+    name = _clean(destination.name)
     address = _clean(destination.address)
-    if address is None:
-        raise GatheringRuleError("A destination needs a readable address")
-    return GatheringDestination(name=_clean(destination.name), address=address, coordinates=destination.coordinates)
+    map_url = _clean(destination.map_url)
+    if destination.mode == GatheringDestinationMode.ADDRESS:
+        if map_url is not None:
+            raise GatheringRuleError("An address destination has no map link; use mode link for a named map link")
+        if address is None:
+            raise GatheringRuleError("A destination needs a readable address")
+        return GatheringDestination(mode=GatheringDestinationMode.ADDRESS, name=name, address=address, coordinates=destination.coordinates)
+    if address is not None or destination.coordinates is not None:
+        raise GatheringRuleError("A map-link destination has no address or coordinates; use mode address for a readable address")
+    if name is None:
+        raise GatheringRuleError("A map-link destination needs a display name")
+    if map_url is None or not is_supported_map_url(map_url):
+        raise GatheringRuleError("A map-link destination needs an official Google Maps or Apple Maps https share link as its map link")
+    return GatheringDestination(mode=GatheringDestinationMode.LINK, name=name, map_url=map_url)
+
+
+def parse_destination_mode(value: Optional[str]) -> GatheringDestinationMode:
+    """A destination's mode as submitted; clients from before ROO-236 send none, which means address."""
+    if value is None:
+        return GatheringDestinationMode.ADDRESS
+    return _enum(GatheringDestinationMode, value, "destination.mode")
 
 
 def _online_url(url: Optional[str], gathering_format: GatheringFormat) -> Optional[str]:

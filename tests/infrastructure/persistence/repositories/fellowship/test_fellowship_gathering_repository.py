@@ -22,13 +22,16 @@ from portal.application.fellowship.commands import (
     RsvpCommand,
 )
 from portal.domain.app.entities import EndUser
-from portal.domain.fellowship.constants import FellowshipErrorCode, GatheringFormat, GatheringSchedule, RsvpAnswer
-from tests.infrastructure.persistence.db import open_session_or_skip, skip_unless_fellowship_description
+from portal.domain.fellowship.constants import FellowshipErrorCode, GatheringDestinationMode, GatheringFormat, GatheringSchedule, RsvpAnswer
+from tests.infrastructure.persistence.db import open_session_or_skip, skip_unless_fellowship_description, skip_unless_gathering_map_links
 from tests.infrastructure.persistence.repositories.fellowship.test_fellowship_admission_concurrency import Committed
 from tests.infrastructure.persistence.repositories.fellowship.test_fellowship_group_concurrency import add_member
 from tests.infrastructure.persistence.repositories.fellowship.test_fellowship_publication_repository import as_request, grouped
 
 CHURCH = GatheringDestinationCommand(name="Grace Church", address="1 Main St, Taipei")
+APPLE_LINK = "https://maps.apple.com/place?place-id=I7C250D2CDCB364A&name=Grace%20Church"
+LINKED = GatheringDestinationCommand(mode="link", name="Grace Church, room 3F", map_url=APPLE_LINK)
+DESTINATION_COLUMNS = ("destination_name", "destination_address", "destination_map_url", "latitude", "longitude")
 
 
 @pytest_asyncio.fixture
@@ -42,6 +45,7 @@ async def committed():
         await session.close()
         pytest.skip("ROO-135 schema is not migrated yet (docs/migrations/roo-135-fellowship-gatherings-checklist.md)")
     await skip_unless_fellowship_description(session, close_on_skip=True)
+    await skip_unless_gathering_map_links(session, close_on_skip=True)
     rows = Committed(session)
     try:
         yield rows
@@ -130,7 +134,13 @@ async def test_arrangements_round_trip_with_only_supplied_coordinates(committed)
     assert (detail.rsvp.counts.attending, detail.rsvp.viewer_answer) == (0, None)
     listed = {item.id: item for item in page.items}
     assert listed[hybrid].gathering == gathering
-    assert listed[regular].gathering.destination.model_dump() == {"name": None, "address": "Back room, 3F", "coordinates": None}
+    assert listed[regular].gathering.destination.model_dump() == {
+        "mode": GatheringDestinationMode.ADDRESS,
+        "name": None,
+        "address": "Back room, 3F",
+        "map_url": None,
+        "coordinates": None,
+    }
     assert (listed[regular].gathering.weekday.value, listed[regular].rsvp) == ("friday", None)
 
 
@@ -233,16 +243,18 @@ async def _insert_gathering(committed: Committed, publication_id: UUID, fellowsh
         "start_date": None,
         "start_time": time(19, 30),
         "format": "in_person",
+        "destination_name": None,
         "destination_address": "1 Main St",
+        "destination_map_url": None,
         "latitude": None,
         "longitude": None,
         "online_url": None,
         **columns,
     }
+    placeholders = ", ".join(f"${index}" for index in range(3, len(values) + 3))
     await committed.session.fetchval(
-        "INSERT INTO fellowship.publication_gathering (publication_id, fellowship_id, schedule, time_zone, weekday, start_date, start_time, format,"
-        " destination_address, latitude, longitude, online_url, created_by, updated_by)"
-        " VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, 'test', 'test') RETURNING id",
+        f"INSERT INTO fellowship.publication_gathering (publication_id, fellowship_id, {', '.join(values)}, created_by, updated_by)"
+        f" VALUES ($1, $2, {placeholders}, 'test', 'test') RETURNING id",
         publication_id,
         fellowship_id,
         *values.values(),
@@ -261,6 +273,13 @@ async def _insert_gathering(committed: Committed, publication_id: UUID, fellowsh
         {"latitude": 25.0},
         {"latitude": 91.0, "longitude": 0.0},
         {"weekday": "funday"},
+        # ROO-236: one destination mode, a named map link, and the format rules for both modes.
+        {"destination_address": None},
+        {"destination_map_url": APPLE_LINK},
+        {"destination_address": None, "destination_map_url": APPLE_LINK},
+        {"destination_address": None, "destination_name": "Hall"},
+        {"destination_address": None, "destination_name": "Hall", "destination_map_url": APPLE_LINK, "latitude": 25.0, "longitude": 121.0},
+        {"format": "online", "destination_address": None, "destination_name": "Hall", "destination_map_url": APPLE_LINK, "online_url": "https://x.test/a"},
     ],
 )
 async def test_the_schema_refuses_arrangements_the_rules_refuse(committed, columns) -> None:
@@ -270,6 +289,68 @@ async def test_the_schema_refuses_arrangements_the_rules_refuse(committed, colum
 
     with pytest.raises(asyncpg.CheckViolationError):
         await _insert_gathering(committed, gathering, committed.fellowship_id, **columns)
+
+
+@pytest.mark.asyncio
+async def test_the_schema_takes_a_named_map_link_without_an_address(committed) -> None:
+    owner = await committed.fellowship_with_owner()
+    gathering = await as_request(committed, organize(committed, owner, weekly()))
+    await committed.session.fetchval("DELETE FROM fellowship.publication_gathering WHERE publication_id = $1 RETURNING id", gathering)
+
+    await _insert_gathering(committed, gathering, committed.fellowship_id, destination_address=None, destination_name="Hall", destination_map_url=APPLE_LINK)
+
+    destination = (await as_request(committed, read(committed, owner, gathering))).gathering.destination
+    assert (destination.mode, destination.name, destination.address, destination.map_url) == (GatheringDestinationMode.LINK, "Hall", None, APPLE_LINK)
+
+
+@pytest.mark.asyncio
+async def test_rows_from_before_map_links_read_as_address_destinations_with_their_coordinates(committed) -> None:
+    owner = await committed.fellowship_with_owner()
+    gathering = await as_request(committed, organize(committed, owner, weekly()))
+    await committed.session.fetchval("DELETE FROM fellowship.publication_gathering WHERE publication_id = $1 RETURNING id", gathering)
+    await committed.session.fetchval(
+        "INSERT INTO fellowship.publication_gathering (publication_id, fellowship_id, schedule, time_zone, weekday, start_time, format,"
+        " destination_name, destination_address, latitude, longitude, created_by, updated_by)"
+        " VALUES ($1, $2, 'regular', 'Asia/Taipei', 'friday', '19:30', 'in_person', 'Hall', '1 Main St', 25.033, 121.5654, 'test', 'test') RETURNING id",
+        gathering,
+        committed.fellowship_id,
+    )
+
+    destination = (await as_request(committed, read(committed, owner, gathering))).gathering.destination
+
+    assert (destination.mode, destination.name, destination.address, destination.map_url) == (GatheringDestinationMode.ADDRESS, "Hall", "1 Main St", None)
+    assert (destination.coordinates.latitude, destination.coordinates.longitude) == (25.033, 121.5654)
+
+
+@pytest.mark.asyncio
+async def test_switching_destination_modes_in_an_edit_leaves_no_stale_columns(committed) -> None:
+    owner = await committed.fellowship_with_owner()
+    event = await as_request(committed, organize(committed, owner, one_time(destination=LINKED)))
+
+    async def stored() -> dict:
+        row = await committed.session.fetchrow(
+            f"SELECT {', '.join(DESTINATION_COLUMNS)} FROM fellowship.publication_gathering WHERE publication_id = $1", event
+        )
+        return dict(row)
+
+    def edit(gathering: GatheringCommand):
+        async def call(services):
+            command = EditPublicationCommand(fellowship_id=committed.fellowship_id, publication_id=event, title="Picnic", body="Moved", gathering=gathering)
+            return (await services.publications.edit(auth_user_id=owner.auth_user_id, command=command)).gathering.destination
+
+        return call
+
+    linked = (await as_request(committed, read(committed, owner, event))).gathering.destination
+    assert (linked.mode, linked.name, linked.address, linked.map_url) == (GatheringDestinationMode.LINK, "Grace Church, room 3F", None, APPLE_LINK)
+    assert await stored() == dict(zip(DESTINATION_COLUMNS, ("Grace Church, room 3F", None, APPLE_LINK, None, None)))
+
+    address = await as_request(committed, edit(one_time()))
+    assert (address.mode, address.map_url) == (GatheringDestinationMode.ADDRESS, None)
+    assert await stored() == dict(zip(DESTINATION_COLUMNS, ("Grace Church", "1 Main St", None, 40.7128, -74.006)))
+
+    back = await as_request(committed, edit(one_time(destination=LINKED)))
+    assert (back.mode, back.address, back.coordinates) == (GatheringDestinationMode.LINK, None, None)
+    assert await stored() == dict(zip(DESTINATION_COLUMNS, ("Grace Church, room 3F", None, APPLE_LINK, None, None)))
 
 
 @pytest.mark.asyncio
@@ -328,6 +409,63 @@ async def test_dated_rule_versions_and_occurrence_exceptions_round_trip(committe
     await repo.delete_occurrence_exception(publication_id=gathering_id, original_date=date(2026, 12, 11))
     await committed.session.commit()
     assert await repo.list_occurrence_exceptions(gathering_id) == []
+
+
+@pytest.mark.asyncio
+async def test_map_link_rule_versions_and_exception_upserts_keep_one_mode(committed) -> None:
+    """ROO-236: dated rules and exceptions hold either destination mode; an upsert replaces every destination column."""
+    from portal.domain.fellowship.constants import OccurrenceExceptionKind, Weekday
+    from portal.domain.fellowship.entities import GatheringDestination, GatheringOccurrenceException, GatheringRuleVersion
+    from portal.infrastructure.persistence.repositories.fellowship.fellowship_publication_repository import FellowshipPublicationRepository
+
+    owner = await committed.fellowship_with_owner()
+    gathering_id = await as_request(committed, organize(committed, owner, weekly()))
+    repo = FellowshipPublicationRepository(committed.session)
+    linked = GatheringDestination(mode=GatheringDestinationMode.LINK, name="Hall", map_url=APPLE_LINK)
+    version = GatheringRuleVersion(
+        effective_from=date(2027, 1, 1),
+        time_zone="Asia/Taipei",
+        weekday=Weekday.SATURDAY,
+        start_time=time(10, 0),
+        format=GatheringFormat.HYBRID,
+        destination=linked,
+        online_url="https://meet.example.com/abc",
+    )
+    as_link = GatheringOccurrenceException(original_date=date(2026, 12, 11), kind=OccurrenceExceptionKind.OVERRIDE, destination=linked)
+    as_address = GatheringOccurrenceException(
+        original_date=date(2026, 12, 11),
+        kind=OccurrenceExceptionKind.OVERRIDE,
+        destination=GatheringDestination(mode=GatheringDestinationMode.ADDRESS, address="2 Side St"),
+    )
+    cancelled = GatheringOccurrenceException(original_date=date(2026, 12, 11), kind=OccurrenceExceptionKind.CANCELLED)
+
+    async def stored_exception() -> dict:
+        row = await committed.session.fetchrow(
+            f"SELECT {', '.join(DESTINATION_COLUMNS)} FROM fellowship.gathering_occurrence_exception WHERE publication_id = $1", gathering_id
+        )
+        return dict(row)
+
+    await repo.insert_rule_version(publication_id=gathering_id, fellowship_id=committed.fellowship_id, version=version)
+    await repo.upsert_occurrence_exception(publication_id=gathering_id, fellowship_id=committed.fellowship_id, exception=as_link)
+    await committed.session.commit()
+    assert await repo.list_rule_versions(gathering_id) == [version]
+    assert await repo.list_occurrence_exceptions(gathering_id) == [as_link]
+
+    await repo.upsert_occurrence_exception(publication_id=gathering_id, fellowship_id=committed.fellowship_id, exception=as_address)
+    await committed.session.commit()
+    assert await repo.list_occurrence_exceptions(gathering_id) == [as_address]
+    assert await stored_exception() == dict(zip(DESTINATION_COLUMNS, (None, "2 Side St", None, None, None)))
+
+    await repo.upsert_occurrence_exception(publication_id=gathering_id, fellowship_id=committed.fellowship_id, exception=as_link)
+    await repo.upsert_occurrence_exception(publication_id=gathering_id, fellowship_id=committed.fellowship_id, exception=cancelled)
+    await committed.session.commit()
+    assert await stored_exception() == dict.fromkeys(DESTINATION_COLUMNS)
+    with pytest.raises(asyncpg.CheckViolationError):
+        await committed.session.fetchval(
+            "UPDATE fellowship.gathering_occurrence_exception SET destination_name = 'Hall', destination_map_url = $2 WHERE publication_id = $1 RETURNING id",
+            gathering_id,
+            APPLE_LINK,
+        )
 
 
 @pytest.mark.asyncio

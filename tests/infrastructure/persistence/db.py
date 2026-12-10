@@ -82,6 +82,24 @@ async def skip_unless_invitation_management_revision(session: Session, *, close_
     pytest.skip("ROO-221 invitation management revision is not migrated yet (docs/migrations/roo-221-invitation-management-revision-checklist.md)")
 
 
+async def gathering_map_links_present(session: Session) -> bool:
+    """Whether all three gathering destination holders have destination_map_url (ROO-236 human migration)."""
+    count = await session.fetchval(
+        "SELECT count(*) FROM information_schema.columns WHERE table_schema = 'fellowship' AND column_name = 'destination_map_url'"
+        " AND table_name IN ('publication_gathering', 'gathering_rule_version', 'gathering_occurrence_exception')"
+    )
+    return count == 3
+
+
+async def skip_unless_gathering_map_links(session: Session, *, close_on_skip: bool = False) -> None:
+    """ROO-236 reads and writes destination_map_url; skip until the human migration checklist is applied."""
+    if await gathering_map_links_present(session):
+        return
+    if close_on_skip:
+        await session.close()
+    pytest.skip("ROO-236 map-link destination columns are not migrated yet (docs/migrations/roo-236-gathering-map-link-destinations-checklist.md)")
+
+
 async def report_privacy_disclosure_check_present(session: Session) -> bool:
     """Whether fellowship.report ck_report_reason accepts privacy_disclosure (ROO-196 human migration)."""
     definition = await session.fetchval(

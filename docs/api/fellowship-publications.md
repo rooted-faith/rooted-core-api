@@ -1,6 +1,6 @@
 # Fellowship publications: HTTP contract
 
-Contract for Posts, Shares, Announcements, Prayer requests, and Gatherings with explicit audiences, and for prayer, RSVPs, and comments on them ([ADR 0017](../adr/0017-fellowship-and-group-boundaries.md), ROO-131, ROO-133, ROO-135, ROO-137, ROO-231), and for public publishing with anonymous reduced reads (ROO-139). Reporting and platform moderation are in [fellowship-reports.md](fellowship-reports.md) (ROO-145). The Flutter lists, composers, and homepage summaries (ROO-132), the Prayer wall and comment journeys (ROO-134), the gathering journeys (ROO-136), the public publishing and anonymous reading journeys (ROO-140), and the API specification in `rooted-docs` depend on this page. Persistence rollout steps are in [docs/migrations/roo-131-fellowship-publications-checklist.md](../migrations/roo-131-fellowship-publications-checklist.md), [docs/migrations/roo-133-fellowship-prayer-comments-checklist.md](../migrations/roo-133-fellowship-prayer-comments-checklist.md), [docs/migrations/roo-135-fellowship-gatherings-checklist.md](../migrations/roo-135-fellowship-gatherings-checklist.md), [docs/migrations/roo-137-gathering-occurrence-changes-checklist.md](../migrations/roo-137-gathering-occurrence-changes-checklist.md), and [docs/migrations/roo-139-public-publications-checklist.md](../migrations/roo-139-public-publications-checklist.md). Group membership, transfer, and archive are in [fellowship-groups.md](fellowship-groups.md); leaving and removal are in [fellowship-departure.md](fellowship-departure.md).
+Contract for Posts, Shares, Announcements, Prayer requests, and Gatherings with explicit audiences, and for prayer, RSVPs, and comments on them ([ADR 0017](../adr/0017-fellowship-and-group-boundaries.md), ROO-131, ROO-133, ROO-135, ROO-137, ROO-231, ROO-236), and for public publishing with anonymous reduced reads (ROO-139). Reporting and platform moderation are in [fellowship-reports.md](fellowship-reports.md) (ROO-145). The Flutter lists, composers, and homepage summaries (ROO-132), the Prayer wall and comment journeys (ROO-134), the gathering journeys (ROO-136), the public publishing and anonymous reading journeys (ROO-140), and the API specification in `rooted-docs` depend on this page. Persistence rollout steps are in [docs/migrations/roo-131-fellowship-publications-checklist.md](../migrations/roo-131-fellowship-publications-checklist.md), [docs/migrations/roo-133-fellowship-prayer-comments-checklist.md](../migrations/roo-133-fellowship-prayer-comments-checklist.md), [docs/migrations/roo-135-fellowship-gatherings-checklist.md](../migrations/roo-135-fellowship-gatherings-checklist.md), [docs/migrations/roo-137-gathering-occurrence-changes-checklist.md](../migrations/roo-137-gathering-occurrence-changes-checklist.md), [docs/migrations/roo-139-public-publications-checklist.md](../migrations/roo-139-public-publications-checklist.md), and [docs/migrations/roo-236-gathering-map-link-destinations-checklist.md](../migrations/roo-236-gathering-map-link-destinations-checklist.md). Group membership, transfer, and archive are in [fellowship-groups.md](fellowship-groups.md); leaving and removal are in [fellowship-departure.md](fellowship-departure.md).
 
 Every route needs a signed-in End user (`Authorization: Bearer …`), except the [public reads](#public-reads-no-sign-in), which need none. Responses are camelCase JSON with no `data` wrapper. Requests may use snake_case. The author is always the caller; no request carries an author, role, or actor.
 
@@ -62,8 +62,32 @@ Every route needs a signed-in End user (`Authorization: Bearer …`), except the
   | `online` | refused | required |
   | `hybrid` | required | required |
 
-  `destination` is `{name, address, coordinates}`: an optional venue name, a required readable address, and optional `{latitude, longitude}`. It is the one destination every platform previews (Apple Maps on iOS, Google Maps on Android) and navigates to. `online` is `{url}`, an `http` or `https` join link, kept apart from the destination.
-- **Coordinates are never invented.** The server stores only coordinates a client sends (for example, after a successful platform geocode) and never guesses one. `coordinates: null` means nothing resolved the address: show the readable address, skip or degrade the map preview, and let navigation search for the address. A failed resolution is not an error and never blocks saving.
+  `online` is `{url}`, an `http` or `https` join link, kept apart from the destination. A hybrid gathering may carry a map link and a join link at the same time; they never stand in for each other.
+- **Destination modes (ROO-236).** A `destination` is in exactly one `mode`:
+
+  | `mode` | Required | Optional | Must be absent | Members |
+  | --- | --- | --- | --- | --- |
+  | `address` | `address` | `name` (venue), `coordinates` (deprecated) | `map_url` | Copy the address, or hand it to a navigation App |
+  | `link` | `name` (display name), `map_url` | — | `address`, `coordinates` | See the name with an external-link icon; open `mapUrl` as given |
+
+  - A request without `mode` is an `address` destination, so clients from before ROO-236 keep working unchanged. `mode` is never inferred from which fields are present: `{"name": "Hall", "map_url": "…"}` without `mode: "link"` is refused.
+  - Text is trimmed; a blank optional field becomes `null`. A blank field of the **other** mode is dropped (treated as absent). A non-blank field of the other mode is refused (`400 FELLOWSHIP_INVALID_GATHERING`); the server never keeps it alongside the chosen mode, so switching modes in an edit, an occurrence change, or a rule change leaves nothing of the old mode behind.
+  - Limits: `name` up to 120 characters, `address` up to 300, `map_url` up to 2048 (`422` when longer).
+  - Responses always carry all five keys: `mode`, `name`, `address`, `mapUrl`, `coordinates`. Fields of the other mode are `null`. A `link` destination's `address` is `null`; the server never invents one.
+- **Supported map links.** `map_url` must be an official Google Maps or Apple Maps `https` share link. The host must match **exactly** (no other subdomain, suffix, port, or trailing dot), with this path family:
+
+  | Host | Path |
+  | --- | --- |
+  | `maps.app.goo.gl` | any non-empty path (the Google Maps share button) |
+  | `goo.gl` | `/maps/…` (older Google Maps short links) |
+  | `www.google.com`, `google.com` | `/maps` or `/maps/…` |
+  | `maps.google.com` | `/maps` or `/maps/…`, or `/` with a query (such as `/?q=…`); never `/url` or other paths |
+  | `maps.apple.com` | any non-root path (such as `/place?…`), or `/` with a query (such as `/?address=…`); never the bare host |
+  | `maps.apple` | `/p/…` (Apple Maps short links from iOS 26) |
+
+  Refused: `http` and other schemes, other hosts (including country domains such as `google.com.tw`, and look-alikes such as `maps.apple.com.example.org`), user names or passwords, explicit ports, backslashes, whitespace, and control characters. The link is stored and returned exactly as sent (after trimming). The server never fetches, expands, follows redirects of, scrapes, geocodes, or reads coordinates from it, so it never checks that the link still resolves.
+- **Coordinates are deprecated.** In `address` mode the server still accepts and returns `coordinates` that a client sends, and keeps those already stored, but nothing uses them and the server never resolves an address into them. `link` mode refuses them. New clients should omit them.
+- **Map-link rollout.** A `link` destination has `address: null`, which Apps from before ROO-235 cannot read. Until the server enables map links (`GATHERING_MAP_LINKS_ENABLED`; see the [migration checklist](../migrations/roo-236-gathering-map-link-destinations-checklist.md#rollout)), every write with `mode: "link"` (publish, edit, occurrence change, rule change, and their previews) is `400 FELLOWSHIP_GATHERING_MAP_LINKS_DISABLED`, and `address` destinations keep working. Reads always return whatever is stored. This also covers re-sending a stored link: while map links are off, a Gathering that already has a link destination can only be edited (even just its title) by switching it to an `address`.
 - **Title.** A Gathering needs a `title` (its name). `body` is its description.
 - **Who organizes.** Same as Announcements: Owners and Admins for any audience, Group Leaders for their own operating Group, Members never. `GET …/audience-options?kind=gathering` returns these choices.
 - **Editing** follows the publication rule (author only, active, could still publish to the same audience). The edit body must include the whole `gathering` arrangement.
@@ -98,7 +122,7 @@ Every route needs a signed-in End user (`Authorization: Bearer …`), except the
   - A **One-time** gathering counts when its `startsAt` is now or later; past ones are excluded.
   - A **Regular** gathering counts by its earliest non-cancelled effective occurrence (dated rules and exceptions applied, the same rules as `…/gathering/occurrences`) whose start instant falls within the **52-week** look-ahead from now; a Regular gathering whose occurrences are all cancelled within that 52-week look-ahead is excluded.
   - Each item in `order=next_start` populates `gathering.nextStart` (`startDate`, `startTime`, `timeZone`, `startsAt`) with that effective next start, so clients can render "next on Fri 12 Dec" without a second request per Gathering. On publish-order lists, single-publication reads, and public reads, `gathering.nextStart` is `null`.
-- **Public representation.** A public Gathering's public copy carries `gathering` (schedule, time zone, format, destination, and `rules`) as members see it, plus its occurrences for a Regular gathering, but **never the online join link**: `online` is always `null` there, at the top level and in every `rules` item, while `format` still says `online` or `hybrid`. A join link (often with a passcode) is for members only. `rsvp`, comments, and every count are omitted too (see [Public reads](#public-reads-no-sign-in)).
+- **Public representation.** A public Gathering's public copy carries `gathering` (schedule, time zone, format, destination, and `rules`) as members see it, plus its occurrences for a Regular gathering. A `link` destination's `mapUrl` is part of the place and stays in the public copy. It **never** carries the online join link: `online` is always `null` there, at the top level and in every `rules` item, while `format` still says `online` or `hybrid`. A join link (often with a passcode) is for members only. `rsvp`, comments, and every count are omitted too (see [Public reads](#public-reads-no-sign-in)).
 
 ### Comments and Encouragements
 
@@ -165,7 +189,7 @@ A Prayer request:
 
 (Other fields as above.)
 
-A One-time gathering (hybrid, with coordinates):
+A One-time gathering (hybrid, with a map link and a join link):
 
 ```json
 {
@@ -181,7 +205,7 @@ A One-time gathering (hybrid, with coordinates):
     "startsAt": "2026-12-24T11:00:00Z",
     "nextStart": null,
     "format": "hybrid",
-    "destination": {"name": "Grace Church", "address": "1 Main St, Taipei", "coordinates": {"latitude": 25.033, "longitude": 121.5654}},
+    "destination": {"mode": "link", "name": "Grace Church, room 3F", "address": null, "mapUrl": "https://maps.app.goo.gl/AbCdEf123", "coordinates": null},
     "online": {"url": "https://meet.example.com/abc"},
     "rules": null
   },
@@ -191,7 +215,7 @@ A One-time gathering (hybrid, with coordinates):
 }
 ```
 
-A Regular gathering (in person, address not resolved to coordinates):
+A Regular gathering (in person at an address; a hybrid rule from 2027-01-02):
 
 ```json
 {
@@ -206,11 +230,11 @@ A Regular gathering (in person, address not resolved to coordinates):
     "startsAt": null,
     "nextStart": {"startDate": "2026-12-12", "startTime": "20:00", "timeZone": "Asia/Taipei", "startsAt": "2026-12-12T12:00:00Z"},
     "format": "in_person",
-    "destination": {"name": null, "address": "Back room, 3F, 1 Main St", "coordinates": null},
+    "destination": {"mode": "address", "name": null, "address": "Back room, 3F, 1 Main St", "mapUrl": null, "coordinates": null},
     "online": null,
     "rules": [
-      {"effectiveFrom": null, "timeZone": "Asia/Taipei", "weekday": "friday", "startTime": "19:30", "format": "in_person", "destination": {"name": null, "address": "Back room, 3F, 1 Main St", "coordinates": null}, "online": null},
-      {"effectiveFrom": "2027-01-02", "timeZone": "Asia/Taipei", "weekday": "saturday", "startTime": "10:00", "format": "hybrid", "destination": {"name": "Grace Church", "address": "1 Main St, Taipei", "coordinates": null}, "online": {"url": "https://meet.example.com/abc"}}
+      {"effectiveFrom": null, "timeZone": "Asia/Taipei", "weekday": "friday", "startTime": "19:30", "format": "in_person", "destination": {"mode": "address", "name": null, "address": "Back room, 3F, 1 Main St", "mapUrl": null, "coordinates": null}, "online": null},
+      {"effectiveFrom": "2027-01-02", "timeZone": "Asia/Taipei", "weekday": "saturday", "startTime": "10:00", "format": "hybrid", "destination": {"mode": "address", "name": "Grace Church", "address": "1 Main St, Taipei", "mapUrl": null, "coordinates": null}, "online": {"url": "https://meet.example.com/abc"}}
     ]
   },
   "rsvp": null,
@@ -230,7 +254,7 @@ A Regular gathering (in person, address not resolved to coordinates):
   "startsAt": "2026-03-14T11:30:00Z",
   "timeZone": "Asia/Taipei",
   "format": "in_person",
-  "destination": {"name": "Grace Church", "address": "1 Main St, Taipei", "coordinates": null},
+  "destination": {"mode": "link", "name": "Grace Church, room 3F", "address": null, "mapUrl": "https://maps.apple.com/place?place-id=I7C250D2CDCB364A", "coordinates": null},
   "online": null,
   "isCancelled": false,
   "hasException": true
@@ -343,16 +367,27 @@ Every filter combines with AND with the others. The server applies them to what 
     "start_date": null,
     "start_time": "19:30",
     "format": "hybrid",
-    "destination": {"name": "Grace Church", "address": "1 Main St, Taipei", "coordinates": null},
+    "destination": {"mode": "address", "name": "Grace Church", "address": "1 Main St, Taipei"},
     "online": {"url": "https://meet.example.com/abc"}
   }
 }
 ```
 
+The `destination` for each mode (see [Destination modes](#gatherings)):
+
+```json
+{"mode": "address", "address": "1 Main St, Taipei"}
+{"mode": "address", "name": "Grace Church", "address": "1 Main St, Taipei"}
+{"mode": "link", "name": "Church, room 3F", "map_url": "https://maps.apple.com/place?place-id=I7C250D2CDCB364A"}
+{"name": "Grace Church", "address": "1 Main St, Taipei", "coordinates": {"latitude": 25.033, "longitude": 121.5654}}
+```
+
+The last is a request from before ROO-236: no `mode` means `address`, and the deprecated coordinates are still accepted. A hybrid gathering pairs either mode with `online`, for example `"destination": {"mode": "link", "name": "Church, room 3F", "map_url": "https://maps.app.goo.gl/AbCdEf123"}, "online": {"url": "https://meet.example.com/abc"}`.
+
 - `schedule`: `regular` (needs `weekday`, refuses `start_date`) or `one_time` (needs `start_date`, refuses `weekday`).
 - `time_zone`: IANA name, up to 64 characters. `start_time`: `HH:MM`.
 - `format`: `in_person`, `online`, or `hybrid`; see the table under [Gatherings](#gatherings) for which of `destination` and `online` each needs.
-- `destination.name`: up to 120 characters (blank becomes `null`). `destination.address`: 1–300 characters, not blank. `destination.coordinates`: optional; `latitude` −90…90 and `longitude` −180…180, both or neither (`422` otherwise).
+- `destination.mode`: `address` (default when omitted) or `link`. `destination.name`: up to 120 characters (blank becomes `null`); required in `link` mode. `destination.address`: up to 300 characters, required and not blank in `address` mode, absent in `link` mode. `destination.map_url`: up to 2048 characters, a supported map link, required in `link` mode, absent in `address` mode. `destination.coordinates` (deprecated, `address` mode only): `latitude` −90…90 and `longitude` −180…180, both or neither (`422` otherwise).
 - `online.url`: up to 2048 characters, `http` or `https`.
 - Unknown fields inside `gathering` are refused (`422`).
 
@@ -433,13 +468,13 @@ The body replaces all three fields. Unknown fields are refused (`422`), includin
   "start_date": "2026-03-14",
   "start_time": "20:00",
   "format": "hybrid",
-  "destination": {"name": "Grace Church", "address": "1 Main St, Taipei", "coordinates": null},
+  "destination": {"mode": "link", "name": "Church, room 3F", "map_url": "https://maps.app.goo.gl/AbCdEf123"},
   "online": {"url": "https://meet.example.com/abc"}
 }
 ```
 
 - `action`: `reschedule` (needs `start_date`), `update` (no new date), `cancel` (no other fields needed), or `restore` (no other fields). Unknown fields are refused (`422`).
-- `format`, `destination`, and `online` follow the arrangement table. The apply route returns the same shape as its preview.
+- `format`, `destination`, and `online` follow the arrangement table and the [destination modes](#gatherings). A new `destination` replaces the occurrence's whole destination, so changing its mode keeps nothing of the old one. The apply route returns the same shape as its preview.
 
 ### Preview and apply a dated rule change (Regular gatherings)
 
@@ -452,7 +487,7 @@ The body replaces all three fields. Unknown fields are refused (`422`), includin
   "weekday": "saturday",
   "start_time": "10:00",
   "format": "in_person",
-  "destination": {"name": "Grace Church", "address": "1 Main St, Taipei", "coordinates": null},
+  "destination": {"mode": "address", "name": "Grace Church", "address": "1 Main St, Taipei"},
   "preview_weeks": 8
 }
 ```
@@ -502,7 +537,7 @@ All under `/api/v1/public/fellowships/{fellowship_id}`. No `Authorization` heade
 }
 ```
 
-- `kind` is `post`, `announcement`, or `gathering`. `gathering` is `null` for every kind but `gathering`. Its `online` (and each `rules[].online`) is always `null`, even for `online` and `hybrid` gatherings; show "online — ask the organizer" or similar instead of a link.
+- `kind` is `post`, `announcement`, or `gathering`. `gathering` is `null` for every kind but `gathering`. Its `online` (and each `rules[].online`) is always `null`, even for `online` and `hybrid` gatherings; show "online — ask the organizer" or similar instead of a link. A `link` destination keeps its `mapUrl` here: it points at the place, not at the meeting.
 - `author` is `null` once the author's account is deleted ([account-deletion.md](account-deletion.md)); `displayName` may be `null`.
 
 **Public publication page**: `{"items": [/* Public publication */], "page": 0, "pageSize": 20, "total": 1, "totalPages": 1}`, pinned first, then newest.
@@ -531,7 +566,8 @@ The usual error envelope: `{"detail": "…", "error_code": "…"}`. Every refusa
 | Status | `error_code` | When |
 | --- | --- | --- |
 | 400 | `FELLOWSHIP_INVALID_PUBLICATION_KIND` | `kind` is not `post`, `share`, `announcement`, `prayer`, or `gathering` (publish, list filter, audience options); on the public list, anything but `post`, `announcement`, or `gathering` |
-| 400 | `FELLOWSHIP_INVALID_GATHERING` | A Gathering without a title or `gathering`; an invalid arrangement (unknown schedule, weekday, or format; missing or extra date fields; non-IANA time zone; seconds in `start_time`; a local time daylight saving skips; a destination or join link missing or not allowed for the format; blank address; non-http(s) link); unknown `gathering_schedule` list filter. `detail` names the part |
+| 400 | `FELLOWSHIP_INVALID_GATHERING` | A Gathering without a title or `gathering`; an invalid arrangement (unknown schedule, weekday, or format; missing or extra date fields; non-IANA time zone; seconds in `start_time`; a local time daylight saving skips; a destination or join link missing or not allowed for the format; unknown destination `mode`; a missing or blank field the mode requires; a field of the other mode; an unsupported map link; non-http(s) join link); unknown `gathering_schedule` list filter. `detail` names the part |
+| 400 | `FELLOWSHIP_GATHERING_MAP_LINKS_DISABLED` | A `link` destination (publish, edit, occurrence change, rule change, or their previews) while the server has not enabled map links yet; use an `address` destination |
 | 400 | `FELLOWSHIP_GATHERING_DETAILS_NOT_ALLOWED` | `gathering` on any other kind (publish or edit) |
 | 400 | `FELLOWSHIP_GATHERING_SCHEDULE_FIXED` | Editing a Regular gathering into a One-time one, or the reverse |
 | 400 | `FELLOWSHIP_USE_GATHERING_CHANGE` | Editing a Regular gathering's weekly rule in place; use occurrence-changes or rule-changes |
@@ -560,7 +596,7 @@ The usual error envelope: `{"detail": "…", "error_code": "…"}`. Every refusa
 | 409 | `FELLOWSHIP_PUBLICATION_HIDDEN` | Editing, pinning, commenting on, praying for, answering, changing an occurrence or rule of, or setting the outcome of a hidden publication |
 | 409 | `FELLOWSHIP_CONFLICTING_GATHERING_RULE` | A rule change whose `effective_from` is on or before an existing later rule's effective date |
 | 409 | `FELLOWSHIP_PRAYER_ANSWERED` | Praying for an answered Prayer request (for the first time) |
-| 422 | — | Request validation (lengths, unknown edit, gathering, or RSVP fields, including `visibility` in an edit; coordinates out of range or unpaired) |
+| 422 | — | Request validation (lengths, including `destination.map_url` over 2048; unknown edit, gathering, destination, or RSVP fields, including `visibility` in an edit; coordinates out of range or unpaired) |
 
 ## Not in this contract
 

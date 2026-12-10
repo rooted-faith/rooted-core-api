@@ -15,6 +15,7 @@ from portal.domain.fellowship.constants import (
     CommentStatus,
     FellowshipDiscoverability,
     FellowshipRole,
+    GatheringDestinationMode,
     GatheringFormat,
     GatheringSchedule,
     GroupStatus,
@@ -180,7 +181,7 @@ class FellowshipReentryRestriction(BaseModel):
 
 
 class GatheringCoordinates(BaseModel):
-    """A point the organizer supplied for map previews. The server never invents one: no coordinates means none are known."""
+    """Deprecated (ROO-236): a point an older client supplied for map previews. The server never invents one."""
 
     model_config = ConfigDict(from_attributes=True)
 
@@ -189,13 +190,20 @@ class GatheringCoordinates(BaseModel):
 
 
 class GatheringDestination(BaseModel):
-    """Where people meet in person: readable text first, so it stays useful when a map cannot resolve it."""
+    """Where people meet in person, in exactly one mode (ROO-236).
+
+    Address mode carries a readable address members copy or hand to a navigation App (an optional venue name and
+    deprecated coordinates stay for compatibility). Link mode carries a display name and the organizer's original
+    map-share link, and no address. Stored rows say which mode they are by which of address and link is set.
+    """
 
     model_config = ConfigDict(from_attributes=True)
 
-    name: Optional[str] = Field(default=None, description="Venue name, such as a church or a home")
-    address: str = Field(description="Readable address; map Apps and the browser fallback search for it when there are no coordinates")
-    coordinates: Optional[GatheringCoordinates] = None
+    mode: GatheringDestinationMode = GatheringDestinationMode.ADDRESS
+    name: Optional[str] = Field(default=None, description="Address mode: optional venue name. Link mode: required display name")
+    address: Optional[str] = Field(default=None, description="Address mode only: readable address")
+    map_url: Optional[str] = Field(default=None, description="Link mode only: official Google Maps or Apple Maps https share link, as pasted")
+    coordinates: Optional[GatheringCoordinates] = Field(default=None, description="Address mode only, deprecated")
 
 
 class Gathering(BaseModel):

@@ -148,8 +148,9 @@ class FellowshipPublicationPrayer(ModelBase, AuditMixin):
 class FellowshipPublicationGathering(ModelBase, AuditMixin):
     """A Gathering's arrangement: a weekly rule or one dated start, in its own IANA time zone, and where people meet.
 
-    Wall-clock values are stored, never a UTC hour, so daylight saving keeps the local time. Coordinates are
-    only those supplied by a client that resolved the address; none means unresolved, never a guessed point.
+    Wall-clock values are stored, never a UTC hour, so daylight saving keeps the local time. A physical destination
+    is in address mode (`destination_address`) or link mode (`destination_map_url` with `destination_name`), never
+    both (ROO-236). Deprecated coordinates are only those an older client supplied for an address; never guessed.
     """
 
     __extra_table_args__ = (
@@ -166,9 +167,17 @@ class FellowshipPublicationGathering(ModelBase, AuditMixin):
         sa.CheckConstraint("(schedule = 'regular') = (weekday IS NOT NULL)", name="weekday_regular_only"),
         sa.CheckConstraint("(schedule = 'one_time') = (start_date IS NOT NULL)", name="start_date_one_time_only"),
         sa.CheckConstraint("format IN ('in_person', 'online', 'hybrid')", name="format"),
-        sa.CheckConstraint("(format IN ('in_person', 'hybrid')) = (destination_address IS NOT NULL)", name="destination_matches_format"),
+        # ROO-236: a physical destination is an address or a map link, so names and format follow either one.
+        sa.CheckConstraint(
+            "(format IN ('in_person', 'hybrid')) = (destination_address IS NOT NULL OR destination_map_url IS NOT NULL)",
+            name="physical_destination_matches_format",
+        ),
         sa.CheckConstraint("(format IN ('online', 'hybrid')) = (online_url IS NOT NULL)", name="online_url_matches_format"),
-        sa.CheckConstraint("destination_name IS NULL OR destination_address IS NOT NULL", name="destination_name_needs_address"),
+        sa.CheckConstraint("destination_address IS NULL OR destination_map_url IS NULL", name="destination_single_mode"),
+        sa.CheckConstraint("destination_map_url IS NULL OR destination_name IS NOT NULL", name="map_link_needs_name"),
+        sa.CheckConstraint(
+            "destination_name IS NULL OR destination_address IS NOT NULL OR destination_map_url IS NOT NULL", name="destination_name_needs_place"
+        ),
         sa.CheckConstraint("(latitude IS NULL) = (longitude IS NULL)", name="coordinates_paired"),
         sa.CheckConstraint("latitude IS NULL OR destination_address IS NOT NULL", name="coordinates_need_address"),
         # abs() keeps negative literals out: PostgreSQL stores them quoted ('-90'), which the env.py CHECK hook reads as a changed value.
@@ -189,7 +198,8 @@ class FellowshipPublicationGathering(ModelBase, AuditMixin):
     start_time = Column(sa.Time, nullable=False, comment="Local wall-clock start time in time_zone (whole minutes)")
     format = Column(sa.String(16), nullable=False, comment="in_person|online|hybrid")
     destination_name = Column(sa.String(120), nullable=True, comment="Venue name; in_person and hybrid only")
-    destination_address = Column(sa.String(300), nullable=True, comment="Readable address; set exactly for in_person and hybrid")
+    destination_address = Column(sa.String(300), nullable=True, comment="Address mode: readable address; null in link mode")
+    destination_map_url = Column(sa.Text, nullable=True, comment="Link mode (ROO-236): official Google/Apple Maps https share link as pasted; never fetched")
     latitude = Column(sa.Float, nullable=True, comment="Supplied coordinates only; null means unresolved (never fabricated)")
     longitude = Column(sa.Float, nullable=True, comment="Supplied coordinates only; null means unresolved (never fabricated)")
     online_url = Column(sa.Text, nullable=True, comment="http(s) join link; set exactly for online and hybrid")
@@ -211,9 +221,17 @@ class FellowshipGatheringRuleVersion(ModelBase, AuditMixin):
         sa.UniqueConstraint("publication_id", "effective_from"),
         sa.CheckConstraint("weekday IN ('monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday')", name="weekday"),
         sa.CheckConstraint("format IN ('in_person', 'online', 'hybrid')", name="format"),
-        sa.CheckConstraint("(format IN ('in_person', 'hybrid')) = (destination_address IS NOT NULL)", name="destination_matches_format"),
+        # ROO-236: a physical destination is an address or a map link, so names and format follow either one.
+        sa.CheckConstraint(
+            "(format IN ('in_person', 'hybrid')) = (destination_address IS NOT NULL OR destination_map_url IS NOT NULL)",
+            name="physical_destination_matches_format",
+        ),
         sa.CheckConstraint("(format IN ('online', 'hybrid')) = (online_url IS NOT NULL)", name="online_url_matches_format"),
-        sa.CheckConstraint("destination_name IS NULL OR destination_address IS NOT NULL", name="destination_name_needs_address"),
+        sa.CheckConstraint("destination_address IS NULL OR destination_map_url IS NULL", name="destination_single_mode"),
+        sa.CheckConstraint("destination_map_url IS NULL OR destination_name IS NOT NULL", name="map_link_needs_name"),
+        sa.CheckConstraint(
+            "destination_name IS NULL OR destination_address IS NOT NULL OR destination_map_url IS NOT NULL", name="destination_name_needs_place"
+        ),
         sa.CheckConstraint("(latitude IS NULL) = (longitude IS NULL)", name="coordinates_paired"),
         sa.CheckConstraint("latitude IS NULL OR destination_address IS NOT NULL", name="coordinates_need_address"),
         sa.CheckConstraint("latitude IS NULL OR abs(latitude) <= 90", name="latitude_range"),
@@ -230,7 +248,8 @@ class FellowshipGatheringRuleVersion(ModelBase, AuditMixin):
     start_time = Column(sa.Time, nullable=False, comment="Local wall-clock start time in time_zone (whole minutes)")
     format = Column(sa.String(16), nullable=False, comment="in_person|online|hybrid")
     destination_name = Column(sa.String(120), nullable=True, comment="Venue name; in_person and hybrid only")
-    destination_address = Column(sa.String(300), nullable=True, comment="Readable address; set exactly for in_person and hybrid")
+    destination_address = Column(sa.String(300), nullable=True, comment="Address mode: readable address; null in link mode")
+    destination_map_url = Column(sa.Text, nullable=True, comment="Link mode (ROO-236): official Google/Apple Maps https share link as pasted; never fetched")
     latitude = Column(sa.Float, nullable=True, comment="Supplied coordinates only; null means unresolved")
     longitude = Column(sa.Float, nullable=True, comment="Supplied coordinates only; null means unresolved")
     online_url = Column(sa.Text, nullable=True, comment="http(s) join link; set exactly for online and hybrid")
@@ -251,10 +270,13 @@ class FellowshipGatheringOccurrenceException(ModelBase, AuditMixin):
         sa.CheckConstraint("format IS NULL OR format IN ('in_person', 'online', 'hybrid')", name="format"),
         # Short names: ck_{table}_{name} must stay ≤ 63 chars (PostgreSQL).
         sa.CheckConstraint(
-            "(kind = 'cancelled') = (start_date IS NULL AND start_time IS NULL AND format IS NULL AND destination_address IS NULL AND online_url IS NULL)",
-            name="cancelled_no_overrides",
+            "(kind = 'cancelled') = (start_date IS NULL AND start_time IS NULL AND format IS NULL AND destination_address IS NULL"
+            " AND destination_map_url IS NULL AND online_url IS NULL)",
+            name="cancelled_has_no_overrides",
         ),
-        sa.CheckConstraint("destination_name IS NULL OR destination_address IS NOT NULL", name="dest_name_needs_address"),
+        sa.CheckConstraint("destination_address IS NULL OR destination_map_url IS NULL", name="dest_single_mode"),
+        sa.CheckConstraint("destination_map_url IS NULL OR destination_name IS NOT NULL", name="map_link_needs_name"),
+        sa.CheckConstraint("destination_name IS NULL OR destination_address IS NOT NULL OR destination_map_url IS NOT NULL", name="dest_name_needs_place"),
         sa.CheckConstraint("(latitude IS NULL) = (longitude IS NULL)", name="coordinates_paired"),
         sa.CheckConstraint("latitude IS NULL OR destination_address IS NOT NULL", name="coordinates_need_address"),
         sa.CheckConstraint("latitude IS NULL OR abs(latitude) <= 90", name="latitude_range"),
@@ -271,7 +293,8 @@ class FellowshipGatheringOccurrenceException(ModelBase, AuditMixin):
     start_time = Column(sa.Time, nullable=True, comment="override: local wall-clock time; null means keep the rule's time")
     format = Column(sa.String(16), nullable=True, comment="override: in_person|online|hybrid when format changes")
     destination_name = Column(sa.String(120), nullable=True, comment="override venue name")
-    destination_address = Column(sa.String(300), nullable=True, comment="override readable address")
+    destination_address = Column(sa.String(300), nullable=True, comment="override readable address (address mode)")
+    destination_map_url = Column(sa.Text, nullable=True, comment="override map-share link (link mode, ROO-236)")
     latitude = Column(sa.Float, nullable=True, comment="override coordinates only when supplied")
     longitude = Column(sa.Float, nullable=True, comment="override coordinates only when supplied")
     online_url = Column(sa.Text, nullable=True, comment="override http(s) join link")

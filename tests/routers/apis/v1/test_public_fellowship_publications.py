@@ -28,7 +28,7 @@ from portal.routers.apis.v1.fellowship_publications import (
 from portal.routers.apis.v1.public_fellowship_publications import get_public_publication, list_public_gathering_occurrences, list_public_publications
 from portal.serializers.apis.v1.fellowship_publications import AddCommentRequest, EditPublicationRequest, RsvpRequest
 from tests.routers.apis.v1.test_fellowship_gathering_changes import apply_occurrence, freeze_occurrence_today, occurrences
-from tests.routers.apis.v1.test_fellowship_gatherings import MEET, dated, weekly
+from tests.routers.apis.v1.test_fellowship_gatherings import LINKED, LINKED_RESPONSE, MEET, dated, weekly
 from tests.routers.apis.v1.test_fellowship_gatherings import World as GatheringWorld
 from tests.routers.apis.v1.test_fellowship_groups import expect_error
 from tests.routers.apis.v1.test_fellowship_publications import setup
@@ -226,6 +226,21 @@ async def test_public_gatherings_omit_attendance_and_comments_but_keep_the_arran
     serialized = str(payload)
     for leaked in ("rsvp", "attending", "unavailable", "commentCount", "Bringing cookies", "viewer", "audience", "userId", "status", MEET["url"]):
         assert leaked not in serialized
+
+
+@pytest.mark.asyncio
+async def test_public_gatherings_keep_the_map_link_but_never_the_join_link(monkeypatch) -> None:
+    world, people, _, _ = await public_world(monkeypatch)
+    event = await world.gathering(people["owner"], weekly(format="hybrid", destination=LINKED, online=MEET), visibility="public")
+
+    payload = await world.public_read(event["id"])
+    items = await world.public_occurrences(event["id"], limit=2)
+
+    assert payload["gathering"]["destination"] == LINKED_RESPONSE
+    assert [rule["destination"] for rule in payload["gathering"]["rules"]] == [LINKED_RESPONSE]
+    assert payload["gathering"]["online"] is None and payload["gathering"]["rules"][0]["online"] is None
+    assert [(item["destination"], item["online"]) for item in items] == [(LINKED_RESPONSE, None), (LINKED_RESPONSE, None)]
+    assert MEET["url"] not in str(payload) and MEET["url"] not in str(items)
 
 
 @pytest.mark.asyncio

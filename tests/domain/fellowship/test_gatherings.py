@@ -4,9 +4,9 @@ from datetime import UTC, date, datetime, time
 
 import pytest
 
-from portal.domain.fellowship.constants import GatheringFormat, GatheringSchedule, Weekday
+from portal.domain.fellowship.constants import GatheringDestinationMode, GatheringFormat, GatheringSchedule, Weekday
 from portal.domain.fellowship.entities import GatheringCoordinates, GatheringDestination
-from portal.domain.fellowship.gatherings import GatheringRuleError, build_gathering
+from portal.domain.fellowship.gatherings import GatheringRuleError, build_gathering, parse_destination_mode
 
 CHURCH = GatheringDestination(name="Grace Church", address="1 Main St, Taipei")
 
@@ -140,3 +140,74 @@ def test_blank_destination_text_is_trimmed_and_an_empty_address_is_refused() -> 
     assert (trimmed.destination.name, trimmed.destination.address) == (None, "1 Main St")
     with pytest.raises(GatheringRuleError, match="address"):
         regular(destination=GatheringDestination(name="Hall", address="   "))
+
+
+# --- Address or map-link destinations (ROO-236) -------------------------------------------
+
+APPLE_LINK = "https://maps.apple.com/place?place-id=I7C250D2CDCB364A&name=Grace%20Church"
+LINKED = GatheringDestination(mode=GatheringDestinationMode.LINK, name="Grace Church, room 3F", map_url=APPLE_LINK)
+
+
+def test_an_address_destination_is_the_default_mode() -> None:
+    assert regular().destination == GatheringDestination(mode=GatheringDestinationMode.ADDRESS, name="Grace Church", address="1 Main St, Taipei")
+
+
+def test_a_map_link_destination_keeps_its_name_and_original_link_without_an_address() -> None:
+    linked = regular(destination=GatheringDestination(mode=GatheringDestinationMode.LINK, name="  Grace Church, room 3F ", map_url=f"  {APPLE_LINK} "))
+
+    assert linked.destination == GatheringDestination(mode=GatheringDestinationMode.LINK, name="Grace Church, room 3F", map_url=APPLE_LINK)
+    assert (linked.destination.address, linked.destination.coordinates) == (None, None)
+
+
+def test_a_hybrid_gathering_carries_a_map_link_and_a_separate_join_link() -> None:
+    hybrid = one_time(format="hybrid", destination=LINKED, online_url="https://meet.example.com/abc")
+
+    assert (hybrid.destination.map_url, hybrid.online_url) == (APPLE_LINK, "https://meet.example.com/abc")
+
+
+def test_an_online_gathering_refuses_a_map_link_destination_too() -> None:
+    with pytest.raises(GatheringRuleError, match="destination"):
+        regular(format="online", destination=LINKED, online_url="https://meet.example.com/abc")
+
+
+@pytest.mark.parametrize(
+    ("destination", "message"),
+    [
+        (GatheringDestination(mode=GatheringDestinationMode.LINK, name="   ", map_url=APPLE_LINK), "name"),
+        (GatheringDestination(mode=GatheringDestinationMode.LINK, name="Hall", map_url="  "), "map link"),
+        (GatheringDestination(mode=GatheringDestinationMode.LINK, name="Hall", map_url="https://example.com/maps"), "map link"),
+        (GatheringDestination(mode=GatheringDestinationMode.LINK, name="Hall", map_url=APPLE_LINK, address="1 Main St"), "address"),
+        (
+            GatheringDestination(
+                mode=GatheringDestinationMode.LINK, name="Hall", map_url=APPLE_LINK, coordinates=GatheringCoordinates(latitude=25.0, longitude=121.0)
+            ),
+            "coordinates",
+        ),
+        (GatheringDestination(mode=GatheringDestinationMode.ADDRESS, address="1 Main St", map_url=APPLE_LINK), "map link"),
+        (GatheringDestination(mode=GatheringDestinationMode.ADDRESS, name="Hall", map_url=APPLE_LINK), "map link"),
+    ],
+)
+def test_each_mode_needs_its_own_fields_and_refuses_the_other_modes(destination, message) -> None:
+    with pytest.raises(GatheringRuleError, match=message):
+        regular(destination=destination)
+
+
+def test_blank_fields_of_the_other_mode_are_dropped_rather_than_kept() -> None:
+    address = regular(destination=GatheringDestination(mode=GatheringDestinationMode.ADDRESS, address="1 Main St", map_url="   "))
+    linked = regular(destination=GatheringDestination(mode=GatheringDestinationMode.LINK, name="Hall", address="  ", map_url=APPLE_LINK))
+
+    assert address.destination.map_url is None
+    assert linked.destination.address is None
+
+
+@pytest.mark.parametrize(
+    ("mode", "expected"), [(None, GatheringDestinationMode.ADDRESS), ("address", GatheringDestinationMode.ADDRESS), ("link", GatheringDestinationMode.LINK)]
+)
+def test_a_missing_mode_means_address_for_existing_clients(mode, expected) -> None:
+    assert parse_destination_mode(mode) == expected
+
+
+@pytest.mark.parametrize("mode", ["", "Link", "map", "coordinates"])
+def test_unknown_destination_modes_are_refused(mode) -> None:
+    with pytest.raises(GatheringRuleError, match="destination.mode"):
+        parse_destination_mode(mode)

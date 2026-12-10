@@ -67,6 +67,7 @@ from portal.domain.fellowship.constants import (
     AudienceScope,
     CommentStatus,
     FellowshipErrorCode,
+    GatheringDestinationMode,
     GatheringSchedule,
     GroupStatus,
     OccurrenceChangeAction,
@@ -106,7 +107,7 @@ from portal.domain.fellowship.gathering_occurrences import (
     rule_for_date,
     rules_from_today,
 )
-from portal.domain.fellowship.gatherings import GatheringRuleError, build_gathering
+from portal.domain.fellowship.gatherings import GatheringRuleError, build_gathering, parse_destination_mode
 from portal.domain.fellowship.notifications import FellowshipNotificationEvent, NotificationType
 from portal.domain.fellowship.policies import can_interact_in_group
 from portal.domain.fellowship.ports import (
@@ -146,8 +147,10 @@ def _destination_result(destination: Optional[GatheringDestination]) -> Optional
         return None
     coordinates = destination.coordinates
     return GatheringDestinationResult(
+        mode=destination.mode,
         name=destination.name,
         address=destination.address,
+        map_url=destination.map_url,
         coordinates=None if coordinates is None else GatheringCoordinatesResult(latitude=coordinates.latitude, longitude=coordinates.longitude),
     )
 
@@ -205,6 +208,7 @@ class FellowshipPublicationService:
         publication_repository: PublicationRepositoryPort,
         clock: Optional[Callable[[], datetime]] = None,
         notifications: Optional[FellowshipNotificationPublisherPort] = None,
+        map_link_destinations_enabled: bool = False,
     ):
         self._end_user_repository = end_user_repository
         self._fellowship_repository = fellowship_repository
@@ -212,6 +216,7 @@ class FellowshipPublicationService:
         self._publication_repository = publication_repository
         self._clock = clock or (lambda: datetime.now(UTC))
         self._notifications = notifications or NullFellowshipNotificationPublisher()
+        self._map_link_destinations_enabled = map_link_destinations_enabled
 
     # --- Access ----------------------------------------------------------------------------
 
@@ -421,14 +426,21 @@ class FellowshipPublicationService:
     def _invalid_gathering(detail: str) -> BadRequestException:
         return BadRequestException(detail=detail, error_code=FellowshipErrorCode.INVALID_GATHERING.value)
 
-    @staticmethod
-    def _destination_from_command(command: Optional[GatheringDestinationCommand]) -> Optional[GatheringDestination]:
+    def _destination_from_command(self, command: Optional[GatheringDestinationCommand]) -> Optional[GatheringDestination]:
+        """The submitted destination in its parsed mode; the arrangement rules then check its fields."""
         if command is None:
             return None
+        mode = parse_destination_mode(command.mode)
+        if mode == GatheringDestinationMode.LINK and not self._map_link_destinations_enabled:
+            raise BadRequestException(
+                detail="Map-link destinations are not available yet; use an address", error_code=FellowshipErrorCode.GATHERING_MAP_LINKS_DISABLED.value
+            )
         coordinates = command.coordinates
         return GatheringDestination(
+            mode=mode,
             name=command.name,
             address=command.address,
+            map_url=command.map_url,
             coordinates=None if coordinates is None else GatheringCoordinates(latitude=coordinates.latitude, longitude=coordinates.longitude),
         )
 
@@ -445,8 +457,7 @@ class FellowshipPublicationService:
             or new.online_url != current.online_url
         )
 
-    @classmethod
-    def _parse_gathering(cls, kind: PublicationKind, command: Optional[GatheringCommand], title: Optional[str]) -> Optional[Gathering]:
+    def _parse_gathering(self, kind: PublicationKind, command: Optional[GatheringCommand], title: Optional[str]) -> Optional[Gathering]:
         """A Gathering needs a title and an arrangement; every other kind refuses one."""
         if kind != PublicationKind.GATHERING:
             if command is not None:
@@ -455,9 +466,9 @@ class FellowshipPublicationService:
                 )
             return None
         if command is None:
-            raise cls._invalid_gathering("A Gathering needs its schedule and location")
+            raise self._invalid_gathering("A Gathering needs its schedule and location")
         if title is None:
-            raise cls._invalid_gathering("A Gathering needs a title")
+            raise self._invalid_gathering("A Gathering needs a title")
         try:
             return build_gathering(
                 schedule=command.schedule,
@@ -466,11 +477,11 @@ class FellowshipPublicationService:
                 start_date=command.start_date,
                 start_time=command.start_time,
                 format=command.format,
-                destination=cls._destination_from_command(command.destination),
+                destination=self._destination_from_command(command.destination),
                 online_url=command.online_url,
             )
         except GatheringRuleError as exc:
-            raise cls._invalid_gathering(str(exc)) from exc
+            raise self._invalid_gathering(str(exc)) from exc
 
     @staticmethod
     def _parse_schedule(value: str) -> GatheringSchedule:
@@ -914,14 +925,6 @@ class FellowshipPublicationService:
 
     @staticmethod
     def _occurrence_result(occurrence: EffectiveOccurrence) -> EffectiveOccurrenceResult:
-        destination = None
-        if occurrence.destination is not None:
-            coordinates = occurrence.destination.coordinates
-            destination = GatheringDestinationResult(
-                name=occurrence.destination.name,
-                address=occurrence.destination.address,
-                coordinates=None if coordinates is None else GatheringCoordinatesResult(latitude=coordinates.latitude, longitude=coordinates.longitude),
-            )
         return EffectiveOccurrenceResult(
             original_date=occurrence.original_date,
             start_date=occurrence.start_date,
@@ -929,7 +932,7 @@ class FellowshipPublicationService:
             starts_at=occurrence.starts_at(),
             time_zone=occurrence.time_zone,
             format=occurrence.format,
-            destination=destination,
+            destination=_destination_result(occurrence.destination),
             online=None if occurrence.online_url is None else GatheringOnlineResult(url=occurrence.online_url),
             is_cancelled=occurrence.is_cancelled,
             has_exception=occurrence.has_exception,
