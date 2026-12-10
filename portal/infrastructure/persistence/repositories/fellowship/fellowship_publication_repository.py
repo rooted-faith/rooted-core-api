@@ -15,6 +15,7 @@ from portal.domain.fellowship.constants import (
     PUBLIC_PUBLICATION_KINDS,
     AudienceScope,
     CommentStatus,
+    GatheringDestinationMode,
     GatheringSchedule,
     PrayerOutcome,
     PublicationKind,
@@ -53,18 +54,24 @@ def _destination_values(destination: Optional[GatheringDestination]) -> dict:
     return {
         "destination_name": None if destination is None else destination.name,
         "destination_address": None if destination is None else destination.address,
+        "destination_map_url": None if destination is None else destination.map_url,
         "latitude": None if coordinates is None else coordinates.latitude,
         "longitude": None if coordinates is None else coordinates.longitude,
     }
 
 
 def _destination_from_row(row) -> Optional[GatheringDestination]:
+    """The stored mode is whichever of map link and address is set; rows from before ROO-236 are addresses."""
+    if row["destination_map_url"] is not None:
+        return GatheringDestination(mode=GatheringDestinationMode.LINK, name=row["destination_name"], map_url=row["destination_map_url"])
     if row["destination_address"] is None:
         return None
     coordinates = None
     if row["latitude"] is not None:
         coordinates = GatheringCoordinates(latitude=row["latitude"], longitude=row["longitude"])
-    return GatheringDestination(name=row["destination_name"], address=row["destination_address"], coordinates=coordinates)
+    return GatheringDestination(
+        mode=GatheringDestinationMode.ADDRESS, name=row["destination_name"], address=row["destination_address"], coordinates=coordinates
+    )
 
 
 def _gathering_values(gathering: Gathering) -> dict:
@@ -257,6 +264,7 @@ class FellowshipPublicationRepository:
                 FellowshipPublicationGathering.format,
                 FellowshipPublicationGathering.destination_name,
                 FellowshipPublicationGathering.destination_address,
+                FellowshipPublicationGathering.destination_map_url,
                 FellowshipPublicationGathering.latitude,
                 FellowshipPublicationGathering.longitude,
                 FellowshipPublicationGathering.online_url,
@@ -493,6 +501,7 @@ class FellowshipPublicationRepository:
                 FellowshipGatheringRuleVersion.format,
                 FellowshipGatheringRuleVersion.destination_name,
                 FellowshipGatheringRuleVersion.destination_address,
+                FellowshipGatheringRuleVersion.destination_map_url,
                 FellowshipGatheringRuleVersion.latitude,
                 FellowshipGatheringRuleVersion.longitude,
                 FellowshipGatheringRuleVersion.online_url,
@@ -522,6 +531,7 @@ class FellowshipPublicationRepository:
                 FellowshipGatheringOccurrenceException.format,
                 FellowshipGatheringOccurrenceException.destination_name,
                 FellowshipGatheringOccurrenceException.destination_address,
+                FellowshipGatheringOccurrenceException.destination_map_url,
                 FellowshipGatheringOccurrenceException.latitude,
                 FellowshipGatheringOccurrenceException.longitude,
                 FellowshipGatheringOccurrenceException.online_url,
@@ -544,7 +554,18 @@ class FellowshipPublicationRepository:
 
     async def upsert_occurrence_exception(self, *, publication_id: UUID, fellowship_id: UUID, exception: GatheringOccurrenceException) -> None:
         values = _occurrence_exception_values(exception)
-        overwritten = ("kind", "start_date", "start_time", "format", "destination_name", "destination_address", "latitude", "longitude", "online_url")
+        overwritten = (
+            "kind",
+            "start_date",
+            "start_time",
+            "format",
+            "destination_name",
+            "destination_address",
+            "destination_map_url",
+            "latitude",
+            "longitude",
+            "online_url",
+        )
         await (
             self._session.insert(FellowshipGatheringOccurrenceException)
             .values(publication_id=publication_id, fellowship_id=fellowship_id, **values)

@@ -106,7 +106,7 @@ from portal.domain.fellowship.gathering_occurrences import (
     rule_for_date,
     rules_from_today,
 )
-from portal.domain.fellowship.gatherings import GatheringRuleError, build_gathering
+from portal.domain.fellowship.gatherings import GatheringRuleError, build_gathering, parse_destination_mode
 from portal.domain.fellowship.notifications import FellowshipNotificationEvent, NotificationType
 from portal.domain.fellowship.policies import can_interact_in_group
 from portal.domain.fellowship.ports import (
@@ -146,8 +146,10 @@ def _destination_result(destination: Optional[GatheringDestination]) -> Optional
         return None
     coordinates = destination.coordinates
     return GatheringDestinationResult(
+        mode=destination.mode,
         name=destination.name,
         address=destination.address,
+        map_url=destination.map_url,
         coordinates=None if coordinates is None else GatheringCoordinatesResult(latitude=coordinates.latitude, longitude=coordinates.longitude),
     )
 
@@ -423,12 +425,15 @@ class FellowshipPublicationService:
 
     @staticmethod
     def _destination_from_command(command: Optional[GatheringDestinationCommand]) -> Optional[GatheringDestination]:
+        """The submitted destination in its parsed mode; the arrangement rules then check its fields."""
         if command is None:
             return None
         coordinates = command.coordinates
         return GatheringDestination(
+            mode=parse_destination_mode(command.mode),
             name=command.name,
             address=command.address,
+            map_url=command.map_url,
             coordinates=None if coordinates is None else GatheringCoordinates(latitude=coordinates.latitude, longitude=coordinates.longitude),
         )
 
@@ -914,14 +919,6 @@ class FellowshipPublicationService:
 
     @staticmethod
     def _occurrence_result(occurrence: EffectiveOccurrence) -> EffectiveOccurrenceResult:
-        destination = None
-        if occurrence.destination is not None:
-            coordinates = occurrence.destination.coordinates
-            destination = GatheringDestinationResult(
-                name=occurrence.destination.name,
-                address=occurrence.destination.address,
-                coordinates=None if coordinates is None else GatheringCoordinatesResult(latitude=coordinates.latitude, longitude=coordinates.longitude),
-            )
         return EffectiveOccurrenceResult(
             original_date=occurrence.original_date,
             start_date=occurrence.start_date,
@@ -929,7 +926,7 @@ class FellowshipPublicationService:
             starts_at=occurrence.starts_at(),
             time_zone=occurrence.time_zone,
             format=occurrence.format,
-            destination=destination,
+            destination=_destination_result(occurrence.destination),
             online=None if occurrence.online_url is None else GatheringOnlineResult(url=occurrence.online_url),
             is_cancelled=occurrence.is_cancelled,
             has_exception=occurrence.has_exception,

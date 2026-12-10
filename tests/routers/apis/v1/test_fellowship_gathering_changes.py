@@ -11,6 +11,7 @@ from uuid import UUID
 
 import pytest
 
+from portal.application.fellowship.fellowship_publication_service import FellowshipPublicationService
 from portal.domain.app.entities import EndUser
 from portal.domain.fellowship.constants import FellowshipErrorCode
 from portal.routers.apis.v1.fellowship_publications import (
@@ -21,7 +22,7 @@ from portal.routers.apis.v1.fellowship_publications import (
     preview_rule_change,
 )
 from portal.serializers.apis.v1.fellowship_publications import OccurrenceChangeRequest, RuleChangeRequest
-from tests.routers.apis.v1.test_fellowship_gatherings import CHURCH, MEET, dated, gathering_world, weekly
+from tests.routers.apis.v1.test_fellowship_gatherings import CHURCH, CHURCH_RESPONSE, LINKED, LINKED_RESPONSE, MEET, dated, gathering_world, weekly
 from tests.routers.apis.v1.test_fellowship_groups import expect_error
 
 
@@ -180,7 +181,71 @@ async def test_a_format_override_exposes_the_new_location_and_never_a_rsvp(monke
     await expect_error(world.rsvp(people["leader_a"], event["id"], "attending"), 400, FellowshipErrorCode.NOT_A_ONE_TIME_GATHERING)
 
 
+@pytest.mark.asyncio
+async def test_occurrence_changes_switch_destination_modes_and_apply_what_they_preview(monkeypatch) -> None:
+    freeze_occurrence_today(monkeypatch, "2026-03-01")
+    world, _, _, _ = await gathering_world(monkeypatch)
+    event = await world.gathering(world.owner, weekly())
+
+    preview = await preview_occurrence(world, world.owner, event["id"], original_date="2026-03-13", action="update", destination=LINKED)
+    applied = await apply_occurrence(world, world.owner, event["id"], original_date="2026-03-13", action="update", destination=LINKED)
+    assert preview == applied
+    assert occurrence_on(applied["after"], "2026-03-13")["destination"] == LINKED_RESPONSE
+    assert occurrence_on(applied["after"], "2026-03-20")["destination"] == CHURCH_RESPONSE
+    listed = occurrence_on(await occurrences(world, world.owner, event["id"], after="2026-03-06", limit=1), "2026-03-13")
+    assert listed["destination"] == LINKED_RESPONSE
+
+    address = {"mode": "address", "address": "2 Side St"}
+    back = await apply_occurrence(world, world.owner, event["id"], original_date="2026-03-13", action="update", destination=address)
+    assert occurrence_on(back["after"], "2026-03-13")["destination"] == {
+        "mode": "address",
+        "name": None,
+        "address": "2 Side St",
+        "mapUrl": None,
+        "coordinates": None,
+    }
+
+    moved = await apply_occurrence(
+        world,
+        world.owner,
+        event["id"],
+        original_date="2026-03-20",
+        action="reschedule",
+        start_date="2026-03-21",
+        format="hybrid",
+        destination=LINKED,
+        online=MEET,
+    )
+    hybrid = occurrence_on(moved["after"], "2026-03-20")
+    assert (hybrid["destination"], hybrid["online"]) == (LINKED_RESPONSE, MEET)
+
+
 # --- Dated rule changes -------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_a_rule_change_to_a_map_link_applies_what_it_previews_and_shows_in_rules(monkeypatch) -> None:
+    freeze_occurrence_today(monkeypatch, "2026-03-01")
+    world, _, _, _ = await gathering_world(monkeypatch)
+    event = await world.gathering(world.owner, weekly())
+    change = {
+        "effective_from": "2026-03-16",
+        "time_zone": "Asia/Taipei",
+        "weekday": "monday",
+        "start_time": "20:00",
+        "format": "hybrid",
+        "destination": LINKED,
+        "online": MEET,
+    }
+
+    preview = await preview_rule(world, world.owner, event["id"], **change)
+    applied = await apply_rule(world, world.owner, event["id"], **change)
+
+    assert preview == applied
+    assert {item["destination"]["mode"] for item in applied["before"]} == {"address"}
+    assert all(item["destination"] == LINKED_RESPONSE and item["online"] == MEET for item in applied["after"])
+    rules = (await world.read(world.owner, event["id"]))["gathering"]["rules"]
+    assert [rule["destination"] for rule in rules] == [CHURCH_RESPONSE, LINKED_RESPONSE]
 
 
 @pytest.mark.asyncio

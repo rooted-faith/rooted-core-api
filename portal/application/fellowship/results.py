@@ -15,6 +15,7 @@ from portal.domain.fellowship.constants import (
     DirectoryScope,
     FellowshipDiscoverability,
     FellowshipRole,
+    GatheringDestinationMode,
     GatheringFormat,
     GatheringSchedule,
     GroupStatus,
@@ -294,10 +295,12 @@ class GatheringCoordinatesResult(BaseModel):
 
 
 class GatheringDestinationResult(BaseModel):
-    """The shared destination every platform previews and navigates to; `coordinates` is None when nothing resolved it."""
+    """A physical destination in one mode (ROO-236): a readable address, or a display name with a map-share link."""
 
+    mode: GatheringDestinationMode
     name: Optional[str] = None
-    address: str
+    address: Optional[str] = None
+    map_url: Optional[str] = None
     coordinates: Optional[GatheringCoordinatesResult] = None
 
 

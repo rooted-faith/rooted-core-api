@@ -38,7 +38,12 @@ from portal.infrastructure.persistence.repositories.fellowship.fellowship_group_
 from portal.infrastructure.persistence.repositories.fellowship.fellowship_publication_repository import FellowshipPublicationRepository
 from portal.infrastructure.persistence.repositories.fellowship.fellowship_repository import FellowshipRepository
 from tests.application.fellowship.test_fellowship_service import StubCapacitySettings
-from tests.infrastructure.persistence.db import open_session_or_skip, skip_unless_fellowship_description, skip_unless_invitation_name
+from tests.infrastructure.persistence.db import (
+    open_session_or_skip,
+    skip_unless_fellowship_description,
+    skip_unless_gathering_map_links,
+    skip_unless_invitation_name,
+)
 from tests.infrastructure.persistence.repositories.fellowship.test_fellowship_admission_concurrency import Committed, EndUsers
 from tests.infrastructure.persistence.repositories.fellowship.test_fellowship_group_concurrency import add_member
 
@@ -174,6 +179,7 @@ async def feed_ids(committed: Committed, reader: EndUser, **filters) -> list[UUI
 
 @pytest.mark.asyncio
 async def test_scope_group_and_own_filters_apply_before_paging_on_postgres(committed) -> None:
+    await skip_unless_gathering_map_links(committed.session)  # Gatherings read destination_map_url (ROO-236)
     owner = await committed.fellowship_with_owner()
     leader_a, member_a, leader_b, member_b = [await add_member(committed) for _ in range(4)]
     group_a = await grouped(committed, owner, leader_a, member_a, name="A")
@@ -418,6 +424,7 @@ async def test_unknown_publication_ids_are_not_found(committed) -> None:
 
 @pytest.mark.asyncio
 async def test_public_list_sql_returns_exactly_the_active_public_publications(committed) -> None:
+    await skip_unless_gathering_map_links(committed.session)  # Gatherings read destination_map_url (ROO-236)
     owner = await committed.fellowship_with_owner()
     admin = await add_member(committed, role="admin")
     leader, member = await add_member(committed), await add_member(committed)

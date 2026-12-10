@@ -29,7 +29,7 @@ from portal.infrastructure.persistence.repositories.fellowship.fellowship_group_
 from portal.infrastructure.persistence.repositories.fellowship.fellowship_publication_repository import FellowshipPublicationRepository
 from portal.infrastructure.persistence.repositories.fellowship.fellowship_repository import FellowshipRepository
 from tests.application.fellowship.test_fellowship_service import StubCapacitySettings
-from tests.infrastructure.persistence.db import open_session_or_skip, skip_unless_fellowship_description
+from tests.infrastructure.persistence.db import open_session_or_skip, skip_unless_fellowship_description, skip_unless_gathering_map_links
 from tests.infrastructure.persistence.repositories.fellowship.test_fellowship_admission_concurrency import Committed
 from tests.infrastructure.persistence.repositories.fellowship.test_fellowship_care_concurrency import submit, track
 from tests.infrastructure.persistence.repositories.fellowship.test_fellowship_gathering_repository import answer, one_time, organize
@@ -139,6 +139,7 @@ async def count(committed: Committed, sql: str, *args) -> int:
 
 @pytest.mark.asyncio
 async def test_deleting_a_member_removes_personal_data_and_keeps_announcements_and_gatherings(committed) -> None:
+    await skip_unless_gathering_map_links(committed.session)  # Gatherings read destination_map_url (ROO-236)
     owner = await committed.fellowship_with_owner()
     leaving, staying = await add_member(committed, "admin"), await add_member(committed)
     post = await as_request(committed, publish(committed, leaving, kind="post"))

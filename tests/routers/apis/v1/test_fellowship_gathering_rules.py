@@ -22,7 +22,7 @@ SERIES_START = {
     "weekday": "friday",
     "startTime": "19:30",
     "format": "in_person",
-    "destination": {"name": "Grace Church", "address": "1 Main St, Taipei", "coordinates": None},
+    "destination": {"mode": "address", "name": "Grace Church", "address": "1 Main St, Taipei", "mapUrl": None, "coordinates": None},
     "online": None,
 }
 
@@ -32,7 +32,7 @@ SATURDAY_HYBRID = {
     "weekday": "saturday",
     "startTime": "10:00",
     "format": "hybrid",
-    "destination": {"name": "Grace Church", "address": "1 Main St, Taipei", "coordinates": None},
+    "destination": {"mode": "address", "name": "Grace Church", "address": "1 Main St, Taipei", "mapUrl": None, "coordinates": None},
     "online": MEET,
 }
 

@@ -119,8 +119,12 @@ class GatheringCoordinatesCommand(BaseModel):
 
 
 class GatheringDestinationCommand(BaseModel):
+    """A physical destination as submitted; `mode` None means address (clients from before ROO-236)."""
+
+    mode: Optional[str] = None
     name: Optional[str] = None
-    address: str
+    address: Optional[str] = None
+    map_url: Optional[str] = None
     coordinates: Optional[GatheringCoordinatesCommand] = None
 
 

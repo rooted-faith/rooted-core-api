@@ -11,6 +11,7 @@ from portal.domain.fellowship.constants import (
     COMMENT_BODY_MAX_LENGTH,
     GATHERING_ADDRESS_MAX_LENGTH,
     GATHERING_DESTINATION_NAME_MAX_LENGTH,
+    GATHERING_MAP_URL_MAX_LENGTH,
     GATHERING_OCCURRENCE_PREVIEW_WEEKS_MAX,
     GATHERING_ONLINE_URL_MAX_LENGTH,
     GATHERING_TIME_ZONE_MAX_LENGTH,
@@ -29,7 +30,7 @@ class AudienceRequest(BaseModel):
 
 
 class CoordinatesRequest(BaseModel):
-    """Only coordinates someone actually resolved; omit them rather than guess."""
+    """Deprecated (ROO-236), address mode only: coordinates someone actually resolved; omit them rather than guess."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -38,11 +39,19 @@ class CoordinatesRequest(BaseModel):
 
 
 class DestinationRequest(BaseModel):
+    """A physical destination in exactly one mode (ROO-236): `address`, or `link` with a display name and a map-share link."""
+
     model_config = ConfigDict(extra="forbid")
 
-    name: Optional[str] = Field(default=None, max_length=GATHERING_DESTINATION_NAME_MAX_LENGTH, description="Venue name")
-    address: str = Field(..., min_length=1, max_length=GATHERING_ADDRESS_MAX_LENGTH, description="Readable address")
-    coordinates: Optional[CoordinatesRequest] = None
+    mode: Optional[str] = Field(default=None, description="address | link; omitted means address")
+    name: Optional[str] = Field(
+        default=None, max_length=GATHERING_DESTINATION_NAME_MAX_LENGTH, description="address: optional venue name; link: required display name"
+    )
+    address: Optional[str] = Field(default=None, max_length=GATHERING_ADDRESS_MAX_LENGTH, description="address only, required there: readable address")
+    map_url: Optional[str] = Field(
+        default=None, max_length=GATHERING_MAP_URL_MAX_LENGTH, description="link only, required there: official Google Maps or Apple Maps https share link"
+    )
+    coordinates: Optional[CoordinatesRequest] = Field(default=None, description="Deprecated; address only")
 
 
 class OnlineRequest(BaseModel):
@@ -139,12 +148,14 @@ class CoordinatesResponse(BaseModel):
 
 
 class DestinationResponse(BaseModel):
-    """The one destination every platform's map preview and navigation use."""
+    """Where people meet in person: a readable address, or a display name with the organizer's map-share link (ROO-236)."""
 
-    name: Optional[str] = None
-    address: str
+    mode: str = Field(..., description="address | link")
+    name: Optional[str] = Field(default=None, description="address: optional venue name; link: display name")
+    address: Optional[str] = Field(default=None, description="address only; null for link")
+    map_url: Optional[str] = Field(default=None, serialization_alias="mapUrl", description="link only: the original map-share link to open; null for address")
     coordinates: Optional[CoordinatesResponse] = Field(
-        default=None, description="null when nothing resolved the address: show the address and let navigation search for it"
+        default=None, description="Deprecated: address only, and only when an older client supplied them; never resolved by the server"
     )
 
 

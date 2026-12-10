@@ -187,8 +187,8 @@ A member's answer to a One-time gathering or activity: attending, uncertain, or 
 _Avoid_: offering RSVPs for Regular gatherings or their occurrence exceptions, listing who answered
 
 **Gathering destination (聚會地點)**:
-The physical place of an in-person or hybrid gathering: a readable address, an optional venue name, and coordinates only when something actually resolved them. Map previews and navigation on every platform use the same destination. An occurrence may expose an effective destination/link after an exception.
-_Avoid_: fabricating coordinates when an address cannot be resolved, mixing the online meeting link into the destination
+The physical place of an in-person or hybrid gathering, given in exactly one of two ways. An **address** is readable text (with an optional venue name) that members copy or hand to a navigation App of their choice. A **map link** is a display name plus the organizer's original Google Maps or Apple Maps share link, which members open as given; it has no address. Every platform shows the same destination. An occurrence may expose an effective destination/link after an exception.
+_Avoid_: inventing an address for a map link, resolving an address or a map link into coordinates, mixing the online meeting link into the destination
 
 **Covenant**:
 Explicit acceptance of fellowship norms before full participation, including respect for others and protection of private prayer and sharing content.

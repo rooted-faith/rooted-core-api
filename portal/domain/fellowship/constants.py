@@ -331,6 +331,13 @@ class GatheringFormat(str, Enum):
     HYBRID = "hybrid"
 
 
+class GatheringDestinationMode(str, Enum):
+    """How members reach an in-person place (ROO-236): copy a typed address, or open the organizer's map-share link."""
+
+    ADDRESS = "address"
+    LINK = "link"
+
+
 class RsvpAnswer(str, Enum):
     """One person's answer to a One-time gathering; a new answer replaces the previous one."""
 
@@ -359,6 +366,7 @@ GATHERING_TIME_ZONE_MAX_LENGTH = 64
 GATHERING_DESTINATION_NAME_MAX_LENGTH = 120
 GATHERING_ADDRESS_MAX_LENGTH = 300
 GATHERING_ONLINE_URL_MAX_LENGTH = 2048
+GATHERING_MAP_URL_MAX_LENGTH = 2048
 GATHERING_OCCURRENCE_PREVIEW_WEEKS_DEFAULT = 8
 GATHERING_OCCURRENCE_PREVIEW_WEEKS_MAX = 26
 # Forward occurrence pages (ROO-185): default / bounds for `limit`.
