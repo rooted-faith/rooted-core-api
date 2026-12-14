@@ -31,6 +31,7 @@ class BibleRepository:
             BibleVersionModel.localized_abbreviation,
             BibleVersionModel.language_tag,
             BibleVersionModel.copyright,
+            BibleVersionModel.promotional_content,
             BibleVersionModel.publisher_url,
             BibleVersionModel.is_active,
         ).where(BibleVersionModel.is_active.is_(True))

@@ -2,7 +2,8 @@
 
 ## Status
 
-Accepted (2026-10-03); English edition amended on 2026-11-25.
+Accepted (2026-10-03); English edition amended on 2026-11-25; catalog
+attribution amended on 2026-12-14.
 
 The amendment below is an accepted target; implementation and manual database
 operations are pending. See the [NIV 111 rollout plan](../operations/bible-niv-111-rollout.md).
@@ -43,8 +44,9 @@ language is device-specific and is intentionally not stored on the account
 6. The reader's last successful location is the canonical `bookCode` and
    chapter. It is a device-local value, restored after the first Bible visit,
    and cleared on sign-out; it is never an account preference.
-7. The public Bible version catalog includes `copyright` and `publisherUrl`
-   for required attribution. It does not expose promotional content.
+7. The public Bible version catalog includes `copyright`, `publisherUrl`, and
+   the publisher's full notice as `promotionalContent` for required
+   attribution (amended 2026-12-14; see below).
 8. If first provisioning cannot resolve an active, licensed configured version
    or same-language fallback, it fails closed with a retryable service error;
    it never creates invalid Preferences or silently crosses languages.
@@ -80,3 +82,14 @@ then removes `113`. Editing the ORM alone does not alter a deployed database.
 The existing general fallback policy in decision 4 is unchanged; implementing
 that policy is outside this edition correction. No automatic `113` to `111`
 fallback is added to Bible or Today.
+
+## Catalog attribution amendment (2026-12-14)
+
+Decision 7 originally kept promotional content out of the public catalog.
+YouVersion's attribution guidance asks apps to show the publisher's notice,
+and some versions supply that notice only in `promotional_content`, with no
+short `copyright`. The catalog now returns the stored value as optional
+`promotionalContent`, unchanged, so the End-user app can show the full notice
+in translation details and fall back to it at the chapter end when `copyright`
+is absent (ROO-314, ROO-316). The field is null when a version has no stored
+notice. No schema change or Scripture text change is involved.
