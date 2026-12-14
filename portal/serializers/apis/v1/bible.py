@@ -17,6 +17,7 @@ class BibleVersion(BaseModel):
     localized_abbreviation: str | None = Field(default=None, serialization_alias="localizedAbbreviation")
     language_tag: str = Field(..., serialization_alias="languageTag")
     copyright: str | None = Field(default=None)
+    promotional_content: str | None = Field(default=None, serialization_alias="promotionalContent")
     publisher_url: str | None = Field(default=None, serialization_alias="publisherUrl")
     is_active: bool = Field(..., serialization_alias="isActive")
 

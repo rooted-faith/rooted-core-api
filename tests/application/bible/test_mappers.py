@@ -41,6 +41,7 @@ def test_member_catalog_exposes_the_public_youversion_bridge_and_license_metadat
         localized_title="當代譯本",
         language_tag="zh-Hant-TW",
         copyright="Copyright Bible League International",
+        promotional_content="Chinese Contemporary Bible\nCopyright © Bible League International",
         publisher_url="https://www.bible.com/versions/1392",
         is_active=True,
     )
@@ -50,6 +51,7 @@ def test_member_catalog_exposes_the_public_youversion_bridge_and_license_metadat
     assert payload["id"] == str(version.id)
     assert payload["youversionBibleId"] == "1392"
     assert payload["copyright"] == "Copyright Bible League International"
+    assert payload["promotionalContent"] == "Chinese Contemporary Bible\nCopyright © Bible League International"
     assert payload["publisherUrl"] == "https://www.bible.com/versions/1392"
 
 
