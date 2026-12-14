@@ -1,6 +1,7 @@
-from datetime import date
+from datetime import date, datetime
+from uuid import UUID
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from portal.serializers.apis.v1.bible import BibleVerse
 
@@ -19,15 +20,18 @@ class AnonymousDailyLessonResponse(BaseModel):
 
 
 class LessonNoteUpsertRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     date: date
-    body: str | None = None
-    reflects: list[str | None] = Field(default_factory=list)
+    body: str
 
 
 class LessonNoteResponse(BaseModel):
+    id: UUID
     date: date
-    body: str | None = None
-    reflects: list[str | None] = Field(default_factory=list)
+    body: str
+    created_at: datetime = Field(serialization_alias="createdAt")
+    updated_at: datetime = Field(serialization_alias="updatedAt")
 
 
 class DailyLessonResponse(BaseModel):
