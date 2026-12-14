@@ -1,0 +1,1 @@
+"""Private Journal application layer."""

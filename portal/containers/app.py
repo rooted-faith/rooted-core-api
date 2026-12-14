@@ -25,6 +25,7 @@ from portal.application.fellowship.fellowship_notification_preference_service im
 from portal.application.fellowship.fellowship_publication_service import FellowshipPublicationService
 from portal.application.fellowship.fellowship_report_service import FellowshipReportService
 from portal.application.fellowship.fellowship_service import FellowshipService
+from portal.application.journal.diary_service import DiaryService
 from portal.application.push.push_service import PushService
 from portal.config import settings as app_settings
 from portal.domain.auth.member_web_app import MemberWebAppRegistry, parse_member_web_apps
@@ -46,6 +47,7 @@ from portal.infrastructure.persistence.repositories.fellowship.fellowship_notifi
 from portal.infrastructure.persistence.repositories.fellowship.fellowship_publication_repository import FellowshipPublicationRepository
 from portal.infrastructure.persistence.repositories.fellowship.fellowship_report_repository import FellowshipReportRepository
 from portal.infrastructure.persistence.repositories.fellowship.fellowship_repository import FellowshipRepository
+from portal.infrastructure.persistence.repositories.journal.diary_repository import DiaryRepository
 from portal.infrastructure.persistence.repositories.push.device_repository import DeviceRepository
 from portal.infrastructure.persistence.repositories.push.notification_repository import NotificationRepository
 from portal.infrastructure.persistence.repositories.system.setting_repository import SettingRepository
@@ -79,6 +81,8 @@ class AppContainer(containers.DeclarativeContainer):
     devotion_service = providers.Factory(
         DevotionService, devotion_repository=devotion_repository, end_user_repository=end_user_repository, bible_service=bible_service
     )
+    diary_repository = providers.Factory(DiaryRepository, session=core.request_session)
+    diary_service = providers.Factory(DiaryService, diary_repository=diary_repository, end_user_repository=end_user_repository)
 
     device_repository = providers.Factory(DeviceRepository, session=core.request_session)
     notification_repository = providers.Factory(NotificationRepository, session=core.request_session)
