@@ -47,11 +47,18 @@ class StubDevotionService:
         return RhythmResult(current_streak=5, longest_streak=12, completed_dates=[date(2026, 9, 7), reader_date])
 
     async def get_lesson_note(self, *, auth_user_id, note_date):
-        return LessonNote(id=NOTE_ID, date=note_date, body="Saved response", created_at=NOTE_TIMESTAMP, updated_at=NOTE_TIMESTAMP)
+        return LessonNote(id=NOTE_ID, date=note_date, body="Saved note", reflects=["Saved answer"], created_at=NOTE_TIMESTAMP, updated_at=NOTE_TIMESTAMP)
 
     async def upsert_lesson_note(self, *, auth_user_id, command, time_zone):
         assert time_zone == "America/Toronto"
-        return LessonNote(id=NOTE_ID, date=command.date, body=command.body, created_at=NOTE_TIMESTAMP, updated_at=NOTE_TIMESTAMP)
+        return LessonNote(
+            id=NOTE_ID,
+            date=command.date,
+            body=command.body,
+            reflects=[answer for answer in command.reflects if answer],
+            created_at=NOTE_TIMESTAMP,
+            updated_at=NOTE_TIMESTAMP,
+        )
 
 
 def stub_request_context(monkeypatch, user_context=None):
@@ -203,12 +210,15 @@ async def test_upsert_lesson_note_uses_the_timezone_header_and_returns_the_singl
     stub_request_context(monkeypatch, UserContext(user_id="11111111-1111-1111-1111-111111111111"))
     monkeypatch.setattr(devotion_router_module, "get_request_context", lambda: RequestContext(headers=HeaderInfo(time_zone="America/Toronto")))
 
-    response = await upsert_lesson_note(request=LessonNoteUpsertRequest(date=date(2026, 9, 8), body="My response"), devotion_service=StubDevotionService())
+    response = await upsert_lesson_note(
+        request=LessonNoteUpsertRequest(date=date(2026, 9, 8), body="My note", reflects=["My answer"]), devotion_service=StubDevotionService()
+    )
 
     assert response.model_dump(mode="json", by_alias=True) == {
         "id": str(NOTE_ID),
         "date": "2026-09-08",
-        "body": "My response",
+        "body": "My note",
+        "reflects": ["My answer"],
         "createdAt": "2026-09-08T12:00:00Z",
         "updatedAt": "2026-09-08T12:00:00Z",
     }
@@ -223,7 +233,8 @@ async def test_get_lesson_note_returns_camel_case_response(monkeypatch):
     assert response.model_dump(mode="json", by_alias=True) == {
         "id": str(NOTE_ID),
         "date": "2026-09-08",
-        "body": "Saved response",
+        "body": "Saved note",
+        "reflects": ["Saved answer"],
         "createdAt": "2026-09-08T12:00:00Z",
         "updatedAt": "2026-09-08T12:00:00Z",
     }
@@ -284,36 +295,53 @@ def test_http_daily_response_contract_ownership_timezone_and_no_delete(monkeypat
     try:
         # Anonymous caller cannot read or write notes.
         assert client.get("/api/v1/devotion/notes/2026-09-09").status_code == 401
-        assert client.put("/api/v1/devotion/notes", json={"date": "2026-09-09", "body": "Hi"}, headers={"X-Timezone": "America/Toronto"}).status_code == 401
+        assert (
+            client.put(
+                "/api/v1/devotion/notes", json={"date": "2026-09-09", "body": None, "reflects": ["Hi"]}, headers={"X-Timezone": "America/Toronto"}
+            ).status_code
+            == 401
+        )
 
-        # Alice signs in. Legacy reflects field and null body are rejected at contract validation.
+        # Alice signs in. Unknown extra fields are rejected with 422.
         current_user[0] = UserContext(user_id=alice_auth)
         assert (
             client.put(
-                "/api/v1/devotion/notes", json={"date": "2026-09-09", "body": "Hi", "reflects": ["Legacy"]}, headers={"X-Timezone": "America/Toronto"}
+                "/api/v1/devotion/notes",
+                json={"date": "2026-09-09", "body": None, "reflects": ["Hi"], "unexpected": True},
+                headers={"X-Timezone": "America/Toronto"},
             ).status_code
             == 422
         )
-        assert client.put("/api/v1/devotion/notes", json={"date": "2026-09-09", "body": None}, headers={"X-Timezone": "America/Toronto"}).status_code == 422
 
         # Missing/invalid timezone rejected.
-        missing_tz = client.put("/api/v1/devotion/notes", json={"date": "2026-09-09", "body": "Hi"})
+        missing_tz = client.put("/api/v1/devotion/notes", json={"date": "2026-09-09", "body": None, "reflects": ["Hi"]})
         assert missing_tz.status_code == 400
         assert missing_tz.json()["error_code"] == DevotionErrorCode.INVALID_TIME_ZONE
 
-        # Alice saves twice on 2026-09-09: one canonical record updated in place.
-        first = client.put("/api/v1/devotion/notes", json={"date": "2026-09-09", "body": "First draft"}, headers={"X-Timezone": "America/Toronto"})
+        # Alice saves twice on 2026-09-09 (notes optional, reflects required): one canonical record updated in place.
+        first = client.put(
+            "/api/v1/devotion/notes", json={"date": "2026-09-09", "body": None, "reflects": ["First answer"]}, headers={"X-Timezone": "America/Toronto"}
+        )
         assert first.status_code == 200
-        second = client.put("/api/v1/devotion/notes", json={"date": "2026-09-09", "body": "Final thought"}, headers={"X-Timezone": "America/Toronto"})
+        assert first.json()["body"] is None
+        assert first.json()["reflects"] == ["First answer"]
+
+        second = client.put(
+            "/api/v1/devotion/notes",
+            json={"date": "2026-09-09", "body": "Optional note", "reflects": ["Final answer"]},
+            headers={"X-Timezone": "America/Toronto"},
+        )
         assert second.status_code == 200
         assert second.json()["id"] == first.json()["id"]
-        assert second.json()["body"] == "Final thought"
-        assert "reflects" not in second.json()
+        assert second.json()["body"] == "Optional note"
+        assert second.json()["reflects"] == ["Final answer"]
 
-        # Blank replacement is rejected and does not delete the saved response.
-        blank = client.put("/api/v1/devotion/notes", json={"date": "2026-09-09", "body": "   "}, headers={"X-Timezone": "America/Toronto"})
-        assert blank.status_code == 400
-        assert blank.json()["error_code"] == DevotionErrorCode.LESSON_NOTE_BODY_EMPTY
+        # Incomplete/blank reflects are rejected and do not delete the saved response.
+        incomplete = client.put(
+            "/api/v1/devotion/notes", json={"date": "2026-09-09", "body": "Note", "reflects": ["   "]}, headers={"X-Timezone": "America/Toronto"}
+        )
+        assert incomplete.status_code == 400
+        assert incomplete.json()["error_code"] == DevotionErrorCode.LESSON_NOTE_REFLECTS_INCOMPLETE
 
         # Today and direct note endpoint return the exact same canonical record.
         direct_read = client.get("/api/v1/devotion/notes/2026-09-09")
@@ -335,7 +363,9 @@ def test_http_daily_response_contract_ownership_timezone_and_no_delete(monkeypat
         assert bob_missing.json()["error_code"] == DevotionErrorCode.LESSON_NOTE_NOT_FOUND
         assert client.get("/api/v1/devotion/today", params={"date": "2026-09-09"}).json()["note"] is None
 
-        bob_saved = client.put("/api/v1/devotion/notes", json={"date": "2026-09-09", "body": "Bob's response"}, headers={"X-Timezone": "America/Toronto"})
+        bob_saved = client.put(
+            "/api/v1/devotion/notes", json={"date": "2026-09-09", "body": None, "reflects": ["Bob's answer"]}, headers={"X-Timezone": "America/Toronto"}
+        )
         assert bob_saved.status_code == 200
         assert bob_saved.json()["id"] != second.json()["id"]
 
@@ -343,7 +373,9 @@ def test_http_daily_response_contract_ownership_timezone_and_no_delete(monkeypat
         current_user[0] = UserContext(user_id=alice_auth)
         clock[0] = datetime(2026, 9, 10, 4, 1, tzinfo=timezone.utc)
         assert client.get("/api/v1/devotion/notes/2026-09-09").json() == second.json()
-        after_midnight = client.put("/api/v1/devotion/notes", json={"date": "2026-09-09", "body": "Too late"}, headers={"X-Timezone": "America/Toronto"})
+        after_midnight = client.put(
+            "/api/v1/devotion/notes", json={"date": "2026-09-09", "body": "Too late", "reflects": ["Too late"]}, headers={"X-Timezone": "America/Toronto"}
+        )
         assert after_midnight.status_code == 400
         assert after_midnight.json()["error_code"] == DevotionErrorCode.LESSON_NOTE_DATE_NOT_TODAY
         assert client.get("/api/v1/devotion/notes/2026-09-09").json() == second.json()

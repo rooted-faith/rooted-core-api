@@ -36,7 +36,8 @@ class AnonymousDailyLesson(BaseModel):
 class LessonNote(BaseModel):
     id: UUID
     date: date
-    body: str
+    body: str | None = None
+    reflects: list[str] = Field(default_factory=list)
     created_at: datetime
     updated_at: datetime
 

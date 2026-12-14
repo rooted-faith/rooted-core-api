@@ -70,7 +70,7 @@ def lesson_note_to_api(result: LessonNote) -> LessonNoteResponse:
 
 
 def upsert_lesson_note_to_command(model: LessonNoteUpsertRequest) -> UpsertLessonNoteCommand:
-    return UpsertLessonNoteCommand(date=model.date, body=model.body)
+    return UpsertLessonNoteCommand(date=model.date, body=model.body, reflects=model.reflects)
 
 
 def rhythm_result_to_api(result: RhythmResult) -> RhythmResponse:

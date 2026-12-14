@@ -32,16 +32,15 @@ def test_daily_lesson_schedule_is_unique_by_date_and_reuses_devotions():
     assert DevotionDailyLessonSchedule.__table__.c.devotion_id.unique is not True
 
 
-def test_lesson_note_is_unique_per_user_and_date_with_non_blank_single_body():
+def test_lesson_note_is_unique_per_user_and_date_with_optional_body_and_reflect_answers():
     table = LessonNote.__table__
     assert table.schema == "devotion"
     assert table.name == "lesson_notes"
-    assert "reflect_answers" not in table.c
-    assert table.c.body.nullable is False
+    assert table.c.body.nullable is True
+    assert isinstance(table.c.reflect_answers.type, sa.JSON)
+    assert table.c.reflect_answers.nullable is False
     unique_columns = [{column.name for column in constraint.columns} for constraint in table.constraints if isinstance(constraint, sa.UniqueConstraint)]
     assert {"user_id", "date"} in unique_columns
-    check_constraints = [str(constraint.sqltext) for constraint in table.constraints if isinstance(constraint, sa.CheckConstraint)]
-    assert any("\\S" in sql for sql in check_constraints)
     user_fks = [fk for fk in table.foreign_keys if fk.parent.name == "user_id"]
     assert len(user_fks) == 1
     assert user_fks[0].ondelete == "CASCADE"

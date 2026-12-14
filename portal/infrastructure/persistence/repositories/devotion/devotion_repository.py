@@ -101,17 +101,42 @@ class DevotionRepository:
 
     async def get_lesson_note(self, user_id: UUID, note_date: date) -> LessonNote | None:
         return await (
-            self._session.select(LessonNoteModel.id, LessonNoteModel.date, LessonNoteModel.body, LessonNoteModel.created_at, LessonNoteModel.updated_at)
+            self._session.select(
+                LessonNoteModel.id,
+                LessonNoteModel.date,
+                LessonNoteModel.body,
+                LessonNoteModel.reflect_answers.label("reflects"),
+                LessonNoteModel.created_at,
+                LessonNoteModel.updated_at,
+            )
             .where(LessonNoteModel.user_id == user_id)
             .where(LessonNoteModel.date == note_date)
             .fetchrow(as_model=LessonNote)
         )
 
-    async def upsert_lesson_note(self, user_id: UUID, note_date: date, body: str) -> LessonNote:
+    async def get_scheduled_reflect_count(self, lesson_date: date) -> int | None:
+        return await (
+            self._session.select(sa.func.jsonb_array_length(DevotionTranslation.reflect))
+            .join(Devotion, Devotion.id == DevotionTranslation.devotion_id)
+            .join(DevotionDailyLessonSchedule, DevotionDailyLessonSchedule.devotion_id == Devotion.id)
+            .where(DevotionDailyLessonSchedule.date == lesson_date)
+            .where(Devotion.status == DevotionStatus.READY.value)
+            .limit(1)
+            .fetchval()
+        )
+
+    async def upsert_lesson_note(self, user_id: UUID, note_date: date, body: str | None, reflects: list[str]) -> LessonNote:
         await (
             self._session.insert(LessonNoteModel)
-            .values(user_id=user_id, date=note_date, body=body)
-            .on_conflict_do_update(index_elements=["user_id", "date"], set_={"body": sa.literal_column("excluded.body"), "updated_at": sa.func.now()})
+            .values(user_id=user_id, date=note_date, body=body, reflect_answers=reflects)
+            .on_conflict_do_update(
+                index_elements=["user_id", "date"],
+                set_={
+                    "body": sa.literal_column("excluded.body"),
+                    "reflect_answers": sa.literal_column("excluded.reflect_answers"),
+                    "updated_at": sa.func.now(),
+                },
+            )
             .execute()
         )
         saved = await self.get_lesson_note(user_id, note_date)

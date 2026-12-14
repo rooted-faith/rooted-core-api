@@ -40,8 +40,8 @@ How many consecutive dates an End user has an **Encounter day** for, shown only 
 _Avoid_: trusting a stored current-streak value without date validation, exposing either number to other members, "streak broken" copy
 
 **Daily devotion response (每日靈修; legacy term: Lesson note)**:
-A signed-in End user's single optional private written response to the **Daily lesson** for one calendar date, created from Today and read again in Journal as the same record; writing it is never required for an **Encounter day**. Only the current local date is writable, past dates cannot be backfilled or edited, and no response can be individually deleted.
-_Avoid_: 靈修紀錄, 靈修回應 as the record name, a second Journal copy, Bible-reader notes, separate reflection answers and free notes, treating account deletion as forbidden
+A signed-in End user's single optional private saved response to the **Daily lesson** for one calendar date — required non-blank answers to every reflection prompt (`reflects`) plus optional free notes (`body`), created from Today and read again in Journal as the same record (displayed similarly to Today's saved devotion result); writing it is never required for an **Encounter day**. Only the current local date is writable, past dates cannot be backfilled or edited, and no response can be individually deleted.
+_Avoid_: 靈修紀錄, 靈修回應 as the record name, a second Journal copy, Bible-reader notes, allowing incomplete reflection answers on save, treating account deletion as forbidden
 
 ---
 

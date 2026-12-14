@@ -26,7 +26,8 @@ class UpsertDevotionTranslationCommand(BaseModel):
 
 class UpsertLessonNoteCommand(BaseModel):
     date: date
-    body: str
+    body: str | None = None
+    reflects: list[str | None] = Field(default_factory=list)
 
 
 class DevotionPagesQuery(BaseModel):

@@ -23,13 +23,15 @@ class LessonNoteUpsertRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     date: date
-    body: str
+    body: str | None = None
+    reflects: list[str | None] = Field(default_factory=list)
 
 
 class LessonNoteResponse(BaseModel):
     id: UUID
     date: date
-    body: str
+    body: str | None = None
+    reflects: list[str] = Field(default_factory=list)
     created_at: datetime = Field(serialization_alias="createdAt")
     updated_at: datetime = Field(serialization_alias="updatedAt")
 

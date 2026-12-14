@@ -48,15 +48,12 @@ class EncounterDay(ModelBase, AuditCreatedAtMixin):
 
 class LessonNote(ModelBase, AuditCreatedAtMixin, AuditUpdatedAtMixin):
     __tablename__ = "lesson_notes"
-    __extra_table_args__ = (
-        sa.UniqueConstraint("user_id", "date"),
-        sa.CheckConstraint("body ~ '\\S'", name="body_not_blank"),
-        {"comment": "One private daily devotion response per End user and date"},
-    )
+    __extra_table_args__ = (sa.UniqueConstraint("user_id", "date"), {"comment": "One private lesson note per End user and date"})
 
     user_id = Column(UUID, sa.ForeignKey(AppUser.id, ondelete="CASCADE"), nullable=False, index=True)
     date = Column(sa.Date, nullable=False, index=True)
-    body = Column(sa.Text, nullable=False)
+    body = Column(sa.Text, nullable=True)
+    reflect_answers = Column(JSONB, nullable=False, server_default=sa.text("'[]'::jsonb"), comment="Ordered optional reflection answers")
 
 
 class EncounterStreak(ModelBase, AuditUpdatedAtMixin):

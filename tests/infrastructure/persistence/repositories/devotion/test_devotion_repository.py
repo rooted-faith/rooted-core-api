@@ -67,14 +67,15 @@ async def test_lesson_note_upsert_keeps_one_canonical_row_per_user_and_date(db_s
     _, alice_id = await _insert_end_user(db_session)
     _, bob_id = await _insert_end_user(db_session)
 
-    first = await repository.upsert_lesson_note(alice_id, LESSON_DATE, "First response")
-    second = await repository.upsert_lesson_note(alice_id, LESSON_DATE, "Updated response")
-    bob_note = await repository.upsert_lesson_note(bob_id, LESSON_DATE, "Bob's response")
+    first = await repository.upsert_lesson_note(alice_id, LESSON_DATE, "First note", ["Answer 1", "Answer 2"])
+    second = await repository.upsert_lesson_note(alice_id, LESSON_DATE, None, ["Updated 1", "Updated 2"])
+    bob_note = await repository.upsert_lesson_note(bob_id, LESSON_DATE, "Bob's note", ["Bob 1", "Bob 2"])
 
     assert second.id == first.id
     assert second.created_at == first.created_at
     assert second.updated_at >= first.updated_at
-    assert second.body == "Updated response"
+    assert second.body is None
+    assert second.reflects == ["Updated 1", "Updated 2"]
     assert await repository.get_lesson_note(alice_id, LESSON_DATE) == second
     assert bob_note.id != second.id
     assert await repository.get_lesson_note(bob_id, LESSON_DATE) == bob_note
@@ -84,10 +85,19 @@ async def test_lesson_note_upsert_keeps_one_canonical_row_per_user_and_date(db_s
 
 
 @pytest.mark.asyncio
+async def test_get_scheduled_reflect_count_returns_prompt_count_for_ready_lesson(db_session) -> None:
+    repository = DevotionRepository(db_session)
+    await _schedule_ready_devotion(repository)
+
+    assert await repository.get_scheduled_reflect_count(LESSON_DATE) == len(REFLECT)
+    assert await repository.get_scheduled_reflect_count(date(2199, 1, 2)) is None
+
+
+@pytest.mark.asyncio
 async def test_lesson_note_cascades_on_end_user_deletion(db_session) -> None:
     repository = DevotionRepository(db_session)
     _, end_user_id = await _insert_end_user(db_session)
-    await repository.upsert_lesson_note(end_user_id, LESSON_DATE, "Private response")
+    await repository.upsert_lesson_note(end_user_id, LESSON_DATE, "Private note", ["Private answer"])
 
     await db_session.execute('DELETE FROM app."user" WHERE id = $1', end_user_id)
 
@@ -118,7 +128,7 @@ async def test_get_daily_lesson_for_a_signed_in_end_user_returns_reflect_and_les
     repository = DevotionRepository(db_session)
     _, locale = await _schedule_ready_devotion(repository)
     auth_user_id, end_user_id = await _insert_end_user(db_session)
-    note = await repository.upsert_lesson_note(end_user_id, LESSON_DATE, "Thankful")
+    note = await repository.upsert_lesson_note(end_user_id, LESSON_DATE, "Thankful", ["Answer 1", "Answer 2"])
     service = DevotionService(repository, EndUserRepository(db_session), bible_service=JohnThreeBibleService())
 
     lesson = await service.get_daily_lesson(LESSON_DATE, locale.id, "en", include_authored_sections=True, auth_user_id=auth_user_id)

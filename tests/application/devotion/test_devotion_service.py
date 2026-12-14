@@ -17,7 +17,7 @@ LOVED_LINES = [{"type": "line", "style": "p", "fragments": [{"type": "text", "te
 
 
 class StubDevotionRepository:
-    def __init__(self, lesson=None, scheduled=True, *, inserted=True, streak=None, recent_dates=None, notes=None):
+    def __init__(self, lesson=None, scheduled=True, *, inserted=True, streak=None, recent_dates=None, notes=None, reflect_count=None):
         self.lesson = lesson
         self.scheduled = scheduled
         self.inserted = inserted
@@ -26,6 +26,7 @@ class StubDevotionRepository:
         self.saved_streak = None
         self.inserted_dates = []
         self.notes = notes or {}
+        self.reflect_count = reflect_count
 
     async def fetch_daily_lesson(self, lesson_date, locale_id, locale_code, include_authored_sections):
         return self.lesson
@@ -50,13 +51,20 @@ class StubDevotionRepository:
     async def get_lesson_note(self, user_id, note_date):
         return self.notes.get((user_id, note_date))
 
-    async def upsert_lesson_note(self, user_id, note_date, body):
+    async def get_scheduled_reflect_count(self, lesson_date):
+        if self.reflect_count is not None:
+            return self.reflect_count
+        if self.lesson is not None and self.lesson.reflect is not None:
+            return len(self.lesson.reflect)
+        return None
+
+    async def upsert_lesson_note(self, user_id, note_date, body, reflects):
         existing = self.notes.get((user_id, note_date))
         now = datetime(2026, 9, 10, 2, 30, tzinfo=timezone.utc)
         if existing is not None:
-            saved = existing.model_copy(update={"body": body, "updated_at": now})
+            saved = existing.model_copy(update={"body": body, "reflects": reflects, "updated_at": now})
         else:
-            saved = LessonNote(id=uuid4(), date=note_date, body=body, created_at=now, updated_at=now)
+            saved = LessonNote(id=uuid4(), date=note_date, body=body, reflects=reflects, created_at=now, updated_at=now)
         self.notes[(user_id, note_date)] = saved
         return saved
 
@@ -436,41 +444,51 @@ async def test_get_rhythm_keeps_current_streak_when_last_encounter_was_yesterday
 async def test_upsert_lesson_note_replaces_the_existing_response_keeping_one_canonical_id():
     auth_user_id = UUID("11111111-1111-1111-1111-111111111111")
     end_user = EndUser(id=UUID("22222222-2222-2222-2222-222222222222"), auth_user_id=auth_user_id)
-    repository = StubDevotionRepository()
+    repository = StubDevotionRepository(reflect_count=2)
     service = DevotionService(repository, StubEndUserRepository(end_user), now_provider=lambda: datetime(2026, 9, 10, 2, 30, tzinfo=timezone.utc))
 
     first = await service.upsert_lesson_note(
-        auth_user_id=auth_user_id, command=UpsertLessonNoteCommand(date=date(2026, 9, 9), body="  First thought  "), time_zone="America/Toronto"
+        auth_user_id=auth_user_id,
+        command=UpsertLessonNoteCommand(date=date(2026, 9, 9), body="  First note  ", reflects=["  Answer 1  ", "Answer 2"]),
+        time_zone="America/Toronto",
     )
     second = await service.upsert_lesson_note(
-        auth_user_id=auth_user_id, command=UpsertLessonNoteCommand(date=date(2026, 9, 9), body="Revised thought"), time_zone="America/Toronto"
+        auth_user_id=auth_user_id,
+        command=UpsertLessonNoteCommand(date=date(2026, 9, 9), body="   ", reflects=["Revised 1", "Revised 2"]),
+        time_zone="America/Toronto",
     )
 
-    assert first.body == "First thought"
+    assert first.body == "First note"
+    assert first.reflects == ["Answer 1", "Answer 2"]
     assert second.id == first.id
     assert second.created_at == first.created_at
-    assert second.body == "Revised thought"
+    assert second.body is None
+    assert second.reflects == ["Revised 1", "Revised 2"]
     assert repository.notes == {(end_user.id, date(2026, 9, 9)): second}
     assert repository.inserted_dates == []
 
 
 @pytest.mark.asyncio
-async def test_upsert_lesson_note_rejects_blank_body_without_deleting_existing_response():
+async def test_upsert_lesson_note_rejects_incomplete_or_blank_reflects_without_deleting_existing_response():
     auth_user_id = UUID("11111111-1111-1111-1111-111111111111")
     end_user = EndUser(id=UUID("22222222-2222-2222-2222-222222222222"), auth_user_id=auth_user_id)
-    repository = StubDevotionRepository()
+    repository = StubDevotionRepository(reflect_count=2)
     service = DevotionService(repository, StubEndUserRepository(end_user), now_provider=lambda: datetime(2026, 9, 10, 2, 30, tzinfo=timezone.utc))
     saved = await service.upsert_lesson_note(
-        auth_user_id=auth_user_id, command=UpsertLessonNoteCommand(date=date(2026, 9, 9), body="Saved response"), time_zone="America/Toronto"
+        auth_user_id=auth_user_id,
+        command=UpsertLessonNoteCommand(date=date(2026, 9, 9), body=None, reflects=["Saved 1", "Saved 2"]),
+        time_zone="America/Toronto",
     )
 
-    for blank in ("", "   ", "\n\t  "):
+    for bad_reflects in ([], ["Only one"], ["Valid", None], ["Valid", "   "], ["\n\t", "Valid"]):
         with pytest.raises(BadRequestException) as error:
             await service.upsert_lesson_note(
-                auth_user_id=auth_user_id, command=UpsertLessonNoteCommand(date=date(2026, 9, 9), body=blank), time_zone="America/Toronto"
+                auth_user_id=auth_user_id,
+                command=UpsertLessonNoteCommand(date=date(2026, 9, 9), body="Note", reflects=bad_reflects),
+                time_zone="America/Toronto",
             )
         assert error.value.status_code == 400
-        assert error.value.error_code == DevotionErrorCode.LESSON_NOTE_BODY_EMPTY
+        assert error.value.error_code == DevotionErrorCode.LESSON_NOTE_REFLECTS_INCOMPLETE
 
     assert repository.notes[(end_user.id, date(2026, 9, 9))] == saved
 
@@ -485,7 +503,7 @@ async def test_upsert_lesson_note_rejects_missing_and_invalid_time_zone():
     for bad_tz in (None, "", "Not/AZone", "/America/Toronto", "../UTC"):
         with pytest.raises(BadRequestException) as error:
             await service.upsert_lesson_note(
-                auth_user_id=auth_user_id, command=UpsertLessonNoteCommand(date=date(2026, 9, 9), body="Thought"), time_zone=bad_tz
+                auth_user_id=auth_user_id, command=UpsertLessonNoteCommand(date=date(2026, 9, 9), body="Thought", reflects=["Answer"]), time_zone=bad_tz
             )
         assert error.value.status_code == 400
         assert error.value.error_code == DevotionErrorCode.INVALID_TIME_ZONE
@@ -502,14 +520,14 @@ async def test_upsert_lesson_note_rejects_past_future_and_midnight_crossing_date
     service = DevotionService(repository, StubEndUserRepository(end_user), now_provider=lambda: clock[0])
 
     saved = await service.upsert_lesson_note(
-        auth_user_id=auth_user_id, command=UpsertLessonNoteCommand(date=date(2026, 9, 9), body="Before midnight"), time_zone="America/Toronto"
+        auth_user_id=auth_user_id, command=UpsertLessonNoteCommand(date=date(2026, 9, 9), body=None, reflects=["Before midnight"]), time_zone="America/Toronto"
     )
 
     # Past date (2026-09-08) and future/UTC date (2026-09-10) are rejected.
     for wrong_date in (date(2026, 9, 8), date(2026, 9, 10)):
         with pytest.raises(BadRequestException) as error:
             await service.upsert_lesson_note(
-                auth_user_id=auth_user_id, command=UpsertLessonNoteCommand(date=wrong_date, body="Wrong day"), time_zone="America/Toronto"
+                auth_user_id=auth_user_id, command=UpsertLessonNoteCommand(date=wrong_date, body=None, reflects=["Wrong day"]), time_zone="America/Toronto"
             )
         assert error.value.error_code == DevotionErrorCode.LESSON_NOTE_DATE_NOT_TODAY
 
@@ -517,7 +535,9 @@ async def test_upsert_lesson_note_rejects_past_future_and_midnight_crossing_date
     clock[0] = datetime(2026, 9, 10, 4, 1, tzinfo=timezone.utc)
     with pytest.raises(BadRequestException) as error:
         await service.upsert_lesson_note(
-            auth_user_id=auth_user_id, command=UpsertLessonNoteCommand(date=date(2026, 9, 9), body="After midnight edit"), time_zone="America/Toronto"
+            auth_user_id=auth_user_id,
+            command=UpsertLessonNoteCommand(date=date(2026, 9, 9), body=None, reflects=["After midnight edit"]),
+            time_zone="America/Toronto",
         )
     assert error.value.error_code == DevotionErrorCode.LESSON_NOTE_DATE_NOT_TODAY
     assert repository.notes == {(end_user.id, date(2026, 9, 9)): saved}
@@ -530,7 +550,7 @@ async def test_get_lesson_note_returns_callers_historical_response_and_isolates_
     alice = EndUser(id=UUID("22222222-2222-2222-2222-222222222222"), auth_user_id=alice_auth)
     bob = EndUser(id=UUID("44444444-4444-4444-4444-444444444444"), auth_user_id=bob_auth)
     now = datetime(2026, 9, 8, 12, 0, tzinfo=timezone.utc)
-    note = LessonNote(id=uuid4(), date=date(2026, 9, 8), body="Alice's past response", created_at=now, updated_at=now)
+    note = LessonNote(id=uuid4(), date=date(2026, 9, 8), body="Alice's note", reflects=["Alice's answer"], created_at=now, updated_at=now)
     service = DevotionService(
         StubDevotionRepository(notes={(alice.id, note.date): note}), StubEndUserRepository(by_auth_user_id={alice_auth: alice, bob_auth: bob})
     )
@@ -547,7 +567,7 @@ async def test_get_daily_lesson_returns_the_callers_past_note():
     auth_user_id = UUID("11111111-1111-1111-1111-111111111111")
     end_user = EndUser(id=UUID("22222222-2222-2222-2222-222222222222"), auth_user_id=auth_user_id)
     now = datetime(2026, 9, 8, 12, 0, tzinfo=timezone.utc)
-    note = LessonNote(id=uuid4(), date=date(2026, 9, 8), body="A past response", created_at=now, updated_at=now)
+    note = LessonNote(id=uuid4(), date=date(2026, 9, 8), body="A past note", reflects=["A past answer"], created_at=now, updated_at=now)
     verse = BibleVerse(passage_id="JHN.3.16", verse=16, lines=LOVED_LINES)
     bible = StubBibleService(chapters={(BOOK_ID, 3): _chapter(BOOK_ID, "JHN", 3, "John", [verse])})
     source = ScheduledDailyLesson(

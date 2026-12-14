@@ -266,11 +266,27 @@ class DevotionService:
         return end_user.id
 
     @staticmethod
-    def _clean_response_body(body: str) -> str:
+    def _clean_optional_body(body: str | None) -> str | None:
+        if body is None:
+            return None
         stripped = body.strip()
-        if not stripped:
-            raise BadRequestException(detail="Daily devotion response body must not be blank", error_code=DevotionErrorCode.LESSON_NOTE_BODY_EMPTY)
-        return stripped
+        return stripped or None
+
+    @staticmethod
+    def _clean_required_reflects(reflects: list[str | None], expected_count: int | None) -> list[str]:
+        cleaned: list[str] = []
+        for answer in reflects:
+            stripped = (answer or "").strip()
+            if not stripped:
+                raise BadRequestException(
+                    detail="All reflection answers must be filled in before saving", error_code=DevotionErrorCode.LESSON_NOTE_REFLECTS_INCOMPLETE
+                )
+            cleaned.append(stripped)
+        if not cleaned or (expected_count is not None and expected_count > 0 and len(cleaned) != expected_count):
+            raise BadRequestException(
+                detail="All reflection answers must be filled in before saving", error_code=DevotionErrorCode.LESSON_NOTE_REFLECTS_INCOMPLETE
+            )
+        return cleaned
 
     @distributed_trace()
     async def get_lesson_note(self, *, auth_user_id: UUID, note_date: date) -> LessonNote:
@@ -289,8 +305,10 @@ class DevotionService:
             raise BadRequestException(
                 detail="Daily devotion response must be written for the caller's current local date", error_code=DevotionErrorCode.LESSON_NOTE_DATE_NOT_TODAY
             )
-        cleaned_body = self._clean_response_body(command.body)
-        return await self._repository.upsert_lesson_note(await self._get_end_user_id(auth_user_id), command.date, cleaned_body)
+        expected_count = await self._repository.get_scheduled_reflect_count(command.date)
+        cleaned_reflects = self._clean_required_reflects(command.reflects, expected_count)
+        cleaned_body = self._clean_optional_body(command.body)
+        return await self._repository.upsert_lesson_note(await self._get_end_user_id(auth_user_id), command.date, cleaned_body, cleaned_reflects)
 
     def _current_local_date(self, time_zone: str | None) -> date:
         try:
