@@ -7,4 +7,4 @@ from portal.serializers.apis.v1.push import DeviceRegistration
 
 
 def device_to_api(result: DeviceResult) -> DeviceRegistration:
-    return DeviceRegistration.model_validate(result)
+    return DeviceRegistration.model_validate(result.model_dump())
