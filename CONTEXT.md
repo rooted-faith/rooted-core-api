@@ -39,9 +39,9 @@ _Avoid_: Amen (the word is a response of assent, not a completion; product copy 
 How many consecutive dates an End user has an **Encounter day** for, shown only to that person. The **longest** streak is stored (it only ever grows, and only on a write); the **current** streak is stored alongside the last encounter date but must be re-validated against the reader's local date on every read — an untouched stored "current streak" silently rots the moment a day is missed, because nothing writes on the day someone stops.
 _Avoid_: trusting a stored current-streak value without date validation, exposing either number to other members, "streak broken" copy
 
-**Lesson note**:
-An End user's own writing for one calendar date — free note text plus optional answers to that day's reflection prompts, in one row per user per date. Sign-in required, and writable **only for the current local date**, like an **Encounter day**. The client supplies its IANA device time zone in `X-Timezone`; the backend converts its current UTC time into that zone before accepting the date. Optional throughout: never required to record an Encounter day. **Private** unless explicitly shared via fellowship **Share** with chosen privacy.
-_Avoid_: treating all notes as group-visible, a separate store for reflection answers, keying the note to the pooled **Devotion** (a Devotion may be rescheduled; the writing belongs to the person's day, not to the content), requiring a note before an Encounter day, conflating with a **Footnote** (publisher annotation on Scripture)
+**Daily devotion response (每日靈修; legacy term: Lesson note)**:
+A signed-in End user's single optional private saved response to the **Daily lesson** for one calendar date — required non-blank answers to every reflection prompt (`reflects`) plus optional free notes (`body`), created from Today and read again in Journal as the same record (displayed similarly to Today's saved devotion result); writing it is never required for an **Encounter day**. Only the current local date is writable, past dates cannot be backfilled or edited, and no response can be individually deleted.
+_Avoid_: 靈修紀錄, 靈修回應 as the record name, a second Journal copy, Bible-reader notes, allowing incomplete reflection answers on save, treating account deletion as forbidden
 
 ---
 
@@ -76,27 +76,60 @@ The publisher class on a line or inline fragment (`s1`, `q1`, `nd`, `wj`, `pn`, 
 _Avoid_: dropping unknown classes at fill time, copying YouVersion HTML/CSS into the App, treating every class as a new domain entity
 
 **Bookmark**:
-User-saved passage reference and optional snippet for personal reading. Syncs with the account in v1 — still not a social signal.
-_Avoid_: treating bookmarks as group-visible
+An End user's private saving of an individual Scripture verse within a specific **Bible version**, with an optional snippet, to return to for personal reading. A Bookmark may coexist with a **Verse highlight** on that verse in the same version and syncs with the account in v1.
+_Avoid_: treating bookmarks as group-visible, carrying a bookmark into another Bible version
+
+**Verse highlight**:
+An End user's private colored marking of an individual Scripture verse within a specific **Bible version** to emphasize it while reading. Each verse in that version has at most one highlight color, independent of its **Bookmark**.
+_Avoid_: partial-text marking, multi-verse selection, treating highlights as group-visible, carrying a highlight into another Bible version
 
 ---
 
 ### Journal
 
-**Journal entry**:
-Private user writing (types per schema — reflection, confession, etc.). **Never** queryable by group members or fellowship APIs.
-_Avoid_: “post”, timeline entry
+**Journal (日誌)**:
+The private collection of an End user's **Diary entries**, **Daily devotion responses**, **Personal prayers**, and **Journey review**.
+_Avoid_: a fellowship feed, using 日誌 and 日記 interchangeably
 
-**Personal prayer**:
-Private prayer list item (title, body, status). Distinct from group **Prayer request**.
-_Avoid_: conflating with fellowship prayer wall
+**Diary entry (日記; legacy term: Journal entry)**:
+An End user's independent private writing with a required title, required body, and a chosen date of today or earlier; it may be edited or deleted by its author.
+_Avoid_: 生活紀錄, typed reflection/confession categories, an untitled entry using its first line as its title, a Daily devotion response
 
-**Memory card**:
-Spaced-repetition card for verse memory — private study aid.
-_Avoid_: public flashcard leaderboard
+**Personal prayer (個人禱告)**:
+A private prayer matter with an original title and body, dated followups, and recorded status changes; distinct from a fellowship **Prayer request**.
+_Avoid_: a group prayer-wall item, treating the latest followup as a replacement for the original matter
 
-**Privacy wall (engineering)**:
-Fellowship and analytics code paths must not JOIN or export `journal_entries`, `personal_prayers`, or private lesson note bodies.
+**Prayer followup (禱告近況)**:
+A dated personal update attached to a **Personal prayer**; its author may edit or delete that update without removing the prayer or its other history.
+_Avoid_: a fellowship comment, a prayer status change
+
+**Personal prayer status (個人禱告狀態)**:
+The author's current description of a prayer matter: ongoing (持續禱告), answered (已蒙應允), or released (已交託); answered and released matters may return to ongoing.
+_Avoid_: archived as an outcome, equating released with answered, assuming answered or released is irreversible
+
+**Prayer status change (禱告狀態變更)**:
+A dated transition between **Personal prayer statuses**, optionally accompanied by the author's explanation; it remains part of the prayer's history rather than an editable followup.
+_Avoid_: silently overwriting the current status without retaining its transition, editing or deleting an individual status event
+
+**Prayer archive (禱告封存)**:
+A reversible, read-only resting state for a **Personal prayer**, separate from its outcome; restoring the prayer preserves its prior status and history.
+_Avoid_: deletion, answered, released, continuing to add or edit content while archived
+
+**Journey review (歷程回顧)**:
+A private reading view of an existing week's or month's diary entries, daily devotion responses, and prayer progress, grouped by those three sources.
+_Avoid_: a new required reflection record, a statistics dashboard, an AI-generated interpretation, treating archive/restore administration as prayer progress
+
+**Writing draft (書寫草稿)**:
+An End user's unfinished private writing that has not been submitted as a saved record; retaining a daily response draft past its date does not make that response writable again.
+_Avoid_: a saved diary or response, an Encounter day, an automatically submitted offline write
+
+**Memory card (背經卡; removed from the current Journal design)**:
+A legacy private verse-memorization aid, outside the agreed Journal scope.
+_Avoid_: reintroducing it as a Journal category or review section
+
+**Privacy wall**:
+The separation that keeps diary entries, daily devotion responses, and personal prayers private to their author, outside fellowship content and group analytics.
+_Avoid_: automatically publishing personal writing, copying private content into group exports
 
 ---
 

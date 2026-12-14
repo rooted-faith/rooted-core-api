@@ -265,21 +265,55 @@ class DevotionService:
             raise UnauthorizedException(detail="This credential has no End user")
         return end_user.id
 
+    @staticmethod
+    def _clean_optional_body(body: str | None) -> str | None:
+        if body is None:
+            return None
+        stripped = body.strip()
+        return stripped or None
+
+    @staticmethod
+    def _clean_required_reflects(reflects: list[str | None], expected_count: int | None) -> list[str]:
+        cleaned: list[str] = []
+        for answer in reflects:
+            stripped = (answer or "").strip()
+            if not stripped:
+                raise BadRequestException(
+                    detail="All reflection answers must be filled in before saving", error_code=DevotionErrorCode.LESSON_NOTE_REFLECTS_INCOMPLETE
+                )
+            cleaned.append(stripped)
+        if not cleaned or (expected_count is not None and expected_count > 0 and len(cleaned) != expected_count):
+            raise BadRequestException(
+                detail="All reflection answers must be filled in before saving", error_code=DevotionErrorCode.LESSON_NOTE_REFLECTS_INCOMPLETE
+            )
+        return cleaned
+
+    @distributed_trace()
+    async def get_lesson_note(self, *, auth_user_id: UUID, note_date: date) -> LessonNote:
+        end_user_id = await self._get_end_user_id(auth_user_id)
+        note = await self._repository.get_lesson_note(end_user_id, note_date)
+        if note is None:
+            raise NotFoundException(
+                detail="Daily devotion response not found for this date", error_code=DevotionErrorCode.LESSON_NOTE_NOT_FOUND, context={"date": str(note_date)}
+            )
+        return note
+
     @distributed_trace()
     async def upsert_lesson_note(self, *, auth_user_id: UUID, command: UpsertLessonNoteCommand, time_zone: str | None) -> LessonNote:
         current_local_date = self._current_local_date(time_zone)
         if command.date != current_local_date:
             raise BadRequestException(
-                detail="Lesson note must be written for the caller's current local date", error_code=DevotionErrorCode.LESSON_NOTE_DATE_NOT_TODAY
+                detail="Daily devotion response must be written for the caller's current local date", error_code=DevotionErrorCode.LESSON_NOTE_DATE_NOT_TODAY
             )
-        note = LessonNote(date=command.date, body=command.body, reflects=command.reflects)
-        await self._repository.upsert_lesson_note(await self._get_end_user_id(auth_user_id), note)
-        return note
+        expected_count = await self._repository.get_scheduled_reflect_count(command.date)
+        cleaned_reflects = self._clean_required_reflects(command.reflects, expected_count)
+        cleaned_body = self._clean_optional_body(command.body)
+        return await self._repository.upsert_lesson_note(await self._get_end_user_id(auth_user_id), command.date, cleaned_body, cleaned_reflects)
 
     def _current_local_date(self, time_zone: str | None) -> date:
         try:
             zone = ZoneInfo(time_zone) if time_zone else None
-        except ZoneInfoNotFoundError:
+        except ZoneInfoNotFoundError, ValueError:
             zone = None
         if zone is None:
             raise BadRequestException(detail="X-Timezone must be a valid IANA time zone", error_code=DevotionErrorCode.INVALID_TIME_ZONE)

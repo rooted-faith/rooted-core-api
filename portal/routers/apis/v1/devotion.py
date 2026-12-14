@@ -104,6 +104,24 @@ async def record_encounter(request: EncounterRequest, devotion_service: Devotion
     return encounter_result_to_api(result)
 
 
+@router.get(
+    path="/notes/{date}",
+    require_auth=True,
+    optional_auth=False,
+    response_model=LessonNoteResponse,
+    response_model_by_alias=True,
+    status_code=status.HTTP_200_OK,
+    operation_id="get_lesson_note",
+    summary="Get the End user's daily devotion response for a date",
+)
+@inject
+async def get_lesson_note(
+    date_: date = Path(alias="date"), devotion_service: DevotionService = Depends(Provide[Container.devotion_service])
+) -> LessonNoteResponse:
+    result = await devotion_service.get_lesson_note(auth_user_id=_auth_user_id(), note_date=date_)
+    return lesson_note_to_api(result)
+
+
 @router.put(
     path="/notes",
     require_auth=True,
@@ -112,7 +130,7 @@ async def record_encounter(request: EncounterRequest, devotion_service: Devotion
     response_model_by_alias=True,
     status_code=status.HTTP_200_OK,
     operation_id="upsert_lesson_note",
-    summary="Create or replace today's private lesson note",
+    summary="Create or replace today's private daily devotion response",
 )
 @inject
 async def upsert_lesson_note(

@@ -1,6 +1,6 @@
 import sqlalchemy as sa
 
-from portal.models import Devotion, DevotionDailyLessonSchedule, DevotionTranslation
+from portal.models import Devotion, DevotionDailyLessonSchedule, DevotionTranslation, LessonNote
 
 
 def test_devotion_maps_passage_and_two_state_status_to_devotion_schema():
@@ -30,3 +30,17 @@ def test_daily_lesson_schedule_is_unique_by_date_and_reuses_devotions():
     assert DevotionDailyLessonSchedule.__tablename__ == "daily_lesson_schedule"
     assert DevotionDailyLessonSchedule.__table__.c.date.unique is True
     assert DevotionDailyLessonSchedule.__table__.c.devotion_id.unique is not True
+
+
+def test_lesson_note_is_unique_per_user_and_date_with_optional_body_and_reflect_answers():
+    table = LessonNote.__table__
+    assert table.schema == "devotion"
+    assert table.name == "lesson_notes"
+    assert table.c.body.nullable is True
+    assert isinstance(table.c.reflect_answers.type, sa.JSON)
+    assert table.c.reflect_answers.nullable is False
+    unique_columns = [{column.name for column in constraint.columns} for constraint in table.constraints if isinstance(constraint, sa.UniqueConstraint)]
+    assert {"user_id", "date"} in unique_columns
+    user_fks = [fk for fk in table.foreign_keys if fk.parent.name == "user_id"]
+    assert len(user_fks) == 1
+    assert user_fks[0].ondelete == "CASCADE"

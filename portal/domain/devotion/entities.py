@@ -1,4 +1,4 @@
-from datetime import date
+from datetime import date, datetime
 from uuid import UUID
 
 from pydantic import BaseModel, Field
@@ -34,9 +34,12 @@ class AnonymousDailyLesson(BaseModel):
 
 
 class LessonNote(BaseModel):
+    id: UUID
     date: date
     body: str | None = None
-    reflects: list[str | None] = Field(default_factory=list)
+    reflects: list[str] = Field(default_factory=list)
+    created_at: datetime
+    updated_at: datetime
 
 
 class DailyLesson(BaseModel):

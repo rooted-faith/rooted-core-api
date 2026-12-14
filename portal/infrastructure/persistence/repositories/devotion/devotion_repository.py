@@ -101,16 +101,34 @@ class DevotionRepository:
 
     async def get_lesson_note(self, user_id: UUID, note_date: date) -> LessonNote | None:
         return await (
-            self._session.select(LessonNoteModel.date, LessonNoteModel.body, LessonNoteModel.reflect_answers.label("reflects"))
+            self._session.select(
+                LessonNoteModel.id,
+                LessonNoteModel.date,
+                LessonNoteModel.body,
+                LessonNoteModel.reflect_answers.label("reflects"),
+                LessonNoteModel.created_at,
+                LessonNoteModel.updated_at,
+            )
             .where(LessonNoteModel.user_id == user_id)
             .where(LessonNoteModel.date == note_date)
             .fetchrow(as_model=LessonNote)
         )
 
-    async def upsert_lesson_note(self, user_id: UUID, note: LessonNote) -> None:
+    async def get_scheduled_reflect_count(self, lesson_date: date) -> int | None:
+        return await (
+            self._session.select(sa.func.jsonb_array_length(DevotionTranslation.reflect))
+            .join(Devotion, Devotion.id == DevotionTranslation.devotion_id)
+            .join(DevotionDailyLessonSchedule, DevotionDailyLessonSchedule.devotion_id == Devotion.id)
+            .where(DevotionDailyLessonSchedule.date == lesson_date)
+            .where(Devotion.status == DevotionStatus.READY.value)
+            .limit(1)
+            .fetchval()
+        )
+
+    async def upsert_lesson_note(self, user_id: UUID, note_date: date, body: str | None, reflects: list[str]) -> LessonNote:
         await (
             self._session.insert(LessonNoteModel)
-            .values(user_id=user_id, date=note.date, body=note.body, reflect_answers=note.reflects)
+            .values(user_id=user_id, date=note_date, body=body, reflect_answers=reflects)
             .on_conflict_do_update(
                 index_elements=["user_id", "date"],
                 set_={
@@ -121,6 +139,10 @@ class DevotionRepository:
             )
             .execute()
         )
+        saved = await self.get_lesson_note(user_id, note_date)
+        if saved is None:
+            raise RuntimeError(f"Upserted lesson_note for user={user_id} date={note_date} could not be read back")
+        return saved
 
     async def get_devotion(self, devotion_id: UUID) -> DevotionEntity | None:
         devotion = await (
