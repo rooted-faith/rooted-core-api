@@ -1,6 +1,6 @@
 # Fellowship admission: HTTP contract
 
-Contract for Fellowship invitations and admission applications ([ADR 0017](../adr/0017-fellowship-and-group-boundaries.md), ROO-125). The Flutter App (ROO-126) and the API specification in `rooted-docs` depend on this page. Persistence rollout steps are in [docs/migrations/roo-125-fellowship-invitations-checklist.md](../migrations/roo-125-fellowship-invitations-checklist.md).
+Contract for Fellowship invitations and admission applications ([ADR 0017](../adr/0017-fellowship-and-group-boundaries.md), ROO-125). The Flutter App (ROO-126) and the API specification in `rooted-docs` depend on this page. Persistence rollout steps are in [docs/migrations/roo-125-fellowship-invitations-checklist.md](../migrations/roo-125-fellowship-invitations-checklist.md) and, for dismissed results, [docs/migrations/roo-324-application-dismissal-checklist.md](../migrations/roo-324-application-dismissal-checklist.md).
 
 **Implemented revision — ROO-221:** [Invitation management revision](fellowship-invitation-management-revision.md) is the shipped management contract: optional names, active-only lists, creator/`usageCount` metadata, and one active permanent invitation per admission policy. Persistence apply steps: [docs/migrations/roo-221-invitation-management-revision-checklist.md](../migrations/roo-221-invitation-management-revision-checklist.md).
 
@@ -9,7 +9,7 @@ Every route needs a signed-in End user (`Authorization: Bearer …`). Responses 
 ## Rules
 
 - Only an **Owner** or **Admin** of the Fellowship can issue, list, or revoke invitations and list, approve, or reject applications. Group Leaders and Members cannot.
-- An applicant reads only their own latest applications, and withdraws only their own pending one, through [My applications](#my-applications-applicant). Those routes give no access to the Owner/Admin routes.
+- An applicant reads only their own latest applications, withdraws only their own pending one, and dismisses only their own rejected result, through [My applications](#my-applications-applicant). Those routes give no access to the Owner/Admin routes.
 - An invitation targets **only a Fellowship**. It never picks a Group. Everyone admitted starts as an unassigned `member`.
 - Each invitation has its own `admissionPolicy`: `direct` (join right away) or `approval` (queue an application).
 - `validity` is `7d` (default), `30d`, or `permanent`. The server sets `expiresAt` from its own clock when the invitation is issued. `permanent` has `expiresAt: null`.
@@ -141,9 +141,10 @@ No parameters and no paging. Response `200`:
 - `status` is `pending` or `rejected` only. `decidedAt` is the rejection time, and `null` while pending.
 - **Latest attempt only.** Each Fellowship is represented by the caller's newest attempt. When that attempt is approved or cancelled, the Fellowship is absent; an older rejection never comes back.
 - **Memberships are not here.** A Fellowship the caller belongs to is in `GET /api/v1/fellowships`, which is unchanged, and never in this list. A rejection from before a membership also stays absent after that membership ends.
+- **Dismissed results are not here.** Once the caller [dismisses](#dismiss-a-rejected-result) the latest rejection, the Fellowship is absent on every device until they apply again.
 - A dissolved Fellowship is absent.
 - **Order:** pending first, newest `createdAt` first; then rejected, newest `decidedAt` first. Ties are broken by `id`, highest first.
-- A rejected result does not expire. Reading it does not remove it.
+- A rejected result does not expire. Reading it does not remove it; only dismissing it, a newer attempt, or a membership does.
 - Nothing to show is `{"items": []}`, not an error. The only refusal is `401`: not signed in, or the credential has no End user.
 - The response never has other applicants, the reviewer, member lists, or invitation data.
 
@@ -173,6 +174,30 @@ No body. `applicationId` is the `id` from the list above, or from the Applicatio
 - It applies to **one attempt**. Repeating an old withdrawal after applying again does not touch the new application.
 - The Fellowship leaves the applicant's list, and an older rejection does not come back. Owners and Admins no longer see the application in their default `pending` list; approving or rejecting it is `409 FELLOWSHIP_APPLICATION_NOT_PENDING`.
 - Applying again needs a valid invitation and passes every normal rule: Covenant, reentry restriction, and capacity at admission.
+- No notification is sent.
+
+### Dismiss a rejected result
+
+**ROO-324.** The applicant removes a rejected result from their own list. The choice is stored with their account, so it holds across reloads, sessions, and devices.
+
+```
+POST /api/v1/fellowship-applications/{applicationId}/dismiss
+```
+
+No body. `applicationId` is the `id` from the list above. Response `200`: the [Application](#application-routes-owneradmin), unchanged and still `status: "rejected"`.
+
+| State of that attempt | Answer | What the App does |
+| --- | --- | --- |
+| Rejected | `200` | Remove it from Applied |
+| Rejected and already dismissed | `200`, same body | Same as above; safe to retry after a timeout |
+| Pending, approved, or cancelled | `409 FELLOWSHIP_APPLICATION_NOT_REJECTED` | Nothing changed. Reload both lists and show the current state |
+| Unknown id, or another person's application | `404 FELLOWSHIP_APPLICATION_NOT_FOUND` | Reload the list |
+
+- It applies to **one attempt**. A late dismissal of an old rejection answers `200` but never hides a newer application or its decision, so after `200` remove only the row with that `id`.
+- An older rejection of the same Fellowship does not come back, dismissed or not.
+- It changes only the applicant's list. Owners and Admins still see the application as `rejected`, and nothing tells them it was dismissed. Memberships and other applications are untouched.
+- It also answers `200` when the Fellowship was dissolved or the caller has since become a member; the result was already absent from the list.
+- Applying again through a valid invitation works as before and shows the new attempt. Dismissing first is not required.
 - No notification is sent.
 
 ## Application routes (Owner/Admin)
@@ -217,13 +242,14 @@ The usual error envelope: `{"detail": "…", "error_code": "…"}`. Every refusa
 | 403 | `FELLOWSHIP_NOT_MEMBER` | Caller is not in this Fellowship (management routes) |
 | 403 | `FELLOWSHIP_PERMISSION_DENIED` | Caller is a Group Leader or Member, not an Owner/Admin |
 | 404 | `FELLOWSHIP_INVITATION_NOT_FOUND` | Unknown token, or invitation id not in this Fellowship |
-| 404 | `FELLOWSHIP_APPLICATION_NOT_FOUND` | Application id not in this Fellowship, or withdrawing an application that is not the caller's |
+| 404 | `FELLOWSHIP_APPLICATION_NOT_FOUND` | Application id not in this Fellowship, or withdrawing or dismissing an application that is not the caller's |
 | 404 | `FELLOWSHIP_NOT_FOUND` | The Fellowship no longer exists |
 | 409 | `FELLOWSHIP_FULL` | Admitting would pass the capacity limit |
 | 409 | `FELLOWSHIP_ALREADY_MEMBER` | The person already has an active membership, including when they withdraw an application after being admitted |
 | 409 | `FELLOWSHIP_REENTRY_RESTRICTED` | The person was removed and the restriction is not lifted |
 | 409 | `FELLOWSHIP_APPLICATION_PENDING` | The person already has a pending application |
 | 409 | `FELLOWSHIP_APPLICATION_NOT_PENDING` | Approve/reject an application already decided or cancelled, or withdraw one that was already decided |
+| 409 | `FELLOWSHIP_APPLICATION_NOT_REJECTED` | Dismissing an application that is pending, approved, or cancelled |
 | 409 | `FELLOWSHIP_PERMANENT_INVITATION_EXISTS` | An active permanent invitation already exists for that admission policy |
 | 410 | `FELLOWSHIP_INVITATION_EXPIRED` | Invitation past `expiresAt` |
 | 410 | `FELLOWSHIP_INVITATION_REVOKED` | Invitation revoked (wins over expired) |

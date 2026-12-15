@@ -174,6 +174,7 @@ class FellowshipAdmissionRepository:
                 FellowshipApplicationModel.status,
                 FellowshipApplicationModel.created_at,
                 FellowshipApplicationModel.decided_at,
+                FellowshipApplicationModel.applicant_dismissed_at,
             )
             .select_from(FellowshipApplicationModel)
             .join(FellowshipFellowship, FellowshipFellowship.id == FellowshipApplicationModel.fellowship_id)
@@ -193,6 +194,16 @@ class FellowshipAdmissionRepository:
             .values(status=status.value, decided_at=decided_at, decided_by_user_id=decided_by_user_id)
             .where(FellowshipApplicationModel.id == application_id)
             .where(FellowshipApplicationModel.status == ApplicationStatus.PENDING.value)
+            .execute()
+        )
+
+    async def dismiss_rejected_application(self, *, application_id: UUID, dismissed_at: datetime) -> None:
+        await (
+            self._session.update(FellowshipApplicationModel)
+            .values(applicant_dismissed_at=dismissed_at)
+            .where(FellowshipApplicationModel.id == application_id)
+            .where(FellowshipApplicationModel.status == ApplicationStatus.REJECTED.value)
+            .where(FellowshipApplicationModel.applicant_dismissed_at.is_(None))
             .execute()
         )
 

@@ -21,6 +21,7 @@ from portal.libs.database import Session
 from tests.application.fellowship.test_fellowship_service import StubCapacitySettings
 from tests.infrastructure.persistence.db import (
     open_session_or_skip,
+    skip_unless_application_dismissal,
     skip_unless_fellowship_description,
     skip_unless_invitation_management_revision,
     skip_unless_invitation_name,
@@ -165,6 +166,20 @@ def withdraw(applicant: EndUser, application_id: UUID):
     return call
 
 
+def dismiss(applicant: EndUser, application_id: UUID):
+    async def call(service):
+        return (await service.dismiss_application_result(auth_user_id=applicant.auth_user_id, application_id=application_id)).status.value
+
+    return call
+
+
+def my_applications(applicant: EndUser):
+    async def call(service):
+        return [(item.id, item.status.value) for item in (await service.list_my_applications(auth_user_id=applicant.auth_user_id)).items]
+
+    return call
+
+
 async def active_member_count(committed: Committed) -> int:
     return await committed.session.fetchval(
         "SELECT count(*) FROM fellowship.membership WHERE fellowship_id = $1 AND is_deleted = false", committed.fellowship_id
@@ -294,6 +309,25 @@ async def pending_applicant(committed: Committed) -> tuple[EndUser, EndUser, UUI
     return owner, applicant, application_id
 
 
+async def rejected_applicant(committed: Committed) -> tuple[EndUser, EndUser, UUID]:
+    await skip_unless_application_dismissal(committed.session)
+    owner, applicant, application_id = await pending_applicant(committed)
+    assert await as_request(committed, 50, reject(owner, committed.fellowship_id, application_id)) == "rejected"
+    return owner, applicant, application_id
+
+
+async def reapply(committed: Committed, owner: EndUser, applicant: EndUser) -> UUID:
+    assert await as_request(committed, 50, join(applicant, await issue(committed, owner, "approval"))) == "pending_approval"
+    return await committed.session.fetchval(
+        "SELECT id FROM fellowship.application WHERE fellowship_id = $1 AND user_id = $2 AND status = 'pending'", committed.fellowship_id, applicant.id
+    )
+
+
+async def dismissed_at(committed: Committed, application_id: UUID) -> str | None:
+    # As text, because fetchval drops the fraction of a second from a timestamp.
+    return await committed.session.fetchval("SELECT applicant_dismissed_at::text FROM fellowship.application WHERE id = $1", application_id)
+
+
 async def stored_status(committed: Committed, application_id: UUID) -> str:
     return await committed.session.fetchval("SELECT status FROM fellowship.application WHERE id = $1", application_id)
 
@@ -375,6 +409,104 @@ async def test_withdrawn_applicant_reapplies_and_is_admitted_once(committed) -> 
     assert await as_request(committed, 50, approve(owner, committed.fellowship_id, application_id)) == FellowshipErrorCode.APPLICATION_NOT_PENDING.value
     assert await as_request(committed, 50, approve(owner, committed.fellowship_id, reapplied_id)) == "approved"
     assert await active_member_count(committed) == 2
+
+
+@pytest.mark.asyncio
+async def test_dismissal_persists_across_sessions_and_keeps_the_manager_record(committed) -> None:
+    owner, applicant, application_id = await rejected_applicant(committed)
+    assert await as_request(committed, 50, my_applications(applicant)) == [(application_id, "rejected")]
+    assert await as_request(committed, 50, my_applications(applicant)) == [(application_id, "rejected")]
+
+    assert await as_request(committed, 50, dismiss(applicant, application_id)) == "rejected"
+    assert await as_request(committed, 50, dismiss(applicant, application_id)) == "rejected"
+
+    assert await as_request(committed, 50, my_applications(applicant)) == []
+
+    async def reviewed(service):
+        result = await service.list_applications(auth_user_id=owner.auth_user_id, fellowship_id=committed.fellowship_id, status="rejected")
+        return [item.id for item in result.items]
+
+    assert await as_request(committed, 50, reviewed) == [application_id]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("dismissed_first", [True, False], ids=["dismissed", "still-shown"])
+async def test_an_older_rejection_never_returns_once_a_newer_attempt_settles(committed, dismissed_first: bool) -> None:
+    owner, applicant, old_id = await rejected_applicant(committed)
+    if dismissed_first:
+        await as_request(committed, 50, dismiss(applicant, old_id))
+
+    withdrawn_id = await reapply(committed, owner, applicant)
+    assert await as_request(committed, 50, my_applications(applicant)) == [(withdrawn_id, "pending")]
+    await as_request(committed, 50, withdraw(applicant, withdrawn_id))
+    assert await as_request(committed, 50, my_applications(applicant)) == []
+
+    rejected_id = await reapply(committed, owner, applicant)
+    await as_request(committed, 50, reject(owner, committed.fellowship_id, rejected_id))
+    assert await as_request(committed, 50, my_applications(applicant)) == [(rejected_id, "rejected")]
+    await as_request(committed, 50, dismiss(applicant, rejected_id))
+    assert await as_request(committed, 50, my_applications(applicant)) == []
+
+    approved_id = await reapply(committed, owner, applicant)
+    await as_request(committed, 50, approve(owner, committed.fellowship_id, approved_id))
+    assert await as_request(committed, 50, my_applications(applicant)) == []
+
+
+@pytest.mark.asyncio
+async def test_a_stale_dismissal_hides_neither_a_new_attempt_nor_its_decision(committed) -> None:
+    owner, applicant, old_id = await rejected_applicant(committed)
+    new_id = await reapply(committed, owner, applicant)
+
+    assert await as_request(committed, 50, dismiss(applicant, old_id)) == "rejected"
+    assert await as_request(committed, 50, my_applications(applicant)) == [(new_id, "pending")]
+
+    await as_request(committed, 50, reject(owner, committed.fellowship_id, new_id))
+    assert await as_request(committed, 50, dismiss(applicant, old_id)) == "rejected"
+    assert await as_request(committed, 50, my_applications(applicant)) == [(new_id, "rejected")]
+
+
+@pytest.mark.asyncio
+async def test_concurrent_dismissals_both_succeed_and_store_one_time(committed) -> None:
+    _, applicant, application_id = await rejected_applicant(committed)
+
+    outcomes = await asyncio.gather(*(as_request(committed, 50, dismiss(applicant, application_id)) for _ in range(5)))
+    stored = await dismissed_at(committed, application_id)
+    await as_request(committed, 50, dismiss(applicant, application_id))
+
+    assert outcomes == ["rejected"] * 5
+    assert stored is not None
+    assert await dismissed_at(committed, application_id) == stored
+
+
+@pytest.mark.asyncio
+async def test_dismissal_before_the_decision_is_refused_and_the_rejection_stays_visible(committed) -> None:
+    owner, applicant, application_id = await pending_applicant(committed)
+    await skip_unless_application_dismissal(committed.session)
+
+    assert await as_request(committed, 50, dismiss(applicant, application_id)) == FellowshipErrorCode.APPLICATION_NOT_REJECTED.value
+    await as_request(committed, 50, reject(owner, committed.fellowship_id, application_id))
+
+    assert await as_request(committed, 50, my_applications(applicant)) == [(application_id, "rejected")]
+
+
+@pytest.mark.asyncio
+async def test_dismissal_after_the_fellowship_was_dissolved_still_succeeds(committed) -> None:
+    _, applicant, application_id = await rejected_applicant(committed)
+    await FellowshipRepository(committed.session).dissolve_fellowship(committed.fellowship_id)
+    await committed.session.commit()
+
+    assert await as_request(committed, 50, my_applications(applicant)) == []
+    assert await as_request(committed, 50, dismiss(applicant, application_id)) == "rejected"
+
+
+@pytest.mark.asyncio
+async def test_another_persons_dismissal_changes_nothing(committed) -> None:
+    owner, applicant, application_id = await rejected_applicant(committed)
+
+    for other in (await committed.end_user(), owner):
+        assert await as_request(committed, 50, dismiss(other, application_id)) == FellowshipErrorCode.APPLICATION_NOT_FOUND.value
+    assert await dismissed_at(committed, application_id) is None
+    assert await as_request(committed, 50, my_applications(applicant)) == [(application_id, "rejected")]
 
 
 @pytest.mark.asyncio

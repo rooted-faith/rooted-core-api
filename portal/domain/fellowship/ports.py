@@ -123,12 +123,17 @@ class FellowshipAdmissionRepositoryPort(Protocol):
 
         Leaves out a Fellowship they belong to, and attempts older than any membership there,
         so leaving never brings back a result that admission already settled.
+        Includes a dismissed attempt, so that hiding it cannot uncover an older one.
         """
         ...
 
     async def decide_application(
         self, *, application_id: UUID, status: ApplicationStatus, decided_at: datetime, decided_by_user_id: Optional[UUID]
     ) -> None: ...
+
+    async def dismiss_rejected_application(self, *, application_id: UUID, dismissed_at: datetime) -> None:
+        """Hide one rejected result from its applicant. Keeps the first dismissal; any other status is left alone."""
+        ...
 
     async def has_active_reentry_restriction(self, *, fellowship_id: UUID, user_id: UUID) -> bool: ...
 

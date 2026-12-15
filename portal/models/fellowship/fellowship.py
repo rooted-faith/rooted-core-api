@@ -90,6 +90,7 @@ class FellowshipApplication(ModelBase, AuditMixin, DeletedMixin):
 
     __extra_table_args__ = (
         sa.CheckConstraint("status IN ('pending', 'approved', 'rejected', 'cancelled')", name="status"),
+        sa.CheckConstraint("applicant_dismissed_at IS NULL OR status = 'rejected'", name="dismissed_only_when_rejected"),
         sa.Index("uq_application_pending_user", "fellowship_id", "user_id", unique=True, postgresql_where=sa.text("status = 'pending' AND is_deleted = false")),
         {"comment": "Fellowship admission application; capacity is checked when approved, not when submitted"},
     )
@@ -102,6 +103,9 @@ class FellowshipApplication(ModelBase, AuditMixin, DeletedMixin):
     decided_at = Column(sa.DateTime(timezone=True), nullable=True, comment="When approved, rejected, or cancelled")
     decided_by_user_id = Column(
         UUID, sa.ForeignKey(AppUser.id, ondelete="SET NULL"), nullable=True, comment="Deciding Owner/Admin; null when cancelled by admission"
+    )
+    applicant_dismissed_at = Column(
+        sa.DateTime(timezone=True), nullable=True, comment="When the applicant removed this rejected result from their own view; null while shown (ROO-324)"
     )
 
 
