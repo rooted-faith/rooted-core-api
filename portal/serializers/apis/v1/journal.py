@@ -1,0 +1,45 @@
+"""Private Journal API serializers (camelCase JSON via serialization_alias)."""
+
+import datetime
+from uuid import UUID
+
+from pydantic import BaseModel, ConfigDict, Field, model_validator
+
+from portal.application.common.query_models import PaginationBaseResponseModel
+from portal.domain.journal.constants import DIARY_BODY_MAX_LENGTH, DIARY_TITLE_MAX_LENGTH
+
+
+class CreateDiaryRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    title: str = Field(..., max_length=DIARY_TITLE_MAX_LENGTH)
+    body: str = Field(..., max_length=DIARY_BODY_MAX_LENGTH)
+    date: datetime.date | None = None
+
+
+class UpdateDiaryRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    title: str | None = Field(default=None, max_length=DIARY_TITLE_MAX_LENGTH)
+    body: str | None = Field(default=None, max_length=DIARY_BODY_MAX_LENGTH)
+    date: datetime.date | None = None
+
+    @model_validator(mode="after")
+    def _reject_explicit_null_date(self) -> "UpdateDiaryRequest":
+        if "date" in self.model_fields_set and self.date is None:
+            raise ValueError("date cannot be null")
+        return self
+
+
+class DiaryResponse(BaseModel):
+    id: UUID
+    date: datetime.date
+    title: str
+    body: str
+    created_at: datetime.datetime = Field(..., serialization_alias="createdAt")
+    updated_at: datetime.datetime = Field(..., serialization_alias="updatedAt")
+
+
+class DiaryPageResponse(PaginationBaseResponseModel):
+    total_pages: int = Field(..., serialization_alias="totalPages")
+    items: list[DiaryResponse] = Field(default_factory=list)

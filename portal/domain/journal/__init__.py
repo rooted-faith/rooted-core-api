@@ -1,0 +1,1 @@
+"""Private Journal domain package."""

@@ -45,6 +45,7 @@ from .fellowship import (
     FellowshipReentryRestriction,
     FellowshipReport,
 )
+from .journal import Diary
 from .push import PushDevice, PushNotification, PushNotificationDelivery
 from .system_locale import SystemLocale
 from .system_setting import SystemSetting
@@ -113,6 +114,8 @@ __all__ = [
     "EncounterDay",
     "EncounterStreak",
     "LessonNote",
+    # journal
+    "Diary",
     # push
     "PushDevice",
     "PushNotification",
