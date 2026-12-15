@@ -4,7 +4,7 @@ from datetime import date
 from typing import Protocol
 from uuid import UUID
 
-from portal.domain.journal.constants import JournalSource
+from portal.domain.journal.constants import JournalSource, PersonalPrayerFilter, PersonalPrayerStatus
 from portal.domain.journal.entities import DiaryEntry, PersonalPrayer, PersonalPrayerSummary, PrayerEvent, TimelineRecord
 
 
@@ -48,7 +48,13 @@ class PersonalPrayerRepositoryPort(Protocol):
 
     async def get_for_user(self, *, user_id: UUID, prayer_id: UUID) -> PersonalPrayer | None: ...
 
-    async def list_for_user(self, *, user_id: UUID, page: int, page_size: int) -> tuple[list[PersonalPrayerSummary], int]: ...
+    async def lock_for_user(self, *, user_id: UUID, prayer_id: UUID) -> PersonalPrayer | None:
+        """Lock the prayer until the request commits and return its current state; call before every history write."""
+        ...
+
+    async def list_for_user(
+        self, *, user_id: UUID, prayer_filter: PersonalPrayerFilter, page: int, page_size: int
+    ) -> tuple[list[PersonalPrayerSummary], int]: ...
 
     async def list_events_for_user(self, *, user_id: UUID, prayer_id: UUID) -> list[PrayerEvent]: ...
 
@@ -57,3 +63,21 @@ class PersonalPrayerRepositoryPort(Protocol):
     async def update_followup_for_user(self, *, user_id: UUID, prayer_id: UUID, followup_id: UUID, body: str) -> PrayerEvent | None: ...
 
     async def delete_followup_for_user(self, *, user_id: UUID, prayer_id: UUID, followup_id: UUID) -> bool: ...
+
+    async def change_status_for_user(
+        self, *, user_id: UUID, prayer_id: UUID, from_status: PersonalPrayerStatus, to_status: PersonalPrayerStatus, event_date: date, body: str | None
+    ) -> PersonalPrayer | None:
+        """Change the status and record the transition; None when the prayer is missing, archived, or no longer `from_status`."""
+        ...
+
+    async def archive_for_user(self, *, user_id: UUID, prayer_id: UUID, event_date: date) -> PersonalPrayer | None:
+        """Archive and record it; None when the prayer is missing or already archived."""
+        ...
+
+    async def restore_for_user(self, *, user_id: UUID, prayer_id: UUID, event_date: date) -> PersonalPrayer | None:
+        """Restore and record it; None when the prayer is missing or not archived."""
+        ...
+
+    async def delete_for_user(self, *, user_id: UUID, prayer_id: UUID) -> bool:
+        """Delete the original and its whole history."""
+        ...

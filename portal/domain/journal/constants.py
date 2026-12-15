@@ -13,6 +13,7 @@ TIMELINE_DATES_MAX_DAYS = 366
 PRAYER_TITLE_MAX_LENGTH = 200
 PRAYER_BODY_MAX_LENGTH = 20_000
 PRAYER_FOLLOWUP_BODY_MAX_LENGTH = 20_000
+PRAYER_STATUS_EXPLANATION_MAX_LENGTH = 20_000
 PRAYER_PAGE_SIZE_DEFAULT = 20
 PRAYER_PAGE_SIZE_MAX = 100
 
@@ -28,8 +29,21 @@ class PersonalPrayerStatus(StrEnum):
     RELEASED = "released"
 
 
+class PersonalPrayerFilter(StrEnum):
+    """List views; every view except ARCHIVED leaves archived prayers out, and ALL means every unarchived status."""
+
+    ONGOING = "ongoing"
+    ANSWERED = "answered"
+    RELEASED = "released"
+    ALL = "all"
+    ARCHIVED = "archived"
+
+
 class PrayerEventKind(StrEnum):
     FOLLOWUP = "followup"
+    STATUS_CHANGE = "status_change"
+    ARCHIVE = "archive"
+    RESTORE = "restore"
 
 
 class JournalErrorCode(StrEnum):
@@ -47,3 +61,4 @@ class JournalErrorCode(StrEnum):
     PRAYER_FOLLOWUP_BODY_REQUIRED = "PRAYER_FOLLOWUP_BODY_REQUIRED"
     PRAYER_NOT_FOUND = "PRAYER_NOT_FOUND"
     PRAYER_FOLLOWUP_NOT_FOUND = "PRAYER_FOLLOWUP_NOT_FOUND"
+    PRAYER_ARCHIVED = "PRAYER_ARCHIVED"

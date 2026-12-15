@@ -69,6 +69,10 @@ def test_journal_prayer_routes_require_authentication():
         ("/prayers", ("POST",)),
         ("/prayers", ("GET",)),
         ("/prayers/{prayer_id}", ("GET",)),
+        ("/prayers/{prayer_id}", ("DELETE",)),
+        ("/prayers/{prayer_id}/status", ("PUT",)),
+        ("/prayers/{prayer_id}/archive", ("POST",)),
+        ("/prayers/{prayer_id}/restore", ("POST",)),
         ("/prayers/{prayer_id}/followups", ("POST",)),
         ("/prayers/{prayer_id}/followups/{followup_id}", ("PATCH",)),
         ("/prayers/{prayer_id}/followups/{followup_id}", ("DELETE",)),
@@ -197,9 +201,111 @@ def test_another_user_is_refused_every_prayer_operation(monkeypatch):
         assert client.patch(f"{BASE}/{prayer_id}/followups/{followup_id}", json={"body": "X"}).status_code == 404
         assert client.delete(f"{BASE}/{prayer_id}/followups/{followup_id}").status_code == 404
         assert client.get(f"{BASE}/{uuid4()}").status_code == 404
+        for refused in (
+            client.put(f"{BASE}/{prayer_id}/status", json={"status": "answered"}, headers=TZ_HEADERS),
+            client.post(f"{BASE}/{prayer_id}/archive", headers=TZ_HEADERS),
+            client.post(f"{BASE}/{prayer_id}/restore", headers=TZ_HEADERS),
+            client.delete(f"{BASE}/{prayer_id}"),
+        ):
+            assert refused.status_code == 404
+            assert refused.json()["error_code"] == JournalErrorCode.PRAYER_NOT_FOUND
 
         set_actor(ALICE_AUTH_ID)
         [event] = client.get(f"{BASE}/{prayer_id}").json()["events"]
         assert (event["id"], event["body"]) == (followup_id, "Mine")
+    finally:
+        _close(container)
+
+
+def test_status_history_archive_and_restore_over_http(monkeypatch):
+    client, container, clock, set_actor = _make_client(monkeypatch)
+    try:
+        set_actor(ALICE_AUTH_ID)
+        prayer = client.post(BASE, json={"title": "Family peace", "body": "Peace"}, headers=TZ_HEADERS).json()
+        url = f"{BASE}/{prayer['id']}"
+        assert prayer["archivedAt"] is None
+
+        assert client.put(f"{url}/status", json={"status": "archived"}, headers=TZ_HEADERS).status_code == 422
+        assert client.put(f"{url}/status", json={"status": "answered", "date": "2026-09-01"}, headers=TZ_HEADERS).status_code == 422
+        assert client.put(f"{url}/status", json={"status": "answered", "body": "x" * 20_001}, headers=TZ_HEADERS).status_code == 422
+        missing_tz = client.put(f"{url}/status", json={"status": "answered"})
+        assert missing_tz.status_code == 400
+        assert missing_tz.json()["error_code"] == JournalErrorCode.INVALID_TIME_ZONE
+
+        clock[0] += timedelta(days=2)
+        answered = client.put(f"{url}/status", json={"status": "answered", "body": "We made peace."}, headers=TZ_HEADERS)
+        assert answered.status_code == 200
+        assert answered.json()["status"] == "answered"
+        [event] = answered.json()["events"]
+        assert (event["kind"], event["fromStatus"], event["toStatus"], event["body"], event["date"]) == (
+            "status_change",
+            "ongoing",
+            "answered",
+            "We made peace.",
+            "2026-09-10",
+        )
+        assert client.patch(f"{url}/followups/{event['id']}", json={"body": "Rewritten"}).status_code == 404
+        assert client.delete(f"{url}/followups/{event['id']}").status_code == 404
+
+        clock[0] += timedelta(days=1)
+        reopened = client.put(f"{url}/status", json={"status": "ongoing"}, headers=TZ_HEADERS).json()
+        assert [(item["fromStatus"], item["toStatus"], item["body"]) for item in reopened["events"]] == [
+            ("answered", "ongoing", None),
+            ("ongoing", "answered", "We made peace."),
+        ]
+
+        clock[0] += timedelta(days=1)
+        followup = client.post(f"{url}/followups", json={"body": "Update"}, headers=TZ_HEADERS).json()
+        clock[0] += timedelta(days=1)
+        assert client.post(f"{url}/archive").json()["error_code"] == JournalErrorCode.INVALID_TIME_ZONE
+        archived = client.post(f"{url}/archive", headers=TZ_HEADERS)
+        assert archived.status_code == 200
+        assert archived.json()["status"] == "ongoing"
+        assert archived.json()["archivedAt"] is not None
+        assert archived.json()["events"][0]["kind"] == "archive"
+        for refused in (
+            client.post(f"{url}/followups", json={"body": "X"}, headers=TZ_HEADERS),
+            client.patch(f"{url}/followups/{followup['id']}", json={"body": "X"}),
+            client.delete(f"{url}/followups/{followup['id']}"),
+            client.put(f"{url}/status", json={"status": "answered"}, headers=TZ_HEADERS),
+        ):
+            assert refused.status_code == 409
+            assert refused.json()["error_code"] == JournalErrorCode.PRAYER_ARCHIVED
+        assert client.get(url).json() == archived.json()
+
+        restored = client.post(f"{url}/restore", headers=TZ_HEADERS)
+        assert restored.status_code == 200
+        assert (restored.json()["status"], restored.json()["archivedAt"]) == ("ongoing", None)
+        assert len(restored.json()["events"]) == 5
+        assert client.post(f"{url}/followups", json={"body": "Again"}, headers=TZ_HEADERS).status_code == 201
+
+        client.post(f"{url}/archive", headers=TZ_HEADERS)
+        assert client.delete(url).status_code == 204
+        assert client.get(url).status_code == 404
+        gone = client.delete(url)
+        assert gone.status_code == 404
+        assert gone.json()["error_code"] == JournalErrorCode.PRAYER_NOT_FOUND
+    finally:
+        _close(container)
+
+
+def test_list_status_filter_defaults_to_ongoing(monkeypatch):
+    client, container, _, set_actor = _make_client(monkeypatch)
+    try:
+        set_actor(ALICE_AUTH_ID)
+        ids = {title: client.post(BASE, json={"title": title, "body": "B"}, headers=TZ_HEADERS).json()["id"] for title in ("open", "done", "away")}
+        client.put(f"{BASE}/{ids['done']}/status", json={"status": "answered"}, headers=TZ_HEADERS)
+        client.post(f"{BASE}/{ids['away']}/archive", headers=TZ_HEADERS)
+
+        def titles(**params) -> set[str]:
+            return {item["title"] for item in client.get(BASE, params=params).json()["items"]}
+
+        assert titles() == {"open"}
+        assert titles(status="ongoing") == {"open"}
+        assert titles(status="answered") == {"done"}
+        assert titles(status="released") == set()
+        assert titles(status="all") == {"open", "done"}
+        assert titles(status="archived") == {"away"}
+        assert client.get(BASE, params={"status": "unknown"}).status_code == 422
     finally:
         _close(container)

@@ -62,7 +62,9 @@ class PrayerEventResult(BaseModel):
     id: UUID
     kind: PrayerEventKind
     date: date
-    body: str
+    body: str | None = None
+    from_status: PersonalPrayerStatus | None = None
+    to_status: PersonalPrayerStatus | None = None
     created_at: datetime
     updated_at: datetime
 
@@ -73,6 +75,7 @@ class PersonalPrayerResult(BaseModel):
     title: str
     body: str
     status: PersonalPrayerStatus
+    archived_at: datetime | None = None
     created_at: datetime
     updated_at: datetime
     events: list[PrayerEventResult] = Field(default_factory=list)
@@ -84,6 +87,7 @@ class PersonalPrayerSummaryResult(BaseModel):
     title: str
     body: str
     status: PersonalPrayerStatus
+    archived_at: datetime | None = None
     created_at: datetime
     updated_at: datetime
     last_activity_at: datetime

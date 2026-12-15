@@ -13,7 +13,7 @@ Every route needs a signed-in End user (`Authorization: Bearer …`). Responses 
   - Their comments and Encouragements on anyone's publication.
   - Their "prayed" actions and gathering RSVPs. RSVP counts drop.
   - Memberships and roles in every Fellowship, care requests and care tracking about them, per-Fellowship notification preferences, applications, and reentry restrictions.
-  - Preferences (including Primary Fellowship), Encounter days, streaks, Lesson notes, private Diary entries (`journal.diaries`), Personal prayers with their followups (`journal.personal_prayers`, `journal.personal_prayer_events`), push Devices, and stored Notifications.
+  - Preferences (including Primary Fellowship), Encounter days, streaks, Lesson notes, private Diary entries (`journal.diaries`), Personal prayers, archived ones included, with their whole history (`journal.personal_prayers`, `journal.personal_prayer_events`), push Devices, and stored Notifications.
   - The sign-in credential, with its Google/Apple links and refresh tokens. The same email or provider account can later sign up again as a new, empty End user.
 - **Retained.** Community administration records:
   - Announcements and Gatherings (both kinds) they published stay. They keep the **same audience** and visibility, status, pin, arrangement, comments by other people, and other people's RSVPs. Nobody gains or loses access because of the deletion.

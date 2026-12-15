@@ -11,6 +11,7 @@ from portal.domain.journal.constants import (
     DIARY_TITLE_MAX_LENGTH,
     PRAYER_BODY_MAX_LENGTH,
     PRAYER_FOLLOWUP_BODY_MAX_LENGTH,
+    PRAYER_STATUS_EXPLANATION_MAX_LENGTH,
     PRAYER_TITLE_MAX_LENGTH,
     JournalSource,
     PersonalPrayerStatus,
@@ -97,11 +98,20 @@ class PrayerFollowupRequest(BaseModel):
     body: str = Field(..., max_length=PRAYER_FOLLOWUP_BODY_MAX_LENGTH)
 
 
+class ChangePrayerStatusRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    status: PersonalPrayerStatus
+    body: str | None = Field(default=None, max_length=PRAYER_STATUS_EXPLANATION_MAX_LENGTH, description="Optional explanation kept with the transition")
+
+
 class PrayerEventResponse(BaseModel):
     id: UUID
     kind: PrayerEventKind
     date: datetime.date
-    body: str
+    body: str | None = Field(default=None, description="Followup text, or the optional explanation of a status change")
+    from_status: PersonalPrayerStatus | None = Field(default=None, serialization_alias="fromStatus", description="status_change only")
+    to_status: PersonalPrayerStatus | None = Field(default=None, serialization_alias="toStatus", description="status_change only")
     created_at: datetime.datetime = Field(..., serialization_alias="createdAt")
     updated_at: datetime.datetime = Field(..., serialization_alias="updatedAt")
 
@@ -112,6 +122,7 @@ class PersonalPrayerResponse(BaseModel):
     title: str
     body: str
     status: PersonalPrayerStatus
+    archived_at: datetime.datetime | None = Field(default=None, serialization_alias="archivedAt", description="Set while archived (read-only)")
     created_at: datetime.datetime = Field(..., serialization_alias="createdAt")
     updated_at: datetime.datetime = Field(..., serialization_alias="updatedAt")
     events: list[PrayerEventResponse] = Field(default_factory=list)
@@ -123,6 +134,7 @@ class PersonalPrayerSummaryResponse(BaseModel):
     title: str
     body: str
     status: PersonalPrayerStatus
+    archived_at: datetime.datetime | None = Field(default=None, serialization_alias="archivedAt", description="Set while archived (read-only)")
     created_at: datetime.datetime = Field(..., serialization_alias="createdAt")
     updated_at: datetime.datetime = Field(..., serialization_alias="updatedAt")
     last_activity_at: datetime.datetime = Field(..., serialization_alias="lastActivityAt")

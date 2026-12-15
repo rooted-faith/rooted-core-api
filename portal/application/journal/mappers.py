@@ -2,6 +2,7 @@
 
 from portal.application.journal.commands import (
     AddPrayerFollowupCommand,
+    ChangePrayerStatusCommand,
     CreateDiaryCommand,
     CreatePersonalPrayerCommand,
     UpdateDiaryCommand,
@@ -18,6 +19,7 @@ from portal.application.journal.results import (
     TimelineRecordResult,
 )
 from portal.serializers.apis.v1.journal import (
+    ChangePrayerStatusRequest,
     CreateDiaryRequest,
     CreatePersonalPrayerRequest,
     DiaryPageResponse,
@@ -79,6 +81,10 @@ def add_followup_to_command(request: PrayerFollowupRequest) -> AddPrayerFollowup
 
 def update_followup_to_command(request: PrayerFollowupRequest) -> UpdatePrayerFollowupCommand:
     return UpdatePrayerFollowupCommand(body=request.body)
+
+
+def change_prayer_status_to_command(request: ChangePrayerStatusRequest) -> ChangePrayerStatusCommand:
+    return ChangePrayerStatusCommand(status=request.status, body=request.body)
 
 
 def prayer_event_to_api(result: PrayerEventResult) -> PrayerEventResponse:
