@@ -1,10 +1,10 @@
 # Human Alembic checklist — Prayer status history and archive (ROO-246)
 
-Agents must **not** add, modify, or delete files under `alembic/`. The ORM models are on the feature branch; this delta needs a human-authored Alembic revision on top of `c8aeb5f9b82e` (ROO-245) and database verification before ROO-246 is complete.
+Agents must **not** add, modify, or delete files under `alembic/`. The ORM models are on the feature branch; this delta is covered by a human-authored Alembic revision on top of `c8aeb5f9b82e` (ROO-245).
 
 ## Status
 
-**Revision pending.** The reference DDL below was applied to a throwaway PostgreSQL database at `c8aeb5f9b82e`: `alembic check` then reported no `journal` difference, and the prayer persistence and race tests passed.
+**Completed.** Human-authored revision `817e63460897` (`alembic/versions/2026_12_15_1239-817e63460897.py`, revises `c8aeb5f9b82e`) matches the reference DDL below and touches no other table. On the local development database it upgraded, downgraded, and upgraded again cleanly, and `alembic check` then reported no new upgrade operations. `uv run pytest tests/infrastructure/persistence/repositories/journal` passed there (29 passed, none skipped).
 
 ## Goal
 
