@@ -151,6 +151,7 @@ class FellowshipApplicationSummary(BaseModel):
     status: ApplicationStatus
     created_at: datetime
     decided_at: Optional[datetime] = None
+    applicant_dismissed_at: Optional[datetime] = Field(default=None, description="When the applicant removed this rejected result from their own view")
 
 
 class FellowshipGroup(BaseModel):

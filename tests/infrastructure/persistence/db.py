@@ -135,3 +135,18 @@ async def skip_unless_prayer_lifecycle(session: Session, *, close_on_skip: bool 
     if close_on_skip:
         await session.close()
     pytest.skip("ROO-246 prayer lifecycle columns are not migrated yet (docs/migrations/roo-246-prayer-lifecycle-checklist.md)")
+
+
+async def skip_unless_application_dismissal(session: Session, *, close_on_skip: bool = False) -> None:
+    """ROO-324 reads and writes application.applicant_dismissed_at; skip until the human migration checklist is applied."""
+    present = await session.fetchval(
+        "SELECT EXISTS ("
+        " SELECT 1 FROM information_schema.columns"
+        " WHERE table_schema = 'fellowship' AND table_name = 'application' AND column_name = 'applicant_dismissed_at'"
+        ")"
+    )
+    if present:
+        return
+    if close_on_skip:
+        await session.close()
+    pytest.skip("ROO-324 applicant_dismissed_at column is not migrated yet (docs/migrations/roo-324-application-dismissal-checklist.md)")

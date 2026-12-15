@@ -5,6 +5,7 @@ from uuid import UUID, uuid4
 
 import pytest
 import pytest_asyncio
+from asyncpg import CheckViolationError
 
 from portal.application.fellowship.commands import IssueInvitationCommand, JoinByInvitationCommand
 from portal.application.fellowship.fellowship_admission_service import FellowshipAdmissionService
@@ -15,6 +16,7 @@ from portal.infrastructure.persistence.repositories.fellowship.fellowship_admiss
 from portal.infrastructure.persistence.repositories.fellowship.fellowship_repository import FellowshipRepository
 from portal.libs.database import Session
 from tests.application.fellowship.test_fellowship_service import StubCapacitySettings
+from tests.infrastructure.persistence.db import skip_unless_application_dismissal
 from tests.infrastructure.persistence.repositories.fellowship.test_fellowship_admission_concurrency import EndUsers
 
 START = datetime(2026, 11, 28, 12, 0, tzinfo=UTC)
@@ -129,6 +131,7 @@ async def _membership(session: Session, fellowship_id: UUID, member: EndUser, *,
 @pytest_asyncio.fixture
 async def applicant_world(db_session):
     await _skip_unless_application_table(db_session)
+    await skip_unless_application_dismissal(db_session)
     owner = await _end_user(db_session, "Owner")
     applicant = await _end_user(db_session, "Grace")
     return db_session, owner, applicant
@@ -207,3 +210,36 @@ async def test_a_former_member_rejected_on_reapplying_still_sees_the_result(appl
     rejected = await _apply(session, fellowship_id, applicant, "rejected", START + timedelta(days=1), START + timedelta(days=2))
 
     assert await _latest(session, applicant) == [(rejected, "rejected")]
+
+
+async def _is_dismissed(session: Session, application_id: UUID) -> bool:
+    return await session.fetchval("SELECT applicant_dismissed_at IS NOT NULL FROM fellowship.application WHERE id = $1", application_id)
+
+
+@pytest.mark.asyncio
+async def test_dismissal_marks_only_the_named_attempt_and_keeps_the_first_time(applicant_world) -> None:
+    session, owner, applicant = applicant_world
+    fellowship_id = await _fellowship(session, owner)
+    older = await _apply(session, fellowship_id, applicant, "rejected", START, START)
+    latest = await _apply(session, fellowship_id, applicant, "rejected", START + timedelta(days=1), START + timedelta(days=1))
+    repository = FellowshipAdmissionRepository(session)
+
+    await repository.dismiss_rejected_application(application_id=latest, dismissed_at=START + timedelta(days=2))
+    await repository.dismiss_rejected_application(application_id=latest, dismissed_at=START + timedelta(days=3))
+
+    assert (await _is_dismissed(session, older), await _is_dismissed(session, latest)) == (False, True)
+    items = await repository.list_latest_applications_of_user(applicant.id)
+    assert [(item.id, item.applicant_dismissed_at) for item in items] == [(latest, START + timedelta(days=2))]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("status", ["pending", "approved", "cancelled"])
+async def test_only_a_rejected_attempt_can_be_marked_dismissed(applicant_world, status: str) -> None:
+    session, owner, applicant = applicant_world
+    application_id = await _apply(session, await _fellowship(session, owner), applicant, status, START)
+
+    await FellowshipAdmissionRepository(session).dismiss_rejected_application(application_id=application_id, dismissed_at=START)
+    assert await _is_dismissed(session, application_id) is False
+
+    with pytest.raises(CheckViolationError):
+        await session.fetchval("UPDATE fellowship.application SET applicant_dismissed_at = now() WHERE id = $1 RETURNING id", application_id)
