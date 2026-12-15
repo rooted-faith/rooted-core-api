@@ -58,6 +58,7 @@ class RootContainer(containers.DeclarativeContainer):
     diary_service = app.diary_service
     personal_prayer_service = app.personal_prayer_service
     journal_timeline_service = app.journal_timeline_service
+    journey_review_service = app.journey_review_service
     end_user_provisioning_service = app.end_user_provisioning_service
     preferences_service = app.preferences_service
     account_deletion_service = app.account_deletion_service

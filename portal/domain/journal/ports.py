@@ -5,7 +5,7 @@ from typing import Protocol
 from uuid import UUID
 
 from portal.domain.journal.constants import JournalSource, PersonalPrayerFilter, PersonalPrayerStatus
-from portal.domain.journal.entities import DiaryEntry, PersonalPrayer, PersonalPrayerSummary, PrayerEvent, TimelineRecord
+from portal.domain.journal.entities import DiaryEntry, PersonalPrayer, PersonalPrayerSummary, PrayerEvent, PrayerProgress, TimelineRecord
 
 
 class DiaryRepositoryPort(Protocol):
@@ -34,6 +34,12 @@ class JournalTimelineRepositoryPort(Protocol):
         page_size: int,
     ) -> tuple[list[TimelineRecord], int]: ...
 
+    async def list_for_user_in_range(
+        self, *, user_id: UUID, from_date: date, to_date: date, locale_id: UUID | None, locale_code: str | None
+    ) -> list[TimelineRecord]:
+        """Every record dated within the inclusive range, unpaginated, in timeline order."""
+        ...
+
     async def get_for_user(
         self, *, user_id: UUID, source: JournalSource, record_id: UUID, locale_id: UUID | None, locale_code: str | None
     ) -> TimelineRecord | None: ...
@@ -57,6 +63,10 @@ class PersonalPrayerRepositoryPort(Protocol):
     ) -> tuple[list[PersonalPrayerSummary], int]: ...
 
     async def list_events_for_user(self, *, user_id: UUID, prayer_id: UUID) -> list[PrayerEvent]: ...
+
+    async def list_progress_for_user(self, *, user_id: UUID, from_date: date, to_date: date) -> list[PrayerProgress]:
+        """Every creation, followup, and status change dated within the inclusive range, archived prayers included, newest written first."""
+        ...
 
     async def add_followup_for_user(self, *, user_id: UUID, prayer_id: UUID, event_date: date, body: str) -> PrayerEvent | None: ...
 

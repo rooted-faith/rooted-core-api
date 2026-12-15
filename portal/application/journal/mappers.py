@@ -11,6 +11,7 @@ from portal.application.journal.commands import (
 from portal.application.journal.results import (
     DiaryPageResult,
     DiaryResult,
+    JourneyReviewResult,
     PersonalPrayerPageResult,
     PersonalPrayerResult,
     PrayerEventResult,
@@ -24,6 +25,7 @@ from portal.serializers.apis.v1.journal import (
     CreatePersonalPrayerRequest,
     DiaryPageResponse,
     DiaryResponse,
+    JourneyReviewResponse,
     PersonalPrayerPageResponse,
     PersonalPrayerResponse,
     PrayerEventResponse,
@@ -97,3 +99,7 @@ def prayer_to_api(result: PersonalPrayerResult) -> PersonalPrayerResponse:
 
 def prayer_page_to_api(result: PersonalPrayerPageResult) -> PersonalPrayerPageResponse:
     return PersonalPrayerPageResponse.model_validate(result.model_dump())
+
+
+def journey_review_to_api(result: JourneyReviewResult) -> JourneyReviewResponse:
+    return JourneyReviewResponse.model_validate(result.model_dump())
