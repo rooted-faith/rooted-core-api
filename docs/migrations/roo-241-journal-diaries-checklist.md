@@ -4,7 +4,7 @@ Agents must **not** add, modify, or delete files under `alembic/`. The ORM model
 
 ## Status
 
-**Pending human migration.** Application code, ORM model, and tests land with ROO-241; feature-level PostgreSQL verification is blocked on generating and applying this revision.
+**Completed.** Human-authored revision `538a4c37c94d` (`alembic/versions/2026_12_14_2006-538a4c37c94d.py`) and the `"journal"` allowlist update in `alembic/env.py` have been generated, applied (`alembic upgrade head`), checked (`alembic check`), and verified against PostgreSQL (`tests/infrastructure/persistence/repositories/journal/test_diary_repository.py`: 3 passed).
 
 ## Goal
 
