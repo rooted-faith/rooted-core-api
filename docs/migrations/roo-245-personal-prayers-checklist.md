@@ -4,9 +4,7 @@ Agents must **not** add, modify, or delete files under `alembic/`. The ORM model
 
 ## Status
 
-**Pending.** No revision yet. The repository tests skip until the tables exist.
-
-Before the revision, the agent ran the four repository tests against both tables created from the ORM inside a rolled-back transaction on local PostgreSQL: 4 passed. That checks the SQL, not the migration.
+**Completed.** Human-authored revision `c8aeb5f9b82e` (`alembic/versions/2026_12_15_0858-c8aeb5f9b82e.py`) has been generated, applied (`alembic upgrade head`), checked (`alembic check`: no new upgrade operations), and verified against PostgreSQL (`tests/infrastructure/persistence/repositories/journal/test_personal_prayer_repository.py`: 4 passed).
 
 ## Goal
 
