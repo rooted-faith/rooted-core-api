@@ -6,7 +6,16 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from portal.application.common.query_models import PaginationBaseResponseModel
-from portal.domain.journal.constants import DIARY_BODY_MAX_LENGTH, DIARY_TITLE_MAX_LENGTH, JournalSource
+from portal.domain.journal.constants import (
+    DIARY_BODY_MAX_LENGTH,
+    DIARY_TITLE_MAX_LENGTH,
+    PRAYER_BODY_MAX_LENGTH,
+    PRAYER_FOLLOWUP_BODY_MAX_LENGTH,
+    PRAYER_TITLE_MAX_LENGTH,
+    JournalSource,
+    PersonalPrayerStatus,
+    PrayerEventKind,
+)
 
 
 class CreateDiaryRequest(BaseModel):
@@ -73,3 +82,54 @@ class TimelineDatesResponse(BaseModel):
     from_date: datetime.date = Field(..., serialization_alias="from")
     to_date: datetime.date = Field(..., serialization_alias="to")
     dates: list[datetime.date] = Field(default_factory=list)
+
+
+class CreatePersonalPrayerRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    title: str = Field(..., max_length=PRAYER_TITLE_MAX_LENGTH)
+    body: str = Field(..., max_length=PRAYER_BODY_MAX_LENGTH)
+
+
+class PrayerFollowupRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    body: str = Field(..., max_length=PRAYER_FOLLOWUP_BODY_MAX_LENGTH)
+
+
+class PrayerEventResponse(BaseModel):
+    id: UUID
+    kind: PrayerEventKind
+    date: datetime.date
+    body: str
+    created_at: datetime.datetime = Field(..., serialization_alias="createdAt")
+    updated_at: datetime.datetime = Field(..., serialization_alias="updatedAt")
+
+
+class PersonalPrayerResponse(BaseModel):
+    id: UUID
+    date: datetime.date
+    title: str
+    body: str
+    status: PersonalPrayerStatus
+    created_at: datetime.datetime = Field(..., serialization_alias="createdAt")
+    updated_at: datetime.datetime = Field(..., serialization_alias="updatedAt")
+    events: list[PrayerEventResponse] = Field(default_factory=list)
+
+
+class PersonalPrayerSummaryResponse(BaseModel):
+    id: UUID
+    date: datetime.date
+    title: str
+    body: str
+    status: PersonalPrayerStatus
+    created_at: datetime.datetime = Field(..., serialization_alias="createdAt")
+    updated_at: datetime.datetime = Field(..., serialization_alias="updatedAt")
+    last_activity_at: datetime.datetime = Field(..., serialization_alias="lastActivityAt")
+    followup_count: int = Field(..., serialization_alias="followupCount")
+    latest_event: PrayerEventResponse | None = Field(default=None, serialization_alias="latestEvent")
+
+
+class PersonalPrayerPageResponse(PaginationBaseResponseModel):
+    total_pages: int = Field(..., serialization_alias="totalPages")
+    items: list[PersonalPrayerSummaryResponse] = Field(default_factory=list)

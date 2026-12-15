@@ -26,6 +26,7 @@ from portal.application.fellowship.fellowship_publication_service import Fellows
 from portal.application.fellowship.fellowship_report_service import FellowshipReportService
 from portal.application.fellowship.fellowship_service import FellowshipService
 from portal.application.journal.diary_service import DiaryService
+from portal.application.journal.personal_prayer_service import PersonalPrayerService
 from portal.application.journal.timeline_service import JournalTimelineService
 from portal.application.push.push_service import PushService
 from portal.config import settings as app_settings
@@ -49,6 +50,7 @@ from portal.infrastructure.persistence.repositories.fellowship.fellowship_public
 from portal.infrastructure.persistence.repositories.fellowship.fellowship_report_repository import FellowshipReportRepository
 from portal.infrastructure.persistence.repositories.fellowship.fellowship_repository import FellowshipRepository
 from portal.infrastructure.persistence.repositories.journal.diary_repository import DiaryRepository
+from portal.infrastructure.persistence.repositories.journal.personal_prayer_repository import PersonalPrayerRepository
 from portal.infrastructure.persistence.repositories.journal.timeline_repository import JournalTimelineRepository
 from portal.infrastructure.persistence.repositories.push.device_repository import DeviceRepository
 from portal.infrastructure.persistence.repositories.push.notification_repository import NotificationRepository
@@ -85,6 +87,8 @@ class AppContainer(containers.DeclarativeContainer):
     )
     diary_repository = providers.Factory(DiaryRepository, session=core.request_session)
     diary_service = providers.Factory(DiaryService, diary_repository=diary_repository, end_user_repository=end_user_repository)
+    personal_prayer_repository = providers.Factory(PersonalPrayerRepository, session=core.request_session)
+    personal_prayer_service = providers.Factory(PersonalPrayerService, prayer_repository=personal_prayer_repository, end_user_repository=end_user_repository)
     journal_timeline_repository = providers.Factory(JournalTimelineRepository, session=core.request_session)
     journal_timeline_service = providers.Factory(
         JournalTimelineService, timeline_repository=journal_timeline_repository, end_user_repository=end_user_repository

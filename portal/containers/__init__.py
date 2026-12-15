@@ -56,6 +56,7 @@ class RootContainer(containers.DeclarativeContainer):
     youversion_client = app.youversion_client
     devotion_service = app.devotion_service
     diary_service = app.diary_service
+    personal_prayer_service = app.personal_prayer_service
     journal_timeline_service = app.journal_timeline_service
     end_user_provisioning_service = app.end_user_provisioning_service
     preferences_service = app.preferences_service

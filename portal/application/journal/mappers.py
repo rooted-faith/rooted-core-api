@@ -1,11 +1,31 @@
 """Mappers between Private Journal API serializers and application commands/results."""
 
-from portal.application.journal.commands import CreateDiaryCommand, UpdateDiaryCommand
-from portal.application.journal.results import DiaryPageResult, DiaryResult, TimelineDatesResult, TimelinePageResult, TimelineRecordResult
+from portal.application.journal.commands import (
+    AddPrayerFollowupCommand,
+    CreateDiaryCommand,
+    CreatePersonalPrayerCommand,
+    UpdateDiaryCommand,
+    UpdatePrayerFollowupCommand,
+)
+from portal.application.journal.results import (
+    DiaryPageResult,
+    DiaryResult,
+    PersonalPrayerPageResult,
+    PersonalPrayerResult,
+    PrayerEventResult,
+    TimelineDatesResult,
+    TimelinePageResult,
+    TimelineRecordResult,
+)
 from portal.serializers.apis.v1.journal import (
     CreateDiaryRequest,
+    CreatePersonalPrayerRequest,
     DiaryPageResponse,
     DiaryResponse,
+    PersonalPrayerPageResponse,
+    PersonalPrayerResponse,
+    PrayerEventResponse,
+    PrayerFollowupRequest,
     TimelineDatesResponse,
     TimelinePageResponse,
     TimelineRecordResponse,
@@ -47,3 +67,27 @@ def timeline_page_to_api(result: TimelinePageResult) -> TimelinePageResponse:
 
 def timeline_dates_to_api(result: TimelineDatesResult) -> TimelineDatesResponse:
     return TimelineDatesResponse(from_date=result.from_date, to_date=result.to_date, dates=result.dates)
+
+
+def create_prayer_to_command(request: CreatePersonalPrayerRequest) -> CreatePersonalPrayerCommand:
+    return CreatePersonalPrayerCommand(title=request.title, body=request.body)
+
+
+def add_followup_to_command(request: PrayerFollowupRequest) -> AddPrayerFollowupCommand:
+    return AddPrayerFollowupCommand(body=request.body)
+
+
+def update_followup_to_command(request: PrayerFollowupRequest) -> UpdatePrayerFollowupCommand:
+    return UpdatePrayerFollowupCommand(body=request.body)
+
+
+def prayer_event_to_api(result: PrayerEventResult) -> PrayerEventResponse:
+    return PrayerEventResponse.model_validate(result.model_dump())
+
+
+def prayer_to_api(result: PersonalPrayerResult) -> PersonalPrayerResponse:
+    return PersonalPrayerResponse.model_validate(result.model_dump())
+
+
+def prayer_page_to_api(result: PersonalPrayerPageResult) -> PersonalPrayerPageResponse:
+    return PersonalPrayerPageResponse.model_validate(result.model_dump())

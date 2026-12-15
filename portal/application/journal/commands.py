@@ -7,6 +7,8 @@ from pydantic import BaseModel, Field
 from portal.domain.journal.constants import (
     DIARY_PAGE_SIZE_DEFAULT,
     DIARY_PAGE_SIZE_MAX,
+    PRAYER_PAGE_SIZE_DEFAULT,
+    PRAYER_PAGE_SIZE_MAX,
     TIMELINE_PAGE_SIZE_DEFAULT,
     TIMELINE_PAGE_SIZE_MAX,
     TIMELINE_QUERY_MAX_LENGTH,
@@ -44,3 +46,21 @@ class TimelineDatesQuery(BaseModel):
     from_date: datetime.date
     to_date: datetime.date
     source: JournalSource | None = None
+
+
+class CreatePersonalPrayerCommand(BaseModel):
+    title: str
+    body: str
+
+
+class PersonalPrayerListQuery(BaseModel):
+    page: int = Field(default=0, ge=0)
+    page_size: int = Field(default=PRAYER_PAGE_SIZE_DEFAULT, ge=1, le=PRAYER_PAGE_SIZE_MAX)
+
+
+class AddPrayerFollowupCommand(BaseModel):
+    body: str
+
+
+class UpdatePrayerFollowupCommand(BaseModel):
+    body: str
