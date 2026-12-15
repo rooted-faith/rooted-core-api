@@ -121,3 +121,17 @@ async def skip_unless_report_privacy_disclosure(session: Session, *, close_on_sk
     pytest.skip(
         "ROO-196 privacy_disclosure reason CHECK constraint is not migrated yet (docs/migrations/roo-196-fellowship-report-privacy-reason-checklist.md)"
     )
+
+
+async def skip_unless_prayer_lifecycle(session: Session, *, close_on_skip: bool = False) -> None:
+    """ROO-246 reads and writes archived_at, from_status, and to_status; skip until the human migration checklist is applied."""
+    count = await session.fetchval(
+        "SELECT count(*) FROM information_schema.columns WHERE table_schema = 'journal'"
+        " AND (table_name, column_name) IN"
+        " (('personal_prayers', 'archived_at'), ('personal_prayer_events', 'from_status'), ('personal_prayer_events', 'to_status'))"
+    )
+    if count == 3:
+        return
+    if close_on_skip:
+        await session.close()
+    pytest.skip("ROO-246 prayer lifecycle columns are not migrated yet (docs/migrations/roo-246-prayer-lifecycle-checklist.md)")

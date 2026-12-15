@@ -1,14 +1,15 @@
-"""PostgreSQL persistence for Personal prayers and their dated history (ROO-245).
+"""PostgreSQL persistence for Personal prayers and their dated history (ROO-245, ROO-246).
 
 Events have no owner column: every event read or write is scoped through its prayer's `user_id`.
 """
 
 from datetime import date
+from typing import Any
 from uuid import UUID, uuid7
 
 import sqlalchemy as sa
 
-from portal.domain.journal.constants import PersonalPrayerStatus, PrayerEventKind
+from portal.domain.journal.constants import PersonalPrayerFilter, PersonalPrayerStatus, PrayerEventKind
 from portal.domain.journal.entities import PersonalPrayer, PersonalPrayerSummary, PrayerEvent
 from portal.libs.database import Session
 from portal.libs.database.execute_result import affected_rows
@@ -22,6 +23,7 @@ _PRAYER_COLUMNS = (
     PersonalPrayerRow.title,
     PersonalPrayerRow.body,
     PersonalPrayerRow.status,
+    PersonalPrayerRow.archived_at,
     PersonalPrayerRow.created_at,
     PersonalPrayerRow.updated_at,
 )
@@ -31,11 +33,23 @@ _EVENT_COLUMNS = (
     PrayerEventRow.kind,
     PrayerEventRow.date,
     PrayerEventRow.body,
+    PrayerEventRow.from_status,
+    PrayerEventRow.to_status,
     PrayerEventRow.created_at,
     PrayerEventRow.updated_at,
 )
 # Write order, not local `date`: a timezone change between two followups must not reorder them.
 _EVENT_ORDER = (PrayerEventRow.created_at.desc(), PrayerEventRow.id.desc())
+# now() is the transaction start, taken before waiting for the prayer lock; history must follow the order the writes won it.
+_WRITE_TIME = sa.func.statement_timestamp()
+
+
+def _filter_clause(prayer_filter: PersonalPrayerFilter) -> sa.ColumnElement[bool]:
+    if prayer_filter == PersonalPrayerFilter.ARCHIVED:
+        return PersonalPrayerRow.archived_at.is_not(None)
+    if prayer_filter == PersonalPrayerFilter.ALL:
+        return PersonalPrayerRow.archived_at.is_(None)
+    return sa.and_(PersonalPrayerRow.archived_at.is_(None), PersonalPrayerRow.status == PersonalPrayerStatus(prayer_filter.value).value)
 
 
 def _owned_prayer_id_subquery(user_id: UUID, prayer_id: UUID) -> sa.Select:
@@ -57,6 +71,34 @@ class PersonalPrayerRepository:
     async def _get_event(self, event_id: UUID) -> PrayerEvent | None:
         return await self._session.select(*_EVENT_COLUMNS).where(PrayerEventRow.id == event_id).fetchrow(as_model=PrayerEvent)
 
+    async def _insert_event(
+        self,
+        *,
+        prayer_id: UUID,
+        kind: PrayerEventKind,
+        event_date: date,
+        body: str | None = None,
+        from_status: PersonalPrayerStatus | None = None,
+        to_status: PersonalPrayerStatus | None = None,
+    ) -> UUID:
+        event_id = uuid7()
+        await (
+            self._session.insert(PrayerEventRow)
+            .values(
+                id=event_id,
+                prayer_id=prayer_id,
+                kind=kind.value,
+                date=event_date,
+                body=body,
+                from_status=from_status.value if from_status is not None else None,
+                to_status=to_status.value if to_status is not None else None,
+                created_at=_WRITE_TIME,
+                updated_at=_WRITE_TIME,
+            )
+            .execute()
+        )
+        return event_id
+
     async def create(self, *, user_id: UUID, prayer_date: date, title: str, body: str) -> PersonalPrayer:
         prayer_id = uuid7()
         await (
@@ -77,7 +119,13 @@ class PersonalPrayerRepository:
             .fetchrow(as_model=PersonalPrayer)
         )
 
-    async def list_for_user(self, *, user_id: UUID, page: int, page_size: int) -> tuple[list[PersonalPrayerSummary], int]:
+    async def lock_for_user(self, *, user_id: UUID, prayer_id: UUID) -> PersonalPrayer | None:
+        # Session fetch helpers run outside a transaction, where FOR UPDATE is released at once.
+        # execute() opens the request transaction first, so the lock is held until commit/rollback.
+        await self._session.execute(_owned_prayer_id_subquery(user_id, prayer_id).with_for_update())
+        return await self.get_for_user(user_id=user_id, prayer_id=prayer_id)
+
+    async def list_for_user(self, *, user_id: UUID, prayer_filter: PersonalPrayerFilter, page: int, page_size: int) -> tuple[list[PersonalPrayerSummary], int]:
         activity = (
             sa.select(
                 PrayerEventRow.prayer_id.label("prayer_id"),
@@ -95,6 +143,7 @@ class PersonalPrayerRepository:
             )
             .outerjoin(activity, activity.c.prayer_id == PersonalPrayerRow.id)
             .where(PersonalPrayerRow.user_id == user_id)
+            .where(_filter_clause(prayer_filter))
             .order_by(last_activity_at.desc(), PersonalPrayerRow.created_at.desc(), PersonalPrayerRow.id.desc())
             .limit(page_size)
             .offset(page * page_size)
@@ -125,12 +174,7 @@ class PersonalPrayerRepository:
     async def add_followup_for_user(self, *, user_id: UUID, prayer_id: UUID, event_date: date, body: str) -> PrayerEvent | None:
         if await self.get_for_user(user_id=user_id, prayer_id=prayer_id) is None:
             return None
-        event_id = uuid7()
-        await (
-            self._session.insert(PrayerEventRow)
-            .values(id=event_id, prayer_id=prayer_id, kind=PrayerEventKind.FOLLOWUP.value, date=event_date, body=body)
-            .execute()
-        )
+        event_id = await self._insert_event(prayer_id=prayer_id, kind=PrayerEventKind.FOLLOWUP, event_date=event_date, body=body)
         saved = await self._get_event(event_id)
         if saved is None:
             raise RuntimeError(f"Inserted prayer followup id={event_id} for prayer={prayer_id} could not be read back")
@@ -139,7 +183,7 @@ class PersonalPrayerRepository:
     async def update_followup_for_user(self, *, user_id: UUID, prayer_id: UUID, followup_id: UUID, body: str) -> PrayerEvent | None:
         result = await (
             self._session.update(PrayerEventRow)
-            .values(body=body, updated_at=sa.func.now())
+            .values(body=body, updated_at=_WRITE_TIME)
             .where(_owned_followup_clause(user_id, prayer_id, followup_id))
             .execute()
         )
@@ -149,4 +193,55 @@ class PersonalPrayerRepository:
 
     async def delete_followup_for_user(self, *, user_id: UUID, prayer_id: UUID, followup_id: UUID) -> bool:
         result = await self._session.delete(PrayerEventRow).where(_owned_followup_clause(user_id, prayer_id, followup_id)).execute()
+        return affected_rows(result) > 0
+
+    async def _update_with_event(
+        self, *, user_id: UUID, prayer_id: UUID, guard: sa.ColumnElement[bool], values: dict[str, Any], event: dict[str, Any]
+    ) -> PersonalPrayer | None:
+        """Update the owned prayer while `guard` holds and record `event`; None, with nothing written, when no row matched."""
+        result = await (
+            self._session.update(PersonalPrayerRow)
+            .values(**values, updated_at=_WRITE_TIME)
+            .where(PersonalPrayerRow.id == prayer_id)
+            .where(PersonalPrayerRow.user_id == user_id)
+            .where(guard)
+            .execute()
+        )
+        if affected_rows(result) < 1:
+            return None
+        await self._insert_event(prayer_id=prayer_id, **event)
+        return await self.get_for_user(user_id=user_id, prayer_id=prayer_id)
+
+    async def change_status_for_user(
+        self, *, user_id: UUID, prayer_id: UUID, from_status: PersonalPrayerStatus, to_status: PersonalPrayerStatus, event_date: date, body: str | None
+    ) -> PersonalPrayer | None:
+        return await self._update_with_event(
+            user_id=user_id,
+            prayer_id=prayer_id,
+            guard=sa.and_(PersonalPrayerRow.archived_at.is_(None), PersonalPrayerRow.status == from_status.value),
+            values={"status": to_status.value},
+            event={"kind": PrayerEventKind.STATUS_CHANGE, "event_date": event_date, "body": body, "from_status": from_status, "to_status": to_status},
+        )
+
+    async def archive_for_user(self, *, user_id: UUID, prayer_id: UUID, event_date: date) -> PersonalPrayer | None:
+        return await self._update_with_event(
+            user_id=user_id,
+            prayer_id=prayer_id,
+            guard=PersonalPrayerRow.archived_at.is_(None),
+            values={"archived_at": _WRITE_TIME},
+            event={"kind": PrayerEventKind.ARCHIVE, "event_date": event_date},
+        )
+
+    async def restore_for_user(self, *, user_id: UUID, prayer_id: UUID, event_date: date) -> PersonalPrayer | None:
+        return await self._update_with_event(
+            user_id=user_id,
+            prayer_id=prayer_id,
+            guard=PersonalPrayerRow.archived_at.is_not(None),
+            values={"archived_at": None},
+            event={"kind": PrayerEventKind.RESTORE, "event_date": event_date},
+        )
+
+    async def delete_for_user(self, *, user_id: UUID, prayer_id: UUID) -> bool:
+        # History goes with the prayer through the event foreign key's ON DELETE CASCADE.
+        result = await self._session.delete(PersonalPrayerRow).where(PersonalPrayerRow.id == prayer_id).where(PersonalPrayerRow.user_id == user_id).execute()
         return affected_rows(result) > 0

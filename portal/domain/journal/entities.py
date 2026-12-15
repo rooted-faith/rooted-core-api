@@ -40,7 +40,10 @@ class TimelineRecord(BaseModel):
 
 
 class PersonalPrayer(BaseModel):
-    """A private prayer matter; `title` and `body` are the original writing and never change after creation."""
+    """A private prayer matter; `title` and `body` are the original writing and never change after creation.
+
+    Archive is separate from `status`: an archived prayer keeps its status and is read-only until restored.
+    """
 
     id: UUID
     user_id: UUID
@@ -48,18 +51,29 @@ class PersonalPrayer(BaseModel):
     title: str
     body: str
     status: PersonalPrayerStatus
+    archived_at: datetime | None = None
     created_at: datetime
     updated_at: datetime
 
+    @property
+    def is_archived(self) -> bool:
+        return self.archived_at is not None
+
 
 class PrayerEvent(BaseModel):
-    """One dated item of a Personal prayer's history."""
+    """One dated item of a Personal prayer's history; only a `followup` may be edited or deleted alone.
+
+    `body` is the followup text or the optional explanation of a status change. `from_status` and `to_status` are set
+    only on a status change.
+    """
 
     id: UUID
     prayer_id: UUID
     kind: PrayerEventKind
     date: date
-    body: str
+    body: str | None = None
+    from_status: PersonalPrayerStatus | None = None
+    to_status: PersonalPrayerStatus | None = None
     created_at: datetime
     updated_at: datetime
 

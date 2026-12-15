@@ -13,6 +13,8 @@ from portal.domain.journal.constants import (
     TIMELINE_PAGE_SIZE_MAX,
     TIMELINE_QUERY_MAX_LENGTH,
     JournalSource,
+    PersonalPrayerFilter,
+    PersonalPrayerStatus,
 )
 
 
@@ -56,6 +58,7 @@ class CreatePersonalPrayerCommand(BaseModel):
 class PersonalPrayerListQuery(BaseModel):
     page: int = Field(default=0, ge=0)
     page_size: int = Field(default=PRAYER_PAGE_SIZE_DEFAULT, ge=1, le=PRAYER_PAGE_SIZE_MAX)
+    prayer_filter: PersonalPrayerFilter = PersonalPrayerFilter.ONGOING
 
 
 class AddPrayerFollowupCommand(BaseModel):
@@ -64,3 +67,8 @@ class AddPrayerFollowupCommand(BaseModel):
 
 class UpdatePrayerFollowupCommand(BaseModel):
     body: str
+
+
+class ChangePrayerStatusCommand(BaseModel):
+    status: PersonalPrayerStatus
+    body: str | None = None

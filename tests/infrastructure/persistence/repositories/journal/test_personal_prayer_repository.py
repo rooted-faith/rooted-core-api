@@ -1,13 +1,14 @@
-"""PersonalPrayerRepository history, ordering, owner isolation, and account-deletion cascade against PostgreSQL."""
+"""PersonalPrayerRepository history, status, archive, ordering, owner isolation, and deletion cascades against PostgreSQL."""
 
 from datetime import date, datetime, timedelta, timezone
 from uuid import UUID, uuid4
 
 import pytest
 
-from portal.domain.journal.constants import PersonalPrayerStatus, PrayerEventKind
+from portal.domain.journal.constants import PersonalPrayerFilter, PersonalPrayerStatus, PrayerEventKind
 from portal.infrastructure.persistence.repositories.journal.personal_prayer_repository import PersonalPrayerRepository
 from portal.libs.database import Session
+from tests.infrastructure.persistence.db import skip_unless_prayer_lifecycle
 
 
 async def _insert_end_user(session: Session) -> UUID:
@@ -21,6 +22,7 @@ async def _skip_if_tables_missing(session: Session) -> None:
     for table in ("journal.personal_prayers", "journal.personal_prayer_events"):
         if await session.fetchval("SELECT to_regclass($1)", table) is None:
             pytest.skip(f"{table} table is not migrated yet")
+    await skip_unless_prayer_lifecycle(session)
 
 
 async def _set_event_created_at(session: Session, event_id: UUID, created_at: datetime) -> None:
@@ -68,15 +70,15 @@ async def test_list_orders_by_latest_activity_and_carries_count_and_latest_event
     newer = await repository.add_followup_for_user(user_id=alice_id, prayer_id=active.id, event_date=date(2026, 9, 10), body="Newer")
     assert older is not None and newer is not None
 
-    # All rows share one transaction timestamp; spread them out so activity ordering is observable.
+    # Both prayers share one transaction timestamp; set known times so activity ordering is observable.
     base = datetime(2026, 9, 9, 12, 0, tzinfo=timezone.utc)
     await db_session.execute("UPDATE journal.personal_prayers SET created_at = $1 WHERE id = $2", base, active.id)
     await db_session.execute("UPDATE journal.personal_prayers SET created_at = $1 WHERE id = $2", base + timedelta(hours=1), quiet.id)
     await _set_event_created_at(db_session, older.id, base + timedelta(hours=2))
     await _set_event_created_at(db_session, newer.id, base + timedelta(hours=3))
 
-    page0, total = await repository.list_for_user(user_id=alice_id, page=0, page_size=1)
-    page1, _ = await repository.list_for_user(user_id=alice_id, page=1, page_size=1)
+    page0, total = await repository.list_for_user(user_id=alice_id, prayer_filter=PersonalPrayerFilter.ONGOING, page=0, page_size=1)
+    page1, _ = await repository.list_for_user(user_id=alice_id, prayer_filter=PersonalPrayerFilter.ONGOING, page=1, page_size=1)
 
     assert total == 2
     [first] = page0
@@ -103,11 +105,28 @@ async def test_another_end_user_cannot_reach_a_prayer_or_its_followups(db_sessio
     assert followup is not None
 
     assert await repository.get_for_user(user_id=bob_id, prayer_id=prayer.id) is None
-    assert await repository.list_for_user(user_id=bob_id, page=0, page_size=20) == ([], 0)
+    assert await repository.list_for_user(user_id=bob_id, prayer_filter=PersonalPrayerFilter.ALL, page=0, page_size=20) == ([], 0)
     assert await repository.list_events_for_user(user_id=bob_id, prayer_id=prayer.id) == []
     assert await repository.add_followup_for_user(user_id=bob_id, prayer_id=prayer.id, event_date=date(2026, 9, 9), body="X") is None
     assert await repository.update_followup_for_user(user_id=bob_id, prayer_id=prayer.id, followup_id=followup.id, body="X") is None
     assert await repository.delete_followup_for_user(user_id=bob_id, prayer_id=prayer.id, followup_id=followup.id) is False
+
+    assert await repository.lock_for_user(user_id=bob_id, prayer_id=prayer.id) is None
+    assert (
+        await repository.change_status_for_user(
+            user_id=bob_id,
+            prayer_id=prayer.id,
+            from_status=PersonalPrayerStatus.ONGOING,
+            to_status=PersonalPrayerStatus.ANSWERED,
+            event_date=date(2026, 9, 9),
+            body=None,
+        )
+        is None
+    )
+    assert await repository.archive_for_user(user_id=bob_id, prayer_id=prayer.id, event_date=date(2026, 9, 9)) is None
+    assert await repository.restore_for_user(user_id=bob_id, prayer_id=prayer.id, event_date=date(2026, 9, 9)) is None
+    assert await repository.delete_for_user(user_id=bob_id, prayer_id=prayer.id) is False
+    assert await repository.get_for_user(user_id=alice_id, prayer_id=prayer.id) == prayer
 
     other = await repository.create(user_id=alice_id, prayer_date=date(2026, 9, 8), title="Other", body="Other")
     assert await repository.update_followup_for_user(user_id=alice_id, prayer_id=other.id, followup_id=followup.id, body="X") is None
@@ -132,3 +151,83 @@ async def test_prayers_and_followups_cascade_on_end_user_deletion(db_session) ->
     assert await db_session.fetchval("SELECT count(*) FROM journal.personal_prayers WHERE id = $1", alice_prayer.id) == 0
     assert await db_session.fetchval("SELECT count(*) FROM journal.personal_prayer_events WHERE prayer_id = $1", alice_prayer.id) == 0
     assert await repository.get_for_user(user_id=bob_id, prayer_id=bob_prayer.id) == bob_prayer
+
+
+@pytest.mark.asyncio
+async def test_lifecycle_keeps_transitions_status_and_history_until_whole_deletion(db_session) -> None:
+    await _skip_if_tables_missing(db_session)
+    repository = PersonalPrayerRepository(db_session)
+    alice_id = await _insert_end_user(db_session)
+    prayer = await repository.create(user_id=alice_id, prayer_date=date(2026, 9, 8), title="Family peace", body="Original prayer")
+    other = await repository.create(user_id=alice_id, prayer_date=date(2026, 9, 8), title="Other", body="Stays")
+    owned = {"user_id": alice_id, "prayer_id": prayer.id}
+    followup = await repository.add_followup_for_user(**owned, event_date=date(2026, 9, 9), body="Update")
+    assert followup is not None
+
+    answer = {"from_status": PersonalPrayerStatus.ONGOING, "to_status": PersonalPrayerStatus.ANSWERED, "event_date": date(2026, 9, 10)}
+    answered = await repository.change_status_for_user(**owned, **answer, body="Thanks")
+    assert answered is not None and answered.status == PersonalPrayerStatus.ANSWERED
+    assert await repository.change_status_for_user(**owned, **answer, body="Stale") is None
+
+    archived = await repository.archive_for_user(**owned, event_date=date(2026, 9, 11))
+    assert archived is not None and archived.is_archived and archived.status == PersonalPrayerStatus.ANSWERED
+    assert await repository.archive_for_user(**owned, event_date=date(2026, 9, 11)) is None
+    reopen = {"from_status": PersonalPrayerStatus.ANSWERED, "to_status": PersonalPrayerStatus.ONGOING, "event_date": date(2026, 9, 11)}
+    assert await repository.change_status_for_user(**owned, **reopen, body=None) is None
+
+    restored = await repository.restore_for_user(**owned, event_date=date(2026, 9, 12))
+    assert restored is not None and not restored.is_archived and restored.status == PersonalPrayerStatus.ANSWERED
+    assert await repository.restore_for_user(**owned, event_date=date(2026, 9, 12)) is None
+
+    events = await repository.list_events_for_user(**owned)
+    assert [event.kind for event in events] == [PrayerEventKind.RESTORE, PrayerEventKind.ARCHIVE, PrayerEventKind.STATUS_CHANGE, PrayerEventKind.FOLLOWUP]
+    transition = events[2]
+    assert (transition.from_status, transition.to_status, transition.body, transition.date) == (
+        PersonalPrayerStatus.ONGOING,
+        PersonalPrayerStatus.ANSWERED,
+        "Thanks",
+        date(2026, 9, 10),
+    )
+    for event in events[:3]:
+        assert await repository.update_followup_for_user(**owned, followup_id=event.id, body="X") is None
+        assert await repository.delete_followup_for_user(**owned, followup_id=event.id) is False
+    assert await repository.delete_followup_for_user(**owned, followup_id=followup.id) is True
+    assert await repository.list_events_for_user(**owned) == events[:3]
+
+    assert await repository.delete_for_user(**owned) is True
+    assert await repository.delete_for_user(**owned) is False
+    assert await repository.get_for_user(**owned) is None
+    assert await db_session.fetchval("SELECT count(*) FROM journal.personal_prayer_events WHERE prayer_id = $1", prayer.id) == 0
+    assert await repository.get_for_user(user_id=alice_id, prayer_id=other.id) == other
+
+
+@pytest.mark.asyncio
+async def test_list_filters_by_status_and_archive_with_latest_activity_first(db_session) -> None:
+    await _skip_if_tables_missing(db_session)
+    repository = PersonalPrayerRepository(db_session)
+    alice_id = await _insert_end_user(db_session)
+    day = date(2026, 9, 8)
+    ids = {}
+    for title in ("ongoing", "answered", "released", "archived"):
+        ids[title] = (await repository.create(user_id=alice_id, prayer_date=day, title=title, body="B")).id
+    for title, status in (("released", "released"), ("answered", "answered"), ("archived", "answered")):
+        await repository.change_status_for_user(
+            user_id=alice_id, prayer_id=ids[title], from_status=PersonalPrayerStatus.ONGOING, to_status=PersonalPrayerStatus(status), event_date=day, body=None
+        )
+    await repository.archive_for_user(user_id=alice_id, prayer_id=ids["archived"], event_date=day)
+
+    async def titles(prayer_filter: PersonalPrayerFilter) -> list[str]:
+        items, total = await repository.list_for_user(user_id=alice_id, prayer_filter=prayer_filter, page=0, page_size=20)
+        assert total == len(items)
+        return [item.title for item in items]
+
+    assert await titles(PersonalPrayerFilter.ONGOING) == ["ongoing"]
+    assert await titles(PersonalPrayerFilter.ANSWERED) == ["answered"]
+    assert await titles(PersonalPrayerFilter.RELEASED) == ["released"]
+    assert await titles(PersonalPrayerFilter.ARCHIVED) == ["archived"]
+    assert await titles(PersonalPrayerFilter.ALL) == ["answered", "released", "ongoing"]
+
+    [archived], _ = await repository.list_for_user(user_id=alice_id, prayer_filter=PersonalPrayerFilter.ARCHIVED, page=0, page_size=20)
+    assert archived.is_archived
+    assert archived.followup_count == 0
+    assert archived.latest_event is not None and archived.latest_event.kind == PrayerEventKind.ARCHIVE
