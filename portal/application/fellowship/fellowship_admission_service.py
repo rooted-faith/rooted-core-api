@@ -356,6 +356,31 @@ class FellowshipAdmissionService:
             visible.extend(sorted(group, key=lambda item: (item.decided_at or item.created_at, item.id), reverse=True))
         return MyApplicationListResult(items=[MyApplicationResult.model_validate(item.model_dump()) for item in visible])
 
+    async def _require_own_application(self, *, application_id: UUID, user_id: UUID) -> FellowshipApplication:
+        application = await self._admission_repository.get_application_of_user(application_id=application_id, user_id=user_id)
+        if application is None:
+            raise NotFoundException(detail="Application not found", error_code=FellowshipErrorCode.APPLICATION_NOT_FOUND.value)
+        return application
+
+    @distributed_trace()
+    async def withdraw_application(self, *, auth_user_id: UUID, application_id: UUID) -> ApplicationResult:
+        """Cancel the caller's own pending application. Idempotent: repeating it keeps the first withdrawal time."""
+        user_id = await self._require_end_user_id(auth_user_id)
+        fellowship_id = (await self._require_own_application(application_id=application_id, user_id=user_id)).fellowship_id
+        await self._lock_fellowship(fellowship_id)
+        # Re-read under the lock: a decision or admission that landed while this request waited must win.
+        application = await self._require_own_application(application_id=application_id, user_id=user_id)
+        if application.is_withdrawn:
+            return self._application_result(application)
+        if application.status != ApplicationStatus.PENDING:
+            if await self._fellowship_repository.get_membership(fellowship_id=fellowship_id, user_id=user_id) is not None:
+                raise ConflictErrorException(detail="Already a member of this Fellowship", error_code=FellowshipErrorCode.ALREADY_MEMBER.value)
+            raise ConflictErrorException(detail="Application was already decided", error_code=FellowshipErrorCode.APPLICATION_NOT_PENDING.value)
+        await self._admission_repository.decide_application(
+            application_id=application.id, status=ApplicationStatus.CANCELLED, decided_at=self._clock(), decided_by_user_id=user_id
+        )
+        return await self._read_application(fellowship_id=fellowship_id, application_id=application.id)
+
     async def _require_pending_application(self, *, fellowship_id: UUID, application_id: UUID) -> FellowshipApplication:
         application = await self._admission_repository.get_application(fellowship_id=fellowship_id, application_id=application_id)
         if application is None:

@@ -133,6 +133,14 @@ class FellowshipAdmissionRepository:
             .fetchrow(as_model=FellowshipApplication)
         )
 
+    async def get_application_of_user(self, *, application_id: UUID, user_id: UUID) -> Optional[FellowshipApplication]:
+        return await (
+            self._select_application()
+            .where(FellowshipApplicationModel.id == application_id)
+            .where(FellowshipApplicationModel.user_id == user_id)
+            .fetchrow(as_model=FellowshipApplication)
+        )
+
     async def get_pending_application(self, *, fellowship_id: UUID, user_id: UUID) -> Optional[FellowshipApplication]:
         return await (
             self._select_application()
