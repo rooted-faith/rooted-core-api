@@ -260,8 +260,8 @@ A per-invitation choice: **direct** admission joins the invitee at once; **appro
 _Avoid_: a Fellowship-wide admission setting, treating validity as part of the policy
 
 **Membership application (入團申請)**:
-An invitee's request to join through an approval invitation, with the Covenant already accepted. Pending until an Owner or Admin approves or rejects it; capacity is checked at approval, not at submission. One pending application per person per Fellowship.
-_Avoid_: "application" for the software layer or the App, checking capacity when applying
+An invitee's request to join through an approval invitation, with the Covenant already accepted. Pending until an Owner or Admin approves or rejects it, or the applicant withdraws it; capacity is checked at approval, not at submission. One pending application per person per Fellowship.
+_Avoid_: "application" for the software layer or the App, checking capacity when applying, confusing an applicant withdrawing their application with **Withdrawal** of a publication
 
 **Unassigned Member (未分組成員)**:
 A Fellowship Member with no Group. Every admission and every rejoining starts here; administrators assign Groups afterwards.

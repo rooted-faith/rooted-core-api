@@ -191,3 +191,18 @@ async def list_my_applications(
     admission_service: FellowshipAdmissionService = Depends(Provide[Container.fellowship_admission_service]),
 ) -> MyApplicationListResponse:
     return my_application_list_to_api(await admission_service.list_my_applications(auth_user_id=_auth_user_id()))
+
+
+@application_router.post(
+    "/{application_id}/withdraw",
+    response_model=ApplicationResponse,
+    response_model_by_alias=True,
+    dependencies=[*WRITE_RATE_LIMITERS],
+    operation_id="withdraw_fellowship_application",
+    summary="Withdraw my pending Fellowship application",
+)
+@inject
+async def withdraw_application(
+    application_id: UUID, admission_service: FellowshipAdmissionService = Depends(Provide[Container.fellowship_admission_service])
+) -> ApplicationResponse:
+    return application_result_to_api(await admission_service.withdraw_application(auth_user_id=_auth_user_id(), application_id=application_id))

@@ -9,7 +9,7 @@ Every route needs a signed-in End user (`Authorization: Bearer …`). Responses 
 ## Rules
 
 - Only an **Owner** or **Admin** of the Fellowship can issue, list, or revoke invitations and list, approve, or reject applications. Group Leaders and Members cannot.
-- An applicant reads only their own latest applications, through [My applications](#my-applications-applicant). That route gives no access to the Owner/Admin routes.
+- An applicant reads only their own latest applications, and withdraws only their own pending one, through [My applications](#my-applications-applicant). Those routes give no access to the Owner/Admin routes.
 - An invitation targets **only a Fellowship**. It never picks a Group. Everyone admitted starts as an unassigned `member`.
 - Each invitation has its own `admissionPolicy`: `direct` (join right away) or `approval` (queue an application).
 - `validity` is `7d` (default), `30d`, or `permanent`. The server sets `expiresAt` from its own clock when the invitation is issued. `permanent` has `expiresAt: null`.
@@ -20,9 +20,10 @@ Every route needs a signed-in End user (`Authorization: Bearer …`). Responses 
 - One pending application per person per Fellowship. A rejected or cancelled person may apply again through a valid invitation.
 - A pending application stays reviewable after its invitation expires or is revoked. Revocation stops new entry, not decisions already queued.
 - If a person with a pending application joins through a `direct` invitation, that application becomes `cancelled`.
+- An applicant can withdraw their own pending application ([Withdraw](#withdraw-a-pending-application)). It also becomes `cancelled`, and no later approval can admit them through it.
 - A person removed by an Owner/Admin has a reentry restriction. They cannot join or apply through any invitation until an Owner/Admin lifts it ([fellowship-departure.md](fellowship-departure.md)). Someone who left voluntarily has no restriction and can rejoin through any valid invitation.
 - A join that was waiting while the invitation was revoked or expired is refused: the invitation is checked again once the request holds the Fellowship lock.
-- Concurrent requests cannot overfill the Fellowship, create two memberships for one person, queue two pending applications for one person, or approve one application twice.
+- Concurrent requests cannot overfill the Fellowship, create two memberships for one person, queue two pending applications for one person, or approve one application twice. A withdrawal and an Owner/Admin decision on the same application cannot both succeed: whichever takes the Fellowship lock first wins, and the other is refused.
 
 ## Invitation routes (Owner/Admin)
 
@@ -148,6 +149,32 @@ No parameters and no paging. Response `200`:
 
 **Notification consumers.** The only id in an `application.decided` push is `fellowshipId` ([fellowship-notifications.md](fellowship-notifications.md)) and is not proof of the current state. Look that id up in both lists: present in `GET /api/v1/fellowships` means the caller is a member; present here means show this item's `status`, which may be a newer `pending` attempt; absent from both means there is no current state to show.
 
+### Withdraw a pending application
+
+**ROO-323.** The applicant takes back their own pending application.
+
+```
+POST /api/v1/fellowship-applications/{applicationId}/withdraw
+```
+
+No body. `applicationId` is the `id` from the list above, or from the Application returned when applying. Response `200`: the [Application](#application-routes-owneradmin) with `status: "cancelled"` and `decidedAt` set to the withdrawal time.
+
+| State of that attempt | Answer | What the App does |
+| --- | --- | --- |
+| Pending | `200`, now `cancelled` | Remove it from Applied |
+| Already withdrawn by the caller | `200`, same body, first `decidedAt` kept | Same as above; safe to retry after a timeout |
+| Approved, rejected, or cancelled by a direct join, and the caller is a member now | `409 FELLOWSHIP_ALREADY_MEMBER` | Nothing was undone. Reload both lists and show the Fellowship in Joined |
+| Approved, rejected, or cancelled by a direct join, and the caller is **not** a member now | `409 FELLOWSHIP_APPLICATION_NOT_PENDING` | Reload both lists and show the current state |
+| Unknown id, or another person's application | `404 FELLOWSHIP_APPLICATION_NOT_FOUND` | Reload the list |
+| The Fellowship was dissolved | `404 FELLOWSHIP_NOT_FOUND` | Reload the list; the application is gone too |
+
+- A dissolved Fellowship answers `404 FELLOWSHIP_NOT_FOUND` whatever the attempt's state, including a repeated withdrawal.
+- Only `200` means withdrawn. Withdrawal never ends a membership; leaving is a separate action ([fellowship-departure.md](fellowship-departure.md)).
+- It applies to **one attempt**. Repeating an old withdrawal after applying again does not touch the new application.
+- The Fellowship leaves the applicant's list, and an older rejection does not come back. Owners and Admins no longer see the application in their default `pending` list; approving or rejecting it is `409 FELLOWSHIP_APPLICATION_NOT_PENDING`.
+- Applying again needs a valid invitation and passes every normal rule: Covenant, reentry restriction, and capacity at admission.
+- No notification is sent.
+
 ## Application routes (Owner/Admin)
 
 **Application**:
@@ -190,13 +217,13 @@ The usual error envelope: `{"detail": "…", "error_code": "…"}`. Every refusa
 | 403 | `FELLOWSHIP_NOT_MEMBER` | Caller is not in this Fellowship (management routes) |
 | 403 | `FELLOWSHIP_PERMISSION_DENIED` | Caller is a Group Leader or Member, not an Owner/Admin |
 | 404 | `FELLOWSHIP_INVITATION_NOT_FOUND` | Unknown token, or invitation id not in this Fellowship |
-| 404 | `FELLOWSHIP_APPLICATION_NOT_FOUND` | Application id not in this Fellowship |
+| 404 | `FELLOWSHIP_APPLICATION_NOT_FOUND` | Application id not in this Fellowship, or withdrawing an application that is not the caller's |
 | 404 | `FELLOWSHIP_NOT_FOUND` | The Fellowship no longer exists |
 | 409 | `FELLOWSHIP_FULL` | Admitting would pass the capacity limit |
-| 409 | `FELLOWSHIP_ALREADY_MEMBER` | The person already has an active membership |
+| 409 | `FELLOWSHIP_ALREADY_MEMBER` | The person already has an active membership, including when they withdraw an application after being admitted |
 | 409 | `FELLOWSHIP_REENTRY_RESTRICTED` | The person was removed and the restriction is not lifted |
 | 409 | `FELLOWSHIP_APPLICATION_PENDING` | The person already has a pending application |
-| 409 | `FELLOWSHIP_APPLICATION_NOT_PENDING` | Approve/reject an application already decided or cancelled |
+| 409 | `FELLOWSHIP_APPLICATION_NOT_PENDING` | Approve/reject an application already decided or cancelled, or withdraw one that was already decided |
 | 409 | `FELLOWSHIP_PERMANENT_INVITATION_EXISTS` | An active permanent invitation already exists for that admission policy |
 | 410 | `FELLOWSHIP_INVITATION_EXPIRED` | Invitation past `expiresAt` |
 | 410 | `FELLOWSHIP_INVITATION_REVOKED` | Invitation revoked (wins over expired) |

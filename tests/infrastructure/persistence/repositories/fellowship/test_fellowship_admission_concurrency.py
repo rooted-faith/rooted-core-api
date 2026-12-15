@@ -151,6 +151,20 @@ def approve(manager: EndUser, fellowship_id: UUID, application_id: UUID):
     return call
 
 
+def reject(manager: EndUser, fellowship_id: UUID, application_id: UUID):
+    async def call(service):
+        return (await service.reject_application(auth_user_id=manager.auth_user_id, fellowship_id=fellowship_id, application_id=application_id)).status.value
+
+    return call
+
+
+def withdraw(applicant: EndUser, application_id: UUID):
+    async def call(service):
+        return (await service.withdraw_application(auth_user_id=applicant.auth_user_id, application_id=application_id)).status.value
+
+    return call
+
+
 async def active_member_count(committed: Committed) -> int:
     return await committed.session.fetchval(
         "SELECT count(*) FROM fellowship.membership WHERE fellowship_id = $1 AND is_deleted = false", committed.fellowship_id
@@ -248,12 +262,129 @@ async def test_active_reentry_restriction_blocks_join_until_lifted(committed) ->
     assert await as_request(committed, 50, join(removed, token)) == "admitted"
 
 
-async def wait_until_blocked_on_a_lock(session: Session) -> None:
+async def wait_until_blocked_on_a_lock(session: Session, *, waiting: int = 1) -> None:
     for _ in range(200):
-        if await session.fetchval("SELECT count(*) FROM pg_stat_activity WHERE wait_event_type = 'Lock' AND query ILIKE '%fellowship.fellowship%'"):
+        blocked = await session.fetchval("SELECT count(*) FROM pg_stat_activity WHERE wait_event_type = 'Lock' AND query ILIKE '%fellowship.fellowship%'")
+        if blocked >= waiting:
             return
         await asyncio.sleep(0.01)
-    raise AssertionError("join never waited on the Fellowship lock")
+    raise AssertionError(f"fewer than {waiting} requests waited on the Fellowship lock")
+
+
+async def in_lock_order(committed: Committed, first, second) -> tuple:
+    """Queue both requests on the held Fellowship lock, so `second` started before `first` committed."""
+    holder = await open_session_or_skip()
+    try:
+        await FellowshipRepository(holder).lock_fellowship(committed.fellowship_id)
+        leading = asyncio.create_task(as_request(committed, 50, first))
+        await wait_until_blocked_on_a_lock(committed.session)
+        following = asyncio.create_task(as_request(committed, 50, second))
+        await wait_until_blocked_on_a_lock(committed.session, waiting=2)
+        await holder.rollback()
+        return await leading, await following
+    finally:
+        await holder.close()
+
+
+async def pending_applicant(committed: Committed) -> tuple[EndUser, EndUser, UUID]:
+    owner = await committed.fellowship_with_owner()
+    applicant = await committed.end_user()
+    await as_request(committed, 50, join(applicant, await issue(committed, owner, "approval")))
+    application_id = await committed.session.fetchval("SELECT id FROM fellowship.application WHERE fellowship_id = $1", committed.fellowship_id)
+    return owner, applicant, application_id
+
+
+async def stored_status(committed: Committed, application_id: UUID) -> str:
+    return await committed.session.fetchval("SELECT status FROM fellowship.application WHERE id = $1", application_id)
+
+
+@pytest.mark.asyncio
+async def test_approval_waiting_behind_a_withdrawal_admits_nobody(committed) -> None:
+    owner, applicant, application_id = await pending_applicant(committed)
+
+    outcomes = await in_lock_order(committed, withdraw(applicant, application_id), approve(owner, committed.fellowship_id, application_id))
+
+    assert outcomes == ("cancelled", FellowshipErrorCode.APPLICATION_NOT_PENDING.value)
+    assert await stored_status(committed, application_id) == "cancelled"
+    assert await active_member_count(committed) == 1
+    assert await committed.session.fetchval("SELECT usage_count FROM fellowship.invitation WHERE fellowship_id = $1", committed.fellowship_id) == 0
+
+
+@pytest.mark.asyncio
+async def test_withdrawal_waiting_behind_an_approval_reports_the_membership(committed) -> None:
+    owner, applicant, application_id = await pending_applicant(committed)
+
+    outcomes = await in_lock_order(committed, approve(owner, committed.fellowship_id, application_id), withdraw(applicant, application_id))
+
+    assert outcomes == ("approved", FellowshipErrorCode.ALREADY_MEMBER.value)
+    assert await stored_status(committed, application_id) == "approved"
+    assert await active_member_count(committed) == 2
+
+
+@pytest.mark.asyncio
+async def test_withdrawal_and_rejection_settle_on_whichever_came_first(committed) -> None:
+    owner, applicant, application_id = await pending_applicant(committed)
+
+    outcomes = await in_lock_order(committed, reject(owner, committed.fellowship_id, application_id), withdraw(applicant, application_id))
+    assert outcomes == ("rejected", FellowshipErrorCode.APPLICATION_NOT_PENDING.value)
+    assert await stored_status(committed, application_id) == "rejected"
+
+    await as_request(committed, 50, join(applicant, await issue(committed, owner, "approval")))
+    reapplied_id = await committed.session.fetchval(
+        "SELECT id FROM fellowship.application WHERE fellowship_id = $1 AND status = 'pending'", committed.fellowship_id
+    )
+    outcomes = await in_lock_order(committed, withdraw(applicant, reapplied_id), reject(owner, committed.fellowship_id, reapplied_id))
+    assert outcomes == ("cancelled", FellowshipErrorCode.APPLICATION_NOT_PENDING.value)
+    assert await stored_status(committed, reapplied_id) == "cancelled"
+
+
+@pytest.mark.asyncio
+async def test_concurrent_withdrawals_both_report_the_first_one(committed) -> None:
+    _, applicant, application_id = await pending_applicant(committed)
+
+    async def withdrawn_at(service):
+        return (await service.withdraw_application(auth_user_id=applicant.auth_user_id, application_id=application_id)).decided_at
+
+    first, second = await in_lock_order(committed, withdrawn_at, withdrawn_at)
+
+    assert first is not None
+    assert first == second
+
+
+@pytest.mark.asyncio
+async def test_withdrawal_waiting_behind_a_direct_admission_reports_the_membership(committed) -> None:
+    owner, applicant, application_id = await pending_applicant(committed)
+    direct = await issue(committed, owner, "direct")
+
+    outcomes = await in_lock_order(committed, join(applicant, direct), withdraw(applicant, application_id))
+
+    assert outcomes == ("admitted", FellowshipErrorCode.ALREADY_MEMBER.value)
+    assert await active_member_count(committed) == 2
+
+
+@pytest.mark.asyncio
+async def test_withdrawn_applicant_reapplies_and_is_admitted_once(committed) -> None:
+    owner, applicant, application_id = await pending_applicant(committed)
+    assert await as_request(committed, 50, withdraw(applicant, application_id)) == "cancelled"
+
+    assert await as_request(committed, 50, join(applicant, await issue(committed, owner, "approval"))) == "pending_approval"
+    reapplied_id = await committed.session.fetchval(
+        "SELECT id FROM fellowship.application WHERE fellowship_id = $1 AND status = 'pending'", committed.fellowship_id
+    )
+
+    assert await as_request(committed, 50, approve(owner, committed.fellowship_id, application_id)) == FellowshipErrorCode.APPLICATION_NOT_PENDING.value
+    assert await as_request(committed, 50, approve(owner, committed.fellowship_id, reapplied_id)) == "approved"
+    assert await active_member_count(committed) == 2
+
+
+@pytest.mark.asyncio
+async def test_another_persons_withdrawal_changes_nothing(committed) -> None:
+    owner, _, application_id = await pending_applicant(committed)
+    stranger = await committed.end_user()
+
+    assert await as_request(committed, 50, withdraw(stranger, application_id)) == FellowshipErrorCode.APPLICATION_NOT_FOUND.value
+    assert await as_request(committed, 50, withdraw(owner, application_id)) == FellowshipErrorCode.APPLICATION_NOT_FOUND.value
+    assert await stored_status(committed, application_id) == "pending"
 
 
 @pytest.mark.asyncio

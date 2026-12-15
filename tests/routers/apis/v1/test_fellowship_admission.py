@@ -22,6 +22,7 @@ from portal.routers.apis.v1.fellowship_admission import (
     reject_application,
     resolve_invitation,
     revoke_invitation,
+    withdraw_application,
 )
 from portal.serializers.apis.v1.fellowship_admission import IssueInvitationRequest, JoinByInvitationRequest
 from tests.application.fellowship.test_fellowship_service import StubCapacitySettings, StubFellowshipRepository
@@ -108,6 +109,10 @@ class StubAdmissionRepository:
     async def get_application(self, *, fellowship_id: UUID, application_id: UUID):
         application = self.applications.get(application_id)
         return application if application is not None and application.fellowship_id == fellowship_id else None
+
+    async def get_application_of_user(self, *, application_id: UUID, user_id: UUID):
+        application = self.applications.get(application_id)
+        return application if application is not None and application.user_id == user_id else None
 
     async def get_pending_application(self, *, fellowship_id: UUID, user_id: UUID):
         return next(
@@ -236,6 +241,15 @@ class World:
         self.act_as(actor)
         response = await list_my_applications(admission_service=self.service)
         return response.model_dump(mode="json", by_alias=True)["items"]
+
+    async def withdraw(self, actor: EndUser, application_id: str):
+        self.act_as(actor)
+        response = await withdraw_application(application_id=UUID(application_id), admission_service=self.service)
+        return response.model_dump(mode="json", by_alias=True)
+
+    async def apply(self, applicant: EndUser) -> tuple[str, dict]:
+        token = (await self.issue(self.owner, admission_policy="approval"))["token"]
+        return token, (await self.join(applicant, token))["application"]
 
     def membership_of(self, end_user: EndUser) -> FellowshipMembership | None:
         return self.fellowships.memberships.get((self.fellowship_id, end_user.id))
@@ -706,6 +720,136 @@ async def test_my_applications_omits_a_dissolved_fellowship(monkeypatch) -> None
     assert await world.my_applications(applicant) == []
 
 
+@pytest.mark.asyncio
+async def test_withdrawn_application_leaves_the_applicant_list_and_can_no_longer_be_decided(monkeypatch) -> None:
+    world = World(monkeypatch)
+    applicant = world.end_users.add()
+    _, application = await world.apply(applicant)
+    world.clock.now = START + timedelta(hours=1)
+
+    withdrawn = await world.withdraw(applicant, application["id"])
+
+    assert withdrawn == {**application, "status": "cancelled", "decidedAt": "2026-11-28T13:00:00Z"}
+    assert await world.my_applications(applicant) == []
+    assert (await world.list_applications(world.owner))["items"] == []
+    await expect_error(world.approve(world.owner, application["id"]), 409, FellowshipErrorCode.APPLICATION_NOT_PENDING)
+    await expect_error(world.reject(world.owner, application["id"]), 409, FellowshipErrorCode.APPLICATION_NOT_PENDING)
+    assert world.membership_of(applicant) is None
+
+
+@pytest.mark.asyncio
+async def test_repeated_withdrawal_returns_the_first_result(monkeypatch) -> None:
+    world = World(monkeypatch)
+    applicant = world.end_users.add()
+    _, application = await world.apply(applicant)
+    first = await world.withdraw(applicant, application["id"])
+    world.clock.now = START + timedelta(hours=1)
+
+    assert await world.withdraw(applicant, application["id"]) == first
+
+
+@pytest.mark.asyncio
+async def test_only_the_applicant_withdraws_an_application(monkeypatch) -> None:
+    world = World(monkeypatch)
+    applicant, stranger = world.end_users.add(), world.end_users.add()
+    _, application = await world.apply(applicant)
+
+    await expect_error(world.withdraw(stranger, application["id"]), 404, FellowshipErrorCode.APPLICATION_NOT_FOUND)
+    await expect_error(world.withdraw(world.owner, application["id"]), 404, FellowshipErrorCode.APPLICATION_NOT_FOUND)
+    await expect_error(world.withdraw(applicant, str(uuid4())), 404, FellowshipErrorCode.APPLICATION_NOT_FOUND)
+
+    assert (await world.approve(world.owner, application["id"]))["status"] == "approved"
+
+
+@pytest.mark.asyncio
+async def test_withdrawal_after_approval_reports_the_membership_and_keeps_it(monkeypatch) -> None:
+    world = World(monkeypatch)
+    applicant = world.end_users.add()
+    _, application = await world.apply(applicant)
+    await world.approve(world.owner, application["id"])
+
+    await expect_error(world.withdraw(applicant, application["id"]), 409, FellowshipErrorCode.ALREADY_MEMBER)
+    assert world.membership_of(applicant) is not None
+    assert [item["status"] for item in (await world.list_applications(world.owner, status="all"))["items"]] == ["approved"]
+
+    # Once that membership has ended, the attempt is still approved rather than withdrawn.
+    del world.fellowships.memberships[(world.fellowship_id, applicant.id)]
+    await expect_error(world.withdraw(applicant, application["id"]), 409, FellowshipErrorCode.APPLICATION_NOT_PENDING)
+
+
+@pytest.mark.asyncio
+async def test_withdrawal_after_rejection_is_refused_and_keeps_the_result(monkeypatch) -> None:
+    world = World(monkeypatch)
+    applicant = world.end_users.add()
+    _, application = await world.apply(applicant)
+    await world.reject(world.owner, application["id"])
+
+    await expect_error(world.withdraw(applicant, application["id"]), 409, FellowshipErrorCode.APPLICATION_NOT_PENDING)
+    assert [(item["id"], item["status"]) for item in await world.my_applications(applicant)] == [(application["id"], "rejected")]
+
+
+@pytest.mark.asyncio
+async def test_direct_admission_of_a_pending_applicant_is_never_reported_as_a_withdrawal(monkeypatch) -> None:
+    world = World(monkeypatch)
+    applicant = world.end_users.add()
+    _, application = await world.apply(applicant)
+    direct = await world.issue(world.owner, admission_policy="direct")
+    await world.join(applicant, direct["token"])
+
+    await expect_error(world.withdraw(applicant, application["id"]), 409, FellowshipErrorCode.ALREADY_MEMBER)
+    assert world.membership_of(applicant) is not None
+
+    del world.fellowships.memberships[(world.fellowship_id, applicant.id)]
+    await expect_error(world.withdraw(applicant, application["id"]), 409, FellowshipErrorCode.APPLICATION_NOT_PENDING)
+
+
+@pytest.mark.asyncio
+async def test_reapplying_after_withdrawal_is_a_new_attempt_that_a_stale_withdrawal_cannot_touch(monkeypatch) -> None:
+    world = World(monkeypatch)
+    applicant = world.end_users.add()
+    token, first = await world.apply(applicant)
+    withdrawn = await world.withdraw(applicant, first["id"])
+    world.clock.now = START + timedelta(hours=1)
+
+    second = (await world.join(applicant, token))["application"]
+
+    assert second["id"] != first["id"]
+    assert await world.withdraw(applicant, first["id"]) == withdrawn
+    assert [(item["id"], item["status"]) for item in await world.my_applications(applicant)] == [(second["id"], "pending")]
+    await expect_error(world.approve(world.owner, first["id"]), 409, FellowshipErrorCode.APPLICATION_NOT_PENDING)
+    assert (await world.approve(world.owner, second["id"]))["status"] == "approved"
+
+
+@pytest.mark.asyncio
+async def test_reapplying_after_withdrawal_still_passes_every_admission_rule(monkeypatch) -> None:
+    world = World(monkeypatch, max_active_members=1)
+    applicant = world.end_users.add()
+    token, application = await world.apply(applicant)
+    await world.withdraw(applicant, application["id"])
+
+    await expect_error(world.join(applicant, token, covenant_accepted=False), 400, FellowshipErrorCode.COVENANT_REQUIRED)
+    world.admission.restrictions.add((world.fellowship_id, applicant.id))
+    await expect_error(world.join(applicant, token), 409, FellowshipErrorCode.REENTRY_RESTRICTED)
+    world.admission.restrictions.clear()
+    direct = await world.issue(world.owner, admission_policy="direct")
+    await expect_error(world.join(applicant, direct["token"]), 409, FellowshipErrorCode.FULL)
+    reapplied = (await world.join(applicant, token))["application"]
+    await expect_error(world.approve(world.owner, reapplied["id"]), 409, FellowshipErrorCode.FULL)
+    await world.withdraw(applicant, reapplied["id"])
+    world.clock.now = START + timedelta(days=7)
+    await expect_error(world.join(applicant, token), 410, FellowshipErrorCode.INVITATION_EXPIRED)
+
+
+@pytest.mark.asyncio
+async def test_withdrawal_in_a_dissolved_fellowship_is_not_found(monkeypatch) -> None:
+    world = World(monkeypatch)
+    applicant = world.end_users.add()
+    _, application = await world.apply(applicant)
+    del world.fellowships.fellowships[world.fellowship_id]
+
+    await expect_error(world.withdraw(applicant, application["id"]), 404, FellowshipErrorCode.NOT_FOUND)
+
+
 @pytest.fixture
 def http_client():
     """The admission routers on a FastAPI app with the repo's error envelope, backed by a World's real service."""
@@ -818,6 +962,35 @@ async def test_http_my_applications_requires_a_signed_in_end_user(monkeypatch, h
     assert client.get("/api/v1/fellowship-applications").status_code == 401
 
 
+@pytest.mark.asyncio
+async def test_http_withdraw_returns_the_cancelled_application_and_state_errors_as_json(monkeypatch, http_client) -> None:
+    world = World(monkeypatch)
+    applicant, stranger = world.end_users.add(), world.end_users.add()
+    token, application = await world.apply(applicant)
+    client = http_client(world)
+    path = f"/api/v1/fellowship-applications/{application['id']}/withdraw"
+
+    world.act_as(stranger)
+    foreign = client.post(path)
+    assert (foreign.status_code, foreign.json()["error_code"]) == (404, "FELLOWSHIP_APPLICATION_NOT_FOUND")
+
+    world.act_as(applicant)
+    withdrawn = client.post(path)
+    assert (withdrawn.status_code, withdrawn.json()) == (200, {**application, "status": "cancelled", "decidedAt": "2026-11-28T12:00:00Z"})
+    assert client.post(path).json() == withdrawn.json()
+    assert client.get("/api/v1/fellowship-applications").json() == {"items": []}
+    assert client.post("/api/v1/fellowship-applications/not-a-uuid/withdraw").status_code == 422
+
+    admitted = (await world.join(applicant, token))["application"]
+    await world.approve(world.owner, admitted["id"])
+    world.act_as(applicant)
+    late = client.post(f"/api/v1/fellowship-applications/{admitted['id']}/withdraw")
+    assert (late.status_code, late.json()["error_code"]) == (409, "FELLOWSHIP_ALREADY_MEMBER")
+
+    monkeypatch.setattr(admission_router_module, "get_user_context", lambda: None)
+    assert client.post(path).status_code == 401
+
+
 def test_my_applications_route_is_mounted_in_the_app_api() -> None:
     from fastapi import FastAPI
 
@@ -826,7 +999,9 @@ def test_my_applications_route_is_mounted_in_the_app_api() -> None:
     app = FastAPI()
     app.include_router(router, prefix="/api/v1")
 
-    assert app.openapi()["paths"]["/api/v1/fellowship-applications"]["get"]["operationId"] == "list_my_fellowship_applications"
+    paths = app.openapi()["paths"]
+    assert paths["/api/v1/fellowship-applications"]["get"]["operationId"] == "list_my_fellowship_applications"
+    assert paths["/api/v1/fellowship-applications/{application_id}/withdraw"]["post"]["operationId"] == "withdraw_fellowship_application"
 
 
 @pytest.mark.asyncio

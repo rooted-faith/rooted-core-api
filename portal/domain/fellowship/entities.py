@@ -130,7 +130,14 @@ class FellowshipApplication(BaseModel):
     covenant_accepted_at: datetime
     created_at: datetime
     decided_at: Optional[datetime] = None
-    decided_by_user_id: Optional[UUID] = None
+    decided_by_user_id: Optional[UUID] = Field(
+        default=None, description="Deciding Owner/Admin, or the applicant who withdrew; null when cancelled by direct admission or dissolution"
+    )
+
+    @property
+    def is_withdrawn(self) -> bool:
+        """Cancelled by the applicant, as opposed to by direct admission or dissolution."""
+        return self.status == ApplicationStatus.CANCELLED and self.decided_by_user_id == self.user_id
 
 
 class FellowshipApplicationSummary(BaseModel):
