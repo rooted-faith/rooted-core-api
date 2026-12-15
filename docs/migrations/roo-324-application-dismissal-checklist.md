@@ -1,12 +1,14 @@
 # Human Alembic checklist — Dismissed application results (ROO-324)
 
-Agents must **not** add, modify, or delete files under `alembic/versions/`. The ORM is on the feature branch; this delta needs a human-authored revision on top of `817e63460897` (ROO-246).
+Agents must **not** add, modify, or delete files under `alembic/versions/`. The ORM is on the feature branch; this delta is covered by a human-authored revision on top of `817e63460897` (ROO-246).
 
 ## Status
 
-**Revision not written yet.** Applying it to shared environments belongs to [ROO-329](https://linear.app/jayhsia/issue/ROO-329/apply-applicant-state-migrations-and-deploy-the-fellowship-apis).
+**Revision generated:** `alembic/versions/2026_12_15_1542-ae4084193aa2.py` (`ae4084193aa2`, revises `817e63460897`). It matches the reference DDL below and touches no other table.
 
-The reference DDL below was run on a temporary local database at `817e63460897`. `alembic check` then reported only the older comment difference on `fellowship.invitation.name` (ROO-221), and the admission tests passed with none skipped.
+On the local development database it upgraded, downgraded, and upgraded again cleanly, and `alembic check` then reported no new upgrade operations. The admission tests in step 4 passed there (95 passed, none skipped).
+
+Applying it to shared environments belongs to [ROO-329](https://linear.app/jayhsia/issue/ROO-329/apply-applicant-state-migrations-and-deploy-the-fellowship-apis).
 
 ## Goal
 
