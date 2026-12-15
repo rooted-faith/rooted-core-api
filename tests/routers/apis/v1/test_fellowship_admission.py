@@ -8,7 +8,7 @@ import pytest
 from portal.application.fellowship.fellowship_admission_service import FellowshipAdmissionService
 from portal.domain.app.entities import EndUser
 from portal.domain.fellowship.constants import ApplicationStatus, FellowshipDiscoverability, FellowshipErrorCode, FellowshipRole
-from portal.domain.fellowship.entities import Fellowship, FellowshipApplication, FellowshipInvitation, FellowshipMembership
+from portal.domain.fellowship.entities import Fellowship, FellowshipApplication, FellowshipApplicationSummary, FellowshipInvitation, FellowshipMembership
 from portal.exceptions.responses import ApiBaseException
 from portal.libs.contexts.user_context import UserContext
 from portal.routers.apis.v1 import fellowship_admission as admission_router_module
@@ -18,6 +18,7 @@ from portal.routers.apis.v1.fellowship_admission import (
     join_by_invitation,
     list_applications,
     list_invitations,
+    list_my_applications,
     reject_application,
     resolve_invitation,
     revoke_invitation,
@@ -50,7 +51,8 @@ class StubEndUsers:
 
 
 class StubAdmissionRepository:
-    def __init__(self):
+    def __init__(self, fellowships: StubFellowshipRepository | None = None):
+        self.fellowships = fellowships or StubFellowshipRepository()
         self.invitations: dict[UUID, FellowshipInvitation] = {}
         self.applications: dict[UUID, FellowshipApplication] = {}
         self.restrictions: set[tuple[UUID, UUID]] = set()
@@ -121,6 +123,18 @@ class StubAdmissionRepository:
         items = [item for item in self.applications.values() if item.fellowship_id == fellowship_id and (status is None or item.status == status)]
         return sorted(items, key=lambda item: item.created_at)
 
+    async def list_latest_applications_of_user(self, user_id: UUID):
+        # Selection rules are proven against PostgreSQL in test_fellowship_admission_repository.py.
+        latest: dict[UUID, FellowshipApplication] = {}
+        for item in self.applications.values():
+            if item.user_id == user_id and (item.fellowship_id not in latest or item.created_at >= latest[item.fellowship_id].created_at):
+                latest[item.fellowship_id] = item
+        return [
+            FellowshipApplicationSummary(fellowship_name=self.fellowships.fellowships[item.fellowship_id].name, **item.model_dump())
+            for item in latest.values()
+            if item.fellowship_id in self.fellowships.fellowships and (item.fellowship_id, user_id) not in self.fellowships.memberships
+        ]
+
     async def decide_application(self, *, application_id: UUID, status, decided_at: datetime, decided_by_user_id) -> None:
         self.applications[application_id] = self.applications[application_id].model_copy(
             update={"status": status, "decided_at": decided_at, "decided_by_user_id": decided_by_user_id}
@@ -138,7 +152,7 @@ class World:
         self.clock = Clock(START)
         self.end_users = StubEndUsers()
         self.fellowships = StubFellowshipRepository()
-        self.admission = StubAdmissionRepository()
+        self.admission = StubAdmissionRepository(self.fellowships)
         self.capacity = StubCapacitySettings(max_active_members=max_active_members)
         tokens = iter(f"token-{index}" for index in range(1000))
         self.service = FellowshipAdmissionService(
@@ -167,9 +181,16 @@ class World:
     def act_as(self, end_user: EndUser) -> None:
         self.monkeypatch.setattr(admission_router_module, "get_user_context", lambda: UserContext(user_id=end_user.auth_user_id))
 
-    async def issue(self, actor: EndUser, **body):
+    def another_fellowship(self, name: str) -> tuple[UUID, EndUser]:
+        fellowship_id = uuid4()
+        self.fellowships.fellowships[fellowship_id] = Fellowship(id=fellowship_id, name=name, discoverability=FellowshipDiscoverability.PRIVATE)
+        return fellowship_id, self.member_with_role(FellowshipRole.OWNER, fellowship_id=fellowship_id)
+
+    async def issue(self, actor: EndUser, fellowship_id: UUID | None = None, **body):
         self.act_as(actor)
-        response = await issue_invitation(fellowship_id=self.fellowship_id, request=IssueInvitationRequest(**body), admission_service=self.service)
+        response = await issue_invitation(
+            fellowship_id=fellowship_id or self.fellowship_id, request=IssueInvitationRequest(**body), admission_service=self.service
+        )
         return response.model_dump(mode="json", by_alias=True)
 
     async def list_invitations(self, actor: EndUser, fellowship_id: UUID | None = None):
@@ -204,10 +225,17 @@ class World:
         )
         return response.model_dump(mode="json", by_alias=True)
 
-    async def reject(self, actor: EndUser, application_id: str):
+    async def reject(self, actor: EndUser, application_id: str, fellowship_id: UUID | None = None):
         self.act_as(actor)
-        response = await reject_application(fellowship_id=self.fellowship_id, application_id=UUID(application_id), admission_service=self.service)
+        response = await reject_application(
+            fellowship_id=fellowship_id or self.fellowship_id, application_id=UUID(application_id), admission_service=self.service
+        )
         return response.model_dump(mode="json", by_alias=True)
+
+    async def my_applications(self, actor: EndUser) -> list[dict]:
+        self.act_as(actor)
+        response = await list_my_applications(admission_service=self.service)
+        return response.model_dump(mode="json", by_alias=True)["items"]
 
     def membership_of(self, end_user: EndUser) -> FellowshipMembership | None:
         return self.fellowships.memberships.get((self.fellowship_id, end_user.id))
@@ -595,6 +623,89 @@ async def test_list_applications_rejects_unknown_status_filter(monkeypatch) -> N
     await expect_error(world.list_applications(world.owner, status="waiting"), 400, FellowshipErrorCode.INVALID_APPLICATION_STATUS)
 
 
+@pytest.mark.asyncio
+async def test_rejected_result_stays_listed_until_a_new_application_replaces_it(monkeypatch) -> None:
+    world = World(monkeypatch)
+    applicant = world.end_users.add()
+    issued = await world.issue(world.owner, admission_policy="approval")
+    first = (await world.join(applicant, issued["token"]))["application"]
+    world.clock.now = START + timedelta(hours=1)
+    await world.reject(world.owner, first["id"])
+
+    rejected = await world.my_applications(applicant)
+    assert [(item["id"], item["status"], item["decidedAt"]) for item in rejected] == [(first["id"], "rejected", "2026-11-28T13:00:00Z")]
+
+    world.clock.now = START + timedelta(hours=2)
+    second = (await world.join(applicant, issued["token"]))["application"]
+
+    assert [(item["id"], item["status"]) for item in await world.my_applications(applicant)] == [(second["id"], "pending")]
+
+
+@pytest.mark.asyncio
+async def test_my_applications_lists_pending_before_rejected_and_the_latest_change_first(monkeypatch) -> None:
+    world = World(monkeypatch)
+    applicant = world.end_users.add()
+    applied = []
+    for hour, name in enumerate(("Pending early", "Rejected last", "Rejected first", "Pending late")):
+        world.clock.now = START + timedelta(hours=hour)
+        fellowship_id, owner = world.another_fellowship(name)
+        issued = await world.issue(owner, fellowship_id=fellowship_id, admission_policy="approval")
+        applied.append((owner, fellowship_id, (await world.join(applicant, issued["token"]))["application"]["id"]))
+    for hour, index in ((10, 2), (11, 1)):
+        world.clock.now = START + timedelta(hours=hour)
+        owner, fellowship_id, application_id = applied[index]
+        await world.reject(owner, application_id, fellowship_id=fellowship_id)
+
+    names = [item["fellowshipName"] for item in await world.my_applications(applicant)]
+
+    assert names == ["Pending late", "Pending early", "Rejected last", "Rejected first"]
+
+
+@pytest.mark.asyncio
+async def test_my_applications_omits_admitted_and_cancelled_attempts(monkeypatch) -> None:
+    world = World(monkeypatch)
+    approved, cancelled, former = world.end_users.add(), world.end_users.add(), world.end_users.add()
+    approval = await world.issue(world.owner, admission_policy="approval")
+    direct = await world.issue(world.owner, admission_policy="direct")
+    for applicant in (approved, former):
+        application = (await world.join(applicant, approval["token"]))["application"]
+        await world.approve(world.owner, application["id"])
+    await world.join(cancelled, approval["token"])
+    await world.join(cancelled, direct["token"])
+    for departed in (cancelled, former):
+        del world.fellowships.memberships[(world.fellowship_id, departed.id)]
+
+    assert await world.my_applications(approved) == []
+    assert await world.my_applications(cancelled) == []
+    assert await world.my_applications(former) == []
+
+
+@pytest.mark.asyncio
+async def test_my_applications_never_shows_other_applicants_and_opens_no_manager_route(monkeypatch) -> None:
+    world = World(monkeypatch)
+    applicant, other = world.end_users.add(), world.end_users.add()
+    issued = await world.issue(world.owner, admission_policy="approval")
+    mine = (await world.join(applicant, issued["token"]))["application"]
+    theirs = (await world.join(other, issued["token"]))["application"]
+
+    assert [item["id"] for item in await world.my_applications(applicant)] == [mine["id"]]
+    assert [item["id"] for item in await world.my_applications(other)] == [theirs["id"]]
+    assert await world.my_applications(world.owner) == []
+    await expect_error(world.list_applications(applicant), 403, FellowshipErrorCode.NOT_MEMBER)
+
+
+@pytest.mark.asyncio
+async def test_my_applications_omits_a_dissolved_fellowship(monkeypatch) -> None:
+    world = World(monkeypatch)
+    applicant = world.end_users.add()
+    issued = await world.issue(world.owner, admission_policy="approval")
+    application = (await world.join(applicant, issued["token"]))["application"]
+    await world.reject(world.owner, application["id"])
+    del world.fellowships.fellowships[world.fellowship_id]
+
+    assert await world.my_applications(applicant) == []
+
+
 @pytest.fixture
 def http_client():
     """The admission routers on a FastAPI app with the repo's error envelope, backed by a World's real service."""
@@ -611,6 +722,7 @@ def http_client():
     app = FastAPI()
     app.include_router(admission_router_module.router, prefix="/api/v1/fellowships")
     app.include_router(admission_router_module.invitation_router, prefix="/api/v1/fellowship-invitations")
+    app.include_router(admission_router_module.application_router, prefix="/api/v1/fellowship-applications")
     app.dependency_overrides.update({dependency.dependency: lambda: None for dependency in WRITE_RATE_LIMITERS})
 
     @app.exception_handler(ApiBaseException)
@@ -666,6 +778,55 @@ async def test_http_manager_routes_issue_list_and_revoke(monkeypatch, http_clien
     assert revoked.json()["usageCount"] == 0
     assert client.get(f"{base}/invitations").json() == {"items": []}
     assert client.get(f"{base}/applications", params={"status": "all"}).json() == {"items": []}
+
+
+@pytest.mark.asyncio
+async def test_http_applicant_without_any_fellowship_reads_only_the_public_application_fields(monkeypatch, http_client) -> None:
+    world = World(monkeypatch)
+    applicant = world.end_users.add()
+    issued = await world.issue(world.owner, admission_policy="approval", name="Internal label")
+    application = (await world.join(applicant, issued["token"]))["application"]
+    client = http_client(world)
+    world.act_as(applicant)
+
+    response = client.get("/api/v1/fellowship-applications")
+
+    assert response.status_code == 200
+    assert response.json() == {
+        "items": [
+            {
+                "id": application["id"],
+                "fellowshipId": str(world.fellowship_id),
+                "fellowshipName": "Northside",
+                "status": "pending",
+                "createdAt": "2026-11-28T12:00:00Z",
+                "decidedAt": None,
+            }
+        ]
+    }
+
+
+@pytest.mark.asyncio
+async def test_http_my_applications_requires_a_signed_in_end_user(monkeypatch, http_client) -> None:
+    world = World(monkeypatch)
+    client = http_client(world)
+
+    monkeypatch.setattr(admission_router_module, "get_user_context", lambda: None)
+    assert client.get("/api/v1/fellowship-applications").status_code == 401
+
+    monkeypatch.setattr(admission_router_module, "get_user_context", lambda: UserContext(user_id=uuid4()))
+    assert client.get("/api/v1/fellowship-applications").status_code == 401
+
+
+def test_my_applications_route_is_mounted_in_the_app_api() -> None:
+    from fastapi import FastAPI
+
+    from portal.routers.apis.v1 import router
+
+    app = FastAPI()
+    app.include_router(router, prefix="/api/v1")
+
+    assert app.openapi()["paths"]["/api/v1/fellowship-applications"]["get"]["operationId"] == "list_my_fellowship_applications"
 
 
 @pytest.mark.asyncio

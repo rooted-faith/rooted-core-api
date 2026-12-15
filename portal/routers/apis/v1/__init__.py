@@ -9,6 +9,7 @@ from .auth import router as auth_router
 from .bible import router as bible_router
 from .devotion import router as devotion_router
 from .fellowship import router as fellowship_router
+from .fellowship_admission import application_router as fellowship_application_router
 from .fellowship_admission import invitation_router as fellowship_invitation_router
 from .fellowship_admission import router as fellowship_admission_router
 from .fellowship_care import router as fellowship_care_router
@@ -40,6 +41,7 @@ router.include_router(fellowship_care_router, prefix="/fellowships", tags=["Fell
 router.include_router(fellowship_reports_router, prefix="/fellowships", tags=["Fellowship reports"])
 router.include_router(fellowship_notification_preferences_router, prefix="/fellowships", tags=["Fellowship notification preferences"])
 router.include_router(fellowship_invitation_router, prefix="/fellowship-invitations", tags=["Fellowship admission"])
+router.include_router(fellowship_application_router, prefix="/fellowship-applications", tags=["Fellowship admission"])
 router.include_router(journal_diaries_router, prefix="/journal", tags=["Journal"])
 router.include_router(journal_prayers_router, prefix="/journal", tags=["Journal"])
 router.include_router(journal_timeline_router, prefix="/journal", tags=["Journal"])

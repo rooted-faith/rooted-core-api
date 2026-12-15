@@ -133,6 +133,19 @@ class FellowshipApplication(BaseModel):
     decided_by_user_id: Optional[UUID] = None
 
 
+class FellowshipApplicationSummary(BaseModel):
+    """An applicant's latest attempt at one Fellowship, without reviewer or invitation details."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    fellowship_id: UUID
+    fellowship_name: str
+    status: ApplicationStatus
+    created_at: datetime
+    decided_at: Optional[datetime] = None
+
+
 class FellowshipGroup(BaseModel):
     """A Group within one Fellowship; its identity is never reused for a reorganized Group."""
 

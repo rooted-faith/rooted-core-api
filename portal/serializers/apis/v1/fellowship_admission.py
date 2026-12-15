@@ -86,6 +86,23 @@ class ApplicationListResponse(BaseModel):
     items: list[ApplicationResponse]
 
 
+class MyApplicationResponse(BaseModel):
+    """The caller's own latest application to one Fellowship."""
+
+    id: UUID
+    fellowship_id: UUID = Field(..., serialization_alias="fellowshipId")
+    fellowship_name: str = Field(..., serialization_alias="fellowshipName")
+    status: str = Field(..., description="pending | rejected")
+    created_at: datetime = Field(..., serialization_alias="createdAt")
+    decided_at: Optional[datetime] = Field(default=None, serialization_alias="decidedAt")
+
+
+class MyApplicationListResponse(BaseModel):
+    """The caller's pending applications, then rejected results."""
+
+    items: list[MyApplicationResponse]
+
+
 class AdmissionResponse(BaseModel):
     """`admitted` carries `fellowship`; `pending_approval` carries `application`."""
 
