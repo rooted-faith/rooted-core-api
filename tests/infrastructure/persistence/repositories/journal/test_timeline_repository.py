@@ -329,3 +329,18 @@ async def test_records_created_at_the_same_instant_on_one_day_fall_back_to_id_or
     pages = [await _list(repository, seed, user_id=seed.bob, record_date=DAY_3, page=page, page_size=1) for page in range(2)]
 
     assert [records[0].id for records, _ in pages] == sorted([first, second], reverse=True)
+
+
+@pytest.mark.asyncio
+async def test_range_read_returns_every_owned_record_inside_inclusive_bounds_in_timeline_order(db_session) -> None:
+    seed = await _seed(db_session)
+    repository = JournalTimelineRepository(db_session)
+    common = {"locale_id": seed.locale_id, "locale_code": LOCALE_CODE}
+
+    everything, _ = await _list(repository, seed)
+    assert await repository.list_for_user_in_range(user_id=seed.alice, from_date=DAY_1, to_date=DAY_2, **common) == everything
+
+    # Written on DAY_3 about DAY_1: record dates decide membership.
+    assert await repository.list_for_user_in_range(user_id=seed.alice, from_date=DAY_3, to_date=DAY_3, **common) == []
+    day_1 = await repository.list_for_user_in_range(user_id=seed.alice, from_date=DAY_1, to_date=DAY_1, **common)
+    assert [record.id for record in day_1] == [seed.ids["diary_day1_backdated"], seed.ids["response_day1"], seed.ids["diary_day1"]]

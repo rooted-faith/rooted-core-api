@@ -27,6 +27,7 @@ from portal.application.fellowship.fellowship_report_service import FellowshipRe
 from portal.application.fellowship.fellowship_service import FellowshipService
 from portal.application.journal.diary_service import DiaryService
 from portal.application.journal.personal_prayer_service import PersonalPrayerService
+from portal.application.journal.review_service import JourneyReviewService
 from portal.application.journal.timeline_service import JournalTimelineService
 from portal.application.push.push_service import PushService
 from portal.config import settings as app_settings
@@ -92,6 +93,13 @@ class AppContainer(containers.DeclarativeContainer):
     journal_timeline_repository = providers.Factory(JournalTimelineRepository, session=core.request_session)
     journal_timeline_service = providers.Factory(
         JournalTimelineService, timeline_repository=journal_timeline_repository, end_user_repository=end_user_repository
+    )
+    journey_review_service = providers.Factory(
+        JourneyReviewService,
+        timeline_repository=journal_timeline_repository,
+        prayer_repository=personal_prayer_repository,
+        end_user_repository=end_user_repository,
+        preferences_repository=preferences_repository,
     )
 
     device_repository = providers.Factory(DeviceRepository, session=core.request_session)

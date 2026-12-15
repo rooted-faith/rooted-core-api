@@ -16,6 +16,8 @@ from portal.domain.journal.constants import (
     JournalSource,
     PersonalPrayerStatus,
     PrayerEventKind,
+    PrayerProgressKind,
+    ReviewPeriod,
 )
 
 
@@ -145,3 +147,25 @@ class PersonalPrayerSummaryResponse(BaseModel):
 class PersonalPrayerPageResponse(PaginationBaseResponseModel):
     total_pages: int = Field(..., serialization_alias="totalPages")
     items: list[PersonalPrayerSummaryResponse] = Field(default_factory=list)
+
+
+class PrayerProgressResponse(BaseModel):
+    kind: PrayerProgressKind
+    id: UUID = Field(..., description="The prayer's id when kind is created, otherwise the event's id")
+    date: datetime.date
+    prayer_id: UUID = Field(..., serialization_alias="prayerId")
+    prayer_title: str = Field(..., serialization_alias="prayerTitle")
+    body: str | None = Field(default=None, description="Original prayer, followup text, or the optional explanation of a status change")
+    from_status: PersonalPrayerStatus | None = Field(default=None, serialization_alias="fromStatus", description="status_change only")
+    to_status: PersonalPrayerStatus | None = Field(default=None, serialization_alias="toStatus", description="status_change only")
+    created_at: datetime.datetime = Field(..., serialization_alias="createdAt")
+    updated_at: datetime.datetime = Field(..., serialization_alias="updatedAt")
+
+
+class JourneyReviewResponse(BaseModel):
+    period: ReviewPeriod
+    from_date: datetime.date = Field(..., serialization_alias="from")
+    to_date: datetime.date = Field(..., serialization_alias="to")
+    diaries: list[TimelineRecordResponse] = Field(default_factory=list)
+    devotion_responses: list[TimelineRecordResponse] = Field(default_factory=list, serialization_alias="devotionResponses")
+    prayer_progress: list[PrayerProgressResponse] = Field(default_factory=list, serialization_alias="prayerProgress")

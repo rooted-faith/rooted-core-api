@@ -46,6 +46,19 @@ class PrayerEventKind(StrEnum):
     RESTORE = "restore"
 
 
+class ReviewPeriod(StrEnum):
+    WEEK = "week"
+    MONTH = "month"
+
+
+class PrayerProgressKind(StrEnum):
+    """Journey review prayer progress; archive and restore are administration, not progress."""
+
+    CREATED = "created"
+    FOLLOWUP = PrayerEventKind.FOLLOWUP.value
+    STATUS_CHANGE = PrayerEventKind.STATUS_CHANGE.value
+
+
 class JournalErrorCode(StrEnum):
     INVALID_TIME_ZONE = "INVALID_TIME_ZONE"
     DIARY_TITLE_REQUIRED = "DIARY_TITLE_REQUIRED"

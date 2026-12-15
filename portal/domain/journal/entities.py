@@ -5,7 +5,7 @@ from uuid import UUID
 
 from pydantic import BaseModel
 
-from portal.domain.journal.constants import JournalSource, PersonalPrayerStatus, PrayerEventKind
+from portal.domain.journal.constants import JournalSource, PersonalPrayerStatus, PrayerEventKind, PrayerProgressKind
 
 
 class DiaryEntry(BaseModel):
@@ -82,3 +82,21 @@ class PersonalPrayerSummary(PersonalPrayer):
     last_activity_at: datetime
     followup_count: int
     latest_event: PrayerEvent | None = None
+
+
+class PrayerProgress(BaseModel):
+    """One Journey review item: a prayer's original creation, a followup, or a status change.
+
+    `id` is the prayer's id when `kind` is `created`, otherwise the event's id.
+    """
+
+    kind: PrayerProgressKind
+    id: UUID
+    date: date
+    prayer_id: UUID
+    prayer_title: str
+    body: str | None = None
+    from_status: PersonalPrayerStatus | None = None
+    to_status: PersonalPrayerStatus | None = None
+    created_at: datetime
+    updated_at: datetime

@@ -5,7 +5,7 @@ from uuid import UUID, uuid4
 
 import pytest
 
-from portal.domain.journal.constants import PersonalPrayerFilter, PersonalPrayerStatus, PrayerEventKind
+from portal.domain.journal.constants import PersonalPrayerFilter, PersonalPrayerStatus, PrayerEventKind, PrayerProgressKind
 from portal.infrastructure.persistence.repositories.journal.personal_prayer_repository import PersonalPrayerRepository
 from portal.libs.database import Session
 from tests.infrastructure.persistence.db import skip_unless_prayer_lifecycle
@@ -231,3 +231,62 @@ async def test_list_filters_by_status_and_archive_with_latest_activity_first(db_
     assert archived.is_archived
     assert archived.followup_count == 0
     assert archived.latest_event is not None and archived.latest_event.kind == PrayerEventKind.ARCHIVE
+
+
+@pytest.mark.asyncio
+async def test_progress_in_range_has_creation_followups_and_transitions_even_when_archived(db_session) -> None:
+    await _skip_if_tables_missing(db_session)
+    repository = PersonalPrayerRepository(db_session)
+    alice_id = await _insert_end_user(db_session)
+    bob_id = await _insert_end_user(db_session)
+    first_day, last_day = date(2026, 9, 6), date(2026, 9, 12)
+
+    prayer = await repository.create(user_id=alice_id, prayer_date=first_day, title="Family peace", body="Original")
+    # One test transaction shares now(); put the creation before its events, as separate requests would.
+    await db_session.execute("UPDATE journal.personal_prayers SET created_at = created_at - interval '1 hour' WHERE id = $1", prayer.id)
+    earlier = await repository.create(user_id=alice_id, prayer_date=first_day - timedelta(days=1), title="Earlier", body="Before the range")
+    followup = await repository.add_followup_for_user(user_id=alice_id, prayer_id=prayer.id, event_date=date(2026, 9, 8), body="We talked")
+    await repository.change_status_for_user(
+        user_id=alice_id, prayer_id=prayer.id, from_status=PersonalPrayerStatus.ONGOING, to_status=PersonalPrayerStatus.ANSWERED, event_date=last_day, body=None
+    )
+    late = await repository.add_followup_for_user(user_id=alice_id, prayer_id=earlier.id, event_date=last_day + timedelta(days=1), body="After the range")
+    await repository.archive_for_user(user_id=alice_id, prayer_id=prayer.id, event_date=last_day)
+    await repository.restore_for_user(user_id=alice_id, prayer_id=prayer.id, event_date=last_day)
+    await repository.archive_for_user(user_id=alice_id, prayer_id=prayer.id, event_date=last_day)
+    await repository.create(user_id=bob_id, prayer_date=first_day, title="Bob", body="Private")
+    assert followup is not None and late is not None
+
+    progress = await repository.list_progress_for_user(user_id=alice_id, from_date=first_day, to_date=last_day)
+
+    assert [(item.kind, item.date, item.body, item.prayer_id, item.prayer_title) for item in progress] == [
+        (PrayerProgressKind.STATUS_CHANGE, last_day, None, prayer.id, "Family peace"),
+        (PrayerProgressKind.FOLLOWUP, date(2026, 9, 8), "We talked", prayer.id, "Family peace"),
+        (PrayerProgressKind.CREATED, first_day, "Original", prayer.id, "Family peace"),
+    ]
+    transition, update, created = progress
+    assert (transition.from_status, transition.to_status) == (PersonalPrayerStatus.ONGOING, PersonalPrayerStatus.ANSWERED)
+    assert (update.id, update.created_at, update.from_status, update.to_status) == (followup.id, followup.created_at, None, None)
+    # The original never changes, so later prayer activity must not look like an edit of it.
+    assert (created.id, created.updated_at) == (prayer.id, created.created_at)
+
+
+@pytest.mark.asyncio
+async def test_progress_follows_write_order_and_reflects_followup_edits_and_deletions(db_session) -> None:
+    await _skip_if_tables_missing(db_session)
+    repository = PersonalPrayerRepository(db_session)
+    alice_id = await _insert_end_user(db_session)
+    prayer = await repository.create(user_id=alice_id, prayer_date=date(2026, 9, 1), title="Trip", body="Original")
+    # Flying west: the second followup is written later but on an earlier local date.
+    first = await repository.add_followup_for_user(user_id=alice_id, prayer_id=prayer.id, event_date=date(2026, 9, 10), body="Taipei")
+    second = await repository.add_followup_for_user(user_id=alice_id, prayer_id=prayer.id, event_date=date(2026, 9, 9), body="Toronto")
+    assert first is not None and second is not None
+    period = {"user_id": alice_id, "from_date": date(2026, 9, 6), "to_date": date(2026, 9, 12)}
+
+    assert [item.id for item in await repository.list_progress_for_user(**period)] == [second.id, first.id]
+
+    await repository.update_followup_for_user(user_id=alice_id, prayer_id=prayer.id, followup_id=first.id, body="Taipei, corrected")
+    await repository.delete_followup_for_user(user_id=alice_id, prayer_id=prayer.id, followup_id=second.id)
+    assert [(item.id, item.body) for item in await repository.list_progress_for_user(**period)] == [(first.id, "Taipei, corrected")]
+
+    await repository.delete_for_user(user_id=alice_id, prayer_id=prayer.id)
+    assert await repository.list_progress_for_user(**period) == []

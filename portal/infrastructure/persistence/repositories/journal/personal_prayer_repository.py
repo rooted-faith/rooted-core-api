@@ -9,8 +9,8 @@ from uuid import UUID, uuid7
 
 import sqlalchemy as sa
 
-from portal.domain.journal.constants import PersonalPrayerFilter, PersonalPrayerStatus, PrayerEventKind
-from portal.domain.journal.entities import PersonalPrayer, PersonalPrayerSummary, PrayerEvent
+from portal.domain.journal.constants import PersonalPrayerFilter, PersonalPrayerStatus, PrayerEventKind, PrayerProgressKind
+from portal.domain.journal.entities import PersonalPrayer, PersonalPrayerSummary, PrayerEvent, PrayerProgress
 from portal.libs.database import Session
 from portal.libs.database.execute_result import affected_rows
 from portal.models.journal import PersonalPrayer as PersonalPrayerRow
@@ -38,6 +38,7 @@ _EVENT_COLUMNS = (
     PrayerEventRow.created_at,
     PrayerEventRow.updated_at,
 )
+_PROGRESS_EVENT_KINDS = tuple(kind.value for kind in PrayerProgressKind if kind != PrayerProgressKind.CREATED)
 # Write order, not local `date`: a timezone change between two followups must not reorder them.
 _EVENT_ORDER = (PrayerEventRow.created_at.desc(), PrayerEventRow.id.desc())
 # now() is the transaction start, taken before waiting for the prayer lock; history must follow the order the writes won it.
@@ -170,6 +171,49 @@ class PersonalPrayerRepository:
             .fetch(as_model=PrayerEvent)
         )
         return events or []
+
+    async def list_progress_for_user(self, *, user_id: UUID, from_date: date, to_date: date) -> list[PrayerProgress]:
+        text = sa.Text()
+        created = (
+            sa.select(
+                sa.literal(PrayerProgressKind.CREATED.value, text).label("kind"),
+                PersonalPrayerRow.id.label("id"),
+                PersonalPrayerRow.date.label("date"),
+                PersonalPrayerRow.id.label("prayer_id"),
+                PersonalPrayerRow.title.label("prayer_title"),
+                PersonalPrayerRow.body.label("body"),
+                sa.cast(sa.null(), text).label("from_status"),
+                sa.cast(sa.null(), text).label("to_status"),
+                PersonalPrayerRow.created_at.label("created_at"),
+                # The prayer's own updated_at moves with status and archive changes; the original is never edited.
+                PersonalPrayerRow.created_at.label("updated_at"),
+            )
+            .where(PersonalPrayerRow.user_id == user_id)
+            .where(PersonalPrayerRow.date.between(from_date, to_date))
+        )
+        events = (
+            sa.select(
+                PrayerEventRow.kind,
+                PrayerEventRow.id,
+                PrayerEventRow.date,
+                PrayerEventRow.prayer_id,
+                PersonalPrayerRow.title,
+                PrayerEventRow.body,
+                PrayerEventRow.from_status,
+                PrayerEventRow.to_status,
+                PrayerEventRow.created_at,
+                PrayerEventRow.updated_at,
+            )
+            .join(PersonalPrayerRow, PersonalPrayerRow.id == PrayerEventRow.prayer_id)
+            .where(PersonalPrayerRow.user_id == user_id)
+            .where(PrayerEventRow.kind.in_(_PROGRESS_EVENT_KINDS))
+            .where(PrayerEventRow.date.between(from_date, to_date))
+        )
+        progress = sa.union_all(created, events).subquery("prayer_progress")
+        items = await (
+            self._session.select(*progress.c).select_from(progress).order_by(progress.c.created_at.desc(), progress.c.id.desc()).fetch(as_model=PrayerProgress)
+        )
+        return items or []
 
     async def add_followup_for_user(self, *, user_id: UUID, prayer_id: UUID, event_date: date, body: str) -> PrayerEvent | None:
         if await self.get_for_user(user_id=user_id, prayer_id=prayer_id) is None:

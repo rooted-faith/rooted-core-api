@@ -47,6 +47,10 @@ def _passage_ref(book_title, passage_start, passage_end):
     return sa.case((_part(passage_start, 1) != _part(passage_end, 1), sa.null()), (passage_start == passage_end, start), else_=start + end)
 
 
+def _timeline_order(timeline: sa.Subquery) -> list[sa.ColumnElement]:
+    return [timeline.c.date.desc(), timeline.c.created_at.desc(), timeline.c.id.desc()]
+
+
 class _DateRow(BaseModel):
     date: date
 
@@ -180,12 +184,25 @@ class JournalTimelineRepository:
         rows, total = await (
             self._session.select(*timeline.c)
             .select_from(timeline)
-            .order_by([timeline.c.date.desc(), timeline.c.created_at.desc(), timeline.c.id.desc()])
+            .order_by(_timeline_order(timeline))
             .limit(page_size)
             .offset(page * page_size)
             .fetchpages(as_model=_TimelineRow)
         )
         return [self._to_record(row) for row in rows or []], int(total or 0)
+
+    async def list_for_user_in_range(
+        self, *, user_id: UUID, from_date: date, to_date: date, locale_id: UUID | None, locale_code: str | None
+    ) -> list[TimelineRecord]:
+        timeline = self._timeline(user_id=user_id, source=None, record_date=None, text=None, locale_id=locale_id, locale_code=locale_code)
+        rows = await (
+            self._session.select(*timeline.c)
+            .select_from(timeline)
+            .where(timeline.c.date.between(from_date, to_date))
+            .order_by(_timeline_order(timeline))
+            .fetch(as_model=_TimelineRow)
+        )
+        return [self._to_record(row) for row in rows or []]
 
     async def get_for_user(
         self, *, user_id: UUID, source: JournalSource, record_id: UUID, locale_id: UUID | None, locale_code: str | None

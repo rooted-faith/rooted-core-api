@@ -5,7 +5,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, Field
 
-from portal.domain.journal.constants import JournalSource, PersonalPrayerStatus, PrayerEventKind
+from portal.domain.journal.constants import JournalSource, PersonalPrayerStatus, PrayerEventKind, PrayerProgressKind, ReviewPeriod
 
 
 class DiaryResult(BaseModel):
@@ -101,3 +101,25 @@ class PersonalPrayerPageResult(BaseModel):
     page_size: int
     total: int
     total_pages: int
+
+
+class PrayerProgressResult(BaseModel):
+    kind: PrayerProgressKind
+    id: UUID
+    date: date
+    prayer_id: UUID
+    prayer_title: str
+    body: str | None = None
+    from_status: PersonalPrayerStatus | None = None
+    to_status: PersonalPrayerStatus | None = None
+    created_at: datetime
+    updated_at: datetime
+
+
+class JourneyReviewResult(BaseModel):
+    period: ReviewPeriod
+    from_date: date
+    to_date: date
+    diaries: list[TimelineRecordResult] = Field(default_factory=list)
+    devotion_responses: list[TimelineRecordResult] = Field(default_factory=list)
+    prayer_progress: list[PrayerProgressResult] = Field(default_factory=list)

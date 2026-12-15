@@ -15,6 +15,7 @@ from portal.domain.journal.constants import (
     JournalSource,
     PersonalPrayerFilter,
     PersonalPrayerStatus,
+    ReviewPeriod,
 )
 
 
@@ -48,6 +49,11 @@ class TimelineDatesQuery(BaseModel):
     from_date: datetime.date
     to_date: datetime.date
     source: JournalSource | None = None
+
+
+class JourneyReviewQuery(BaseModel):
+    period: ReviewPeriod = ReviewPeriod.WEEK
+    date: datetime.date
 
 
 class CreatePersonalPrayerCommand(BaseModel):
