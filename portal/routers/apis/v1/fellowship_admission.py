@@ -1,7 +1,8 @@
 """Fellowship invitation and admission routes (ADR 0017 / ROO-125).
 
 `router` is mounted under `/fellowships` (Owner/Admin management of one Fellowship);
-`invitation_router` is mounted under `/fellowship-invitations` (invitee entry by token).
+`invitation_router` is mounted under `/fellowship-invitations` (invitee entry by token);
+`application_router` is mounted under `/fellowship-applications` (the applicant's own applications).
 """
 
 from typing import Optional
@@ -20,6 +21,7 @@ from portal.application.fellowship.mappers import (
     invitation_result_to_api,
     issue_invitation_to_command,
     join_by_invitation_to_command,
+    my_application_list_to_api,
 )
 from portal.container import Container
 from portal.exceptions.responses import UnauthorizedException
@@ -35,10 +37,12 @@ from portal.serializers.apis.v1.fellowship_admission import (
     InvitationResponse,
     IssueInvitationRequest,
     JoinByInvitationRequest,
+    MyApplicationListResponse,
 )
 
 router: AuthRouter = AuthRouter()
 invitation_router: AuthRouter = AuthRouter()
+application_router: AuthRouter = AuthRouter()
 
 
 def _auth_user_id():
@@ -173,3 +177,17 @@ async def reject_application(
 ) -> ApplicationResponse:
     result = await admission_service.reject_application(auth_user_id=_auth_user_id(), fellowship_id=fellowship_id, application_id=application_id)
     return application_result_to_api(result)
+
+
+@application_router.get(
+    "",
+    response_model=MyApplicationListResponse,
+    response_model_by_alias=True,
+    operation_id="list_my_fellowship_applications",
+    summary="List my latest Fellowship applications",
+)
+@inject
+async def list_my_applications(
+    admission_service: FellowshipAdmissionService = Depends(Provide[Container.fellowship_admission_service]),
+) -> MyApplicationListResponse:
+    return my_application_list_to_api(await admission_service.list_my_applications(auth_user_id=_auth_user_id()))

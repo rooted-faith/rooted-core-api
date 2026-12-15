@@ -8,13 +8,13 @@ from uuid import UUID
 import sqlalchemy as sa
 
 from portal.domain.fellowship.constants import ApplicationStatus, InvitationAdmissionPolicy
-from portal.domain.fellowship.entities import FellowshipApplication, FellowshipInvitation
+from portal.domain.fellowship.entities import FellowshipApplication, FellowshipApplicationSummary, FellowshipInvitation
 from portal.domain.fellowship.entities import FellowshipReentryRestriction as FellowshipReentryRestrictionEntity
 from portal.libs.database import Session
 from portal.models.app import AppUserPreferences
 from portal.models.fellowship import FellowshipApplication as FellowshipApplicationModel
+from portal.models.fellowship import FellowshipFellowship, FellowshipMembership, FellowshipReentryRestriction
 from portal.models.fellowship import FellowshipInvitation as FellowshipInvitationModel
-from portal.models.fellowship import FellowshipReentryRestriction
 
 _INVITATION_COLUMNS = (
     FellowshipInvitationModel.id,
@@ -149,6 +149,33 @@ class FellowshipAdmissionRepository:
             .where(status is not None, lambda: FellowshipApplicationModel.status == status.value)
             .order_by(FellowshipApplicationModel.created_at, FellowshipApplicationModel.id)
             .fetch(as_model=FellowshipApplication)
+        )
+        return rows or []
+
+    async def list_latest_applications_of_user(self, user_id: UUID) -> list[FellowshipApplicationSummary]:
+        settled_by_membership = sa.exists().where(
+            FellowshipMembership.fellowship_id == FellowshipApplicationModel.fellowship_id,
+            FellowshipMembership.user_id == FellowshipApplicationModel.user_id,
+            sa.or_(FellowshipMembership.is_deleted == False, FellowshipMembership.created_at > FellowshipApplicationModel.created_at),
+        )
+        rows = await (
+            self._session.select(
+                FellowshipApplicationModel.id,
+                FellowshipApplicationModel.fellowship_id,
+                FellowshipFellowship.name.label("fellowship_name"),
+                FellowshipApplicationModel.status,
+                FellowshipApplicationModel.created_at,
+                FellowshipApplicationModel.decided_at,
+            )
+            .select_from(FellowshipApplicationModel)
+            .join(FellowshipFellowship, FellowshipFellowship.id == FellowshipApplicationModel.fellowship_id)
+            .distinct(FellowshipApplicationModel.fellowship_id)
+            .where(FellowshipApplicationModel.user_id == user_id)
+            .where(FellowshipApplicationModel.is_deleted == False)
+            .where(FellowshipFellowship.is_deleted == False)
+            .where(~settled_by_membership)
+            .order_by(FellowshipApplicationModel.fellowship_id, FellowshipApplicationModel.created_at.desc(), FellowshipApplicationModel.id.desc())
+            .fetch(as_model=FellowshipApplicationSummary)
         )
         return rows or []
 

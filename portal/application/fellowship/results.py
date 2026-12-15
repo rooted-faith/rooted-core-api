@@ -158,6 +158,23 @@ class ApplicationListResult(BaseModel):
     items: list[ApplicationResult] = Field(default_factory=list)
 
 
+class MyApplicationResult(BaseModel):
+    """The caller's own latest application to one Fellowship."""
+
+    id: UUID
+    fellowship_id: UUID
+    fellowship_name: str
+    status: ApplicationStatus
+    created_at: datetime
+    decided_at: Optional[datetime] = None
+
+
+class MyApplicationListResult(BaseModel):
+    """The caller's pending applications, then rejected results; the latest change first in each."""
+
+    items: list[MyApplicationResult] = Field(default_factory=list)
+
+
 class AdmissionResult(BaseModel):
     """Outcome of accepting an invitation: admitted (with membership) or pending approval (with application)."""
 

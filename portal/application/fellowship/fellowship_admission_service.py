@@ -18,6 +18,8 @@ from portal.application.fellowship.results import (
     InvitationListResult,
     InvitationPreviewResult,
     InvitationResult,
+    MyApplicationListResult,
+    MyApplicationResult,
 )
 from portal.domain.app.ports import EndUserRepositoryPort
 from portal.domain.fellowship.constants import (
@@ -34,7 +36,7 @@ from portal.domain.fellowship.constants import (
     InvitationValidity,
     InvitationViewerState,
 )
-from portal.domain.fellowship.entities import FellowshipApplication, FellowshipInvitation, FellowshipMembership
+from portal.domain.fellowship.entities import FellowshipApplication, FellowshipApplicationSummary, FellowshipInvitation, FellowshipMembership
 from portal.domain.fellowship.notifications import FellowshipNotificationEvent, NotificationType
 from portal.domain.fellowship.ports import (
     FellowshipAdmissionRepositoryPort,
@@ -342,6 +344,17 @@ class FellowshipAdmissionService:
         parsed = self._parse_application_status(status)
         applications = await self._admission_repository.list_applications(fellowship_id=fellowship_id, status=parsed)
         return ApplicationListResult(items=[self._application_result(item) for item in applications])
+
+    @distributed_trace()
+    async def list_my_applications(self, *, auth_user_id: UUID) -> MyApplicationListResult:
+        """The caller's current application states; a later admitted or cancelled attempt hides an older rejection."""
+        user_id = await self._require_end_user_id(auth_user_id)
+        latest = await self._admission_repository.list_latest_applications_of_user(user_id)
+        visible: list[FellowshipApplicationSummary] = []
+        for status in (ApplicationStatus.PENDING, ApplicationStatus.REJECTED):
+            group = [item for item in latest if item.status == status]
+            visible.extend(sorted(group, key=lambda item: (item.decided_at or item.created_at, item.id), reverse=True))
+        return MyApplicationListResult(items=[MyApplicationResult.model_validate(item.model_dump()) for item in visible])
 
     async def _require_pending_application(self, *, fellowship_id: UUID, application_id: UUID) -> FellowshipApplication:
         application = await self._admission_repository.get_application(fellowship_id=fellowship_id, application_id=application_id)

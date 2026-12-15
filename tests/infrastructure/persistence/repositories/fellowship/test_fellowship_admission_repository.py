@@ -4,6 +4,7 @@ from datetime import UTC, datetime, timedelta
 from uuid import UUID, uuid4
 
 import pytest
+import pytest_asyncio
 
 from portal.application.fellowship.commands import IssueInvitationCommand, JoinByInvitationCommand
 from portal.application.fellowship.fellowship_admission_service import FellowshipAdmissionService
@@ -17,6 +18,11 @@ from tests.application.fellowship.test_fellowship_service import StubCapacitySet
 from tests.infrastructure.persistence.repositories.fellowship.test_fellowship_admission_concurrency import EndUsers
 
 START = datetime(2026, 11, 28, 12, 0, tzinfo=UTC)
+
+
+async def _skip_unless_application_table(session: Session) -> None:
+    if await session.fetchval("SELECT to_regclass('fellowship.application') IS NULL"):
+        pytest.skip("ROO-125 tables are not migrated yet (docs/migrations/roo-125-fellowship-invitations-checklist.md)")
 
 
 async def _end_user(session: Session, display_name: str) -> EndUser:
@@ -44,8 +50,7 @@ async def _fellowship(session: Session, owner: EndUser) -> UUID:
 
 @pytest.mark.asyncio
 async def test_invitation_and_application_round_trip_through_real_tables(db_session) -> None:
-    if await db_session.fetchval("SELECT to_regclass('fellowship.application') IS NULL"):
-        pytest.skip("ROO-125 tables are not migrated yet (docs/migrations/roo-125-fellowship-invitations-checklist.md)")
+    await _skip_unless_application_table(db_session)
     from tests.infrastructure.persistence.db import skip_unless_fellowship_description, skip_unless_invitation_management_revision, skip_unless_invitation_name
 
     await skip_unless_fellowship_description(db_session)
@@ -96,3 +101,109 @@ async def test_invitation_and_application_round_trip_through_real_tables(db_sess
     membership = await FellowshipRepository(db_session).get_membership(fellowship_id=fellowship_id, user_id=invitee.id)
     assert (membership.role.value, membership.covenant_accepted_at) == ("member", START + timedelta(minutes=1))
     assert await db_session.fetchval("SELECT usage_count FROM fellowship.invitation WHERE id = $1", approval.id) == 1
+
+
+async def _apply(session: Session, fellowship_id: UUID, applicant: EndUser, status: str, created_at: datetime, decided_at: datetime | None = None) -> UUID:
+    return await session.fetchval(
+        "INSERT INTO fellowship.application (fellowship_id, user_id, status, covenant_accepted_at, created_at, decided_at, created_by, updated_by)"
+        " VALUES ($1, $2, $3, $4, $4, $5, 'test', 'test') RETURNING id",
+        fellowship_id,
+        applicant.id,
+        status,
+        created_at,
+        decided_at,
+    )
+
+
+async def _membership(session: Session, fellowship_id: UUID, member: EndUser, *, created_at: datetime, ended: bool) -> None:
+    await session.fetchval(
+        "INSERT INTO fellowship.membership (fellowship_id, user_id, role, covenant_accepted_at, created_at, is_deleted, created_by, updated_by)"
+        " VALUES ($1, $2, 'member', $3, $3, $4, 'test', 'test') RETURNING id",
+        fellowship_id,
+        member.id,
+        created_at,
+        ended,
+    )
+
+
+@pytest_asyncio.fixture
+async def applicant_world(db_session):
+    await _skip_unless_application_table(db_session)
+    owner = await _end_user(db_session, "Owner")
+    applicant = await _end_user(db_session, "Grace")
+    return db_session, owner, applicant
+
+
+async def _latest(session: Session, applicant: EndUser) -> list[tuple[UUID, str]]:
+    return [(item.id, item.status.value) for item in await FellowshipAdmissionRepository(session).list_latest_applications_of_user(applicant.id)]
+
+
+@pytest.mark.asyncio
+async def test_latest_application_is_one_per_fellowship_and_only_the_callers(applicant_world) -> None:
+    session, owner, applicant = applicant_world
+    other = await _end_user(session, "Other")
+    first, second = await _fellowship(session, owner), await _fellowship(session, owner)
+    await _apply(session, first, applicant, "rejected", START, START + timedelta(hours=1))
+    reapplied = await _apply(session, first, applicant, "pending", START + timedelta(days=1))
+    rejected = await _apply(session, second, applicant, "rejected", START, START + timedelta(hours=1))
+    await _apply(session, first, other, "pending", START + timedelta(days=2))
+
+    items = await FellowshipAdmissionRepository(session).list_latest_applications_of_user(applicant.id)
+
+    assert {(item.id, item.fellowship_id, item.fellowship_name, item.status.value, item.created_at, item.decided_at) for item in items} == {
+        (reapplied, first, "Northside", "pending", START + timedelta(days=1), None),
+        (rejected, second, "Northside", "rejected", START, START + timedelta(hours=1)),
+    }
+
+
+@pytest.mark.asyncio
+async def test_a_cancelled_reapplication_does_not_bring_back_the_older_rejection(applicant_world) -> None:
+    session, owner, applicant = applicant_world
+    fellowship_id = await _fellowship(session, owner)
+    await _apply(session, fellowship_id, applicant, "rejected", START, START + timedelta(hours=1))
+    cancelled = await _apply(session, fellowship_id, applicant, "cancelled", START + timedelta(days=1), START + timedelta(days=2))
+
+    assert await _latest(session, applicant) == [(cancelled, "cancelled")]
+
+
+@pytest.mark.asyncio
+async def test_attempts_created_at_the_same_instant_resolve_to_the_highest_id(applicant_world) -> None:
+    session, owner, applicant = applicant_world
+    fellowship_id = await _fellowship(session, owner)
+    ids = [await _apply(session, fellowship_id, applicant, "rejected", START, START) for _ in range(3)]
+
+    assert await _latest(session, applicant) == [(max(ids), "rejected")]
+
+
+@pytest.mark.asyncio
+async def test_latest_application_skips_deleted_rows_and_dissolved_fellowships(applicant_world) -> None:
+    session, owner, applicant = applicant_world
+    kept, dissolved = await _fellowship(session, owner), await _fellowship(session, owner)
+    visible = await _apply(session, kept, applicant, "rejected", START, START)
+    deleted = await _apply(session, kept, applicant, "rejected", START + timedelta(days=1), START + timedelta(days=1))
+    await _apply(session, dissolved, applicant, "rejected", START, START)
+    await session.fetchval("UPDATE fellowship.application SET is_deleted = true WHERE id = $1 RETURNING id", deleted)
+    await FellowshipRepository(session).dissolve_fellowship(dissolved)
+
+    assert await _latest(session, applicant) == [(visible, "rejected")]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("ended", [False, True], ids=["active", "departed"])
+async def test_a_membership_that_began_after_the_rejection_supersedes_it(applicant_world, ended: bool) -> None:
+    session, owner, applicant = applicant_world
+    fellowship_id = await _fellowship(session, owner)
+    await _apply(session, fellowship_id, applicant, "rejected", START, START + timedelta(hours=1))
+    await _membership(session, fellowship_id, applicant, created_at=START + timedelta(days=1), ended=ended)
+
+    assert await _latest(session, applicant) == []
+
+
+@pytest.mark.asyncio
+async def test_a_former_member_rejected_on_reapplying_still_sees_the_result(applicant_world) -> None:
+    session, owner, applicant = applicant_world
+    fellowship_id = await _fellowship(session, owner)
+    await _membership(session, fellowship_id, applicant, created_at=START, ended=True)
+    rejected = await _apply(session, fellowship_id, applicant, "rejected", START + timedelta(days=1), START + timedelta(days=2))
+
+    assert await _latest(session, applicant) == [(rejected, "rejected")]

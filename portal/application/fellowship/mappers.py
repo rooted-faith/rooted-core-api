@@ -52,6 +52,7 @@ from portal.application.fellowship.results import (
     InvitationResult,
     MemberListResult,
     MemberResult,
+    MyApplicationListResult,
     MyCareRequestResult,
     NotificationPreferencesResult,
     OccurrenceListResult,
@@ -87,6 +88,8 @@ from portal.serializers.apis.v1.fellowship_admission import (
     InvitationResponse,
     IssueInvitationRequest,
     JoinByInvitationRequest,
+    MyApplicationListResponse,
+    MyApplicationResponse,
 )
 from portal.serializers.apis.v1.fellowship_care import (
     CareRecordListResponse,
@@ -189,6 +192,10 @@ def application_result_to_api(result: ApplicationResult) -> ApplicationResponse:
 
 def application_list_to_api(result: ApplicationListResult) -> ApplicationListResponse:
     return ApplicationListResponse(items=[application_result_to_api(item) for item in result.items])
+
+
+def my_application_list_to_api(result: MyApplicationListResult) -> MyApplicationListResponse:
+    return MyApplicationListResponse(items=[MyApplicationResponse.model_validate(item.model_dump()) for item in result.items])
 
 
 def admission_result_to_api(result: AdmissionResult) -> AdmissionResponse:

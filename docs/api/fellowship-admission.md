@@ -9,6 +9,7 @@ Every route needs a signed-in End user (`Authorization: Bearer …`). Responses 
 ## Rules
 
 - Only an **Owner** or **Admin** of the Fellowship can issue, list, or revoke invitations and list, approve, or reject applications. Group Leaders and Members cannot.
+- An applicant reads only their own latest applications, through [My applications](#my-applications-applicant). That route gives no access to the Owner/Admin routes.
 - An invitation targets **only a Fellowship**. It never picks a Group. Everyone admitted starts as an unassigned `member`.
 - Each invitation has its own `admissionPolicy`: `direct` (join right away) or `approval` (queue an application).
 - `validity` is `7d` (default), `30d`, or `permanent`. The server sets `expiresAt` from its own clock when the invitation is issued. `permanent` has `expiresAt: null`.
@@ -110,6 +111,43 @@ Response `200` — **Admission**:
 - Direct invitation: `{"outcome": "admitted", "fellowship": Fellowship, "application": null}`. `fellowship` is the usual Fellowship object from `GET /api/v1/fellowships/{id}` with `role: "member"`.
 - Approval invitation: `{"outcome": "pending_approval", "fellowship": null, "application": Application}`.
 
+## My applications (applicant)
+
+**ROO-322.** The caller's own current application states, for the Applied (`已申請`) view of My Fellowships. It works for a person who belongs to no Fellowship.
+
+```
+GET /api/v1/fellowship-applications
+```
+
+No parameters and no paging. Response `200`:
+
+```json
+{
+  "items": [
+    {
+      "id": "0193…",
+      "fellowshipId": "0193…",
+      "fellowshipName": "Northside",
+      "status": "pending",
+      "createdAt": "2026-12-15T12:00:00Z",
+      "decidedAt": null
+    }
+  ]
+}
+```
+
+- `id` identifies this **attempt**; applying again creates a new `id`. `fellowshipId` appears at most once in the list.
+- `status` is `pending` or `rejected` only. `decidedAt` is the rejection time, and `null` while pending.
+- **Latest attempt only.** Each Fellowship is represented by the caller's newest attempt. When that attempt is approved or cancelled, the Fellowship is absent; an older rejection never comes back.
+- **Memberships are not here.** A Fellowship the caller belongs to is in `GET /api/v1/fellowships`, which is unchanged, and never in this list. A rejection from before a membership also stays absent after that membership ends.
+- A dissolved Fellowship is absent.
+- **Order:** pending first, newest `createdAt` first; then rejected, newest `decidedAt` first. Ties are broken by `id`, highest first.
+- A rejected result does not expire. Reading it does not remove it.
+- Nothing to show is `{"items": []}`, not an error. The only refusal is `401`: not signed in, or the credential has no End user.
+- The response never has other applicants, the reviewer, member lists, or invitation data.
+
+**Notification consumers.** The only id in an `application.decided` push is `fellowshipId` ([fellowship-notifications.md](fellowship-notifications.md)) and is not proof of the current state. Look that id up in both lists: present in `GET /api/v1/fellowships` means the caller is a member; present here means show this item's `status`, which may be a newer `pending` attempt; absent from both means there is no current state to show.
+
 ## Application routes (Owner/Admin)
 
 **Application**:
@@ -140,7 +178,7 @@ POST /api/v1/fellowships/{fellowshipId}/applications/{applicationId}/reject
 
 ## Errors
 
-The usual error envelope: `{"detail": "…", "error_code": "…"}`. Every refusal below is a deliberate state answer, not a network failure. The App must show it instead of an empty or retry screen.
+The usual error envelope: `{"detail": "…", "error_code": "…"}`. Every refusal below is a deliberate state answer, not a network failure. The App must show it instead of an empty or retry screen. Not being signed in, or a credential with no End user, is the usual `401` on every route and follows the normal sign-in handling.
 
 | Status | `error_code` | When |
 | --- | --- | --- |

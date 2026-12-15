@@ -21,6 +21,7 @@ from portal.domain.fellowship.constants import (
 from portal.domain.fellowship.entities import (
     Fellowship,
     FellowshipApplication,
+    FellowshipApplicationSummary,
     FellowshipCareRequest,
     FellowshipCareTracking,
     FellowshipGroup,
@@ -112,6 +113,14 @@ class FellowshipAdmissionRepositoryPort(Protocol):
     async def get_pending_application(self, *, fellowship_id: UUID, user_id: UUID) -> Optional[FellowshipApplication]: ...
 
     async def list_applications(self, *, fellowship_id: UUID, status: Optional[ApplicationStatus]) -> list[FellowshipApplication]: ...
+
+    async def list_latest_applications_of_user(self, user_id: UUID) -> list[FellowshipApplicationSummary]:
+        """The person's newest attempt at each existing Fellowship, in any status.
+
+        Leaves out a Fellowship they belong to, and attempts older than any membership there,
+        so leaving never brings back a result that admission already settled.
+        """
+        ...
 
     async def decide_application(
         self, *, application_id: UUID, status: ApplicationStatus, decided_at: datetime, decided_by_user_id: Optional[UUID]
