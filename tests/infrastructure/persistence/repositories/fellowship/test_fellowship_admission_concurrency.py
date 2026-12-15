@@ -12,13 +12,14 @@ import pytest_asyncio
 
 from portal.application.fellowship.commands import JoinByInvitationCommand
 from portal.application.fellowship.fellowship_admission_service import FellowshipAdmissionService
+from portal.application.fellowship.fellowship_service import FellowshipService
 from portal.domain.app.entities import EndUser
-from portal.domain.fellowship.constants import FellowshipErrorCode
+from portal.domain.fellowship.constants import FellowshipErrorCode, MembershipEndReason
 from portal.exceptions.responses import ApiBaseException
 from portal.infrastructure.persistence.repositories.fellowship.fellowship_admission_repository import FellowshipAdmissionRepository
 from portal.infrastructure.persistence.repositories.fellowship.fellowship_repository import FellowshipRepository
 from portal.libs.database import Session
-from tests.application.fellowship.test_fellowship_service import StubCapacitySettings
+from tests.application.fellowship.test_fellowship_service import StubCapacitySettings, StubPrimaryStore
 from tests.infrastructure.persistence.db import (
     open_session_or_skip,
     skip_unless_application_dismissal,
@@ -178,6 +179,29 @@ def my_applications(applicant: EndUser):
         return [(item.id, item.status.value) for item in (await service.list_my_applications(auth_user_id=applicant.auth_user_id)).items]
 
     return call
+
+
+async def is_listed_member(committed: Committed, person: EndUser) -> bool:
+    """Whether `GET /fellowships` lists the Fellowship for this person, read on its own connection."""
+    session = await open_session_or_skip()
+    service = FellowshipService(
+        end_user_repository=EndUsers(committed.end_users),
+        fellowship_repository=FellowshipRepository(session),
+        capacity_settings=StubCapacitySettings(max_active_members=50),
+        primary_fellowship_store=StubPrimaryStore(),
+    )
+    try:
+        return committed.fellowship_id in [item.id for item in (await service.list_fellowships(auth_user_id=person.auth_user_id)).items]
+    finally:
+        await session.close()
+
+
+async def decision_target(committed: Committed, person: EndUser):
+    """What a tapped decision push resolves to: applications are read first, and a membership wins."""
+    applications = await as_request(committed, 50, my_applications(person))
+    if await is_listed_member(committed, person):
+        return "member"
+    return applications[0] if applications else None
 
 
 async def active_member_count(committed: Committed) -> int:
@@ -597,3 +621,46 @@ async def test_direct_admission_increments_usage_once_under_retry(committed) -> 
 
     assert sorted(outcomes) == sorted(["admitted", FellowshipErrorCode.ALREADY_MEMBER.value])
     assert await committed.session.fetchval("SELECT usage_count FROM fellowship.invitation WHERE id = $1", invitation_id) == 1
+
+
+@pytest.mark.asyncio
+async def test_a_decision_push_resolves_to_the_stored_state_through_the_whole_lifecycle(committed) -> None:
+    owner, applicant, rejected_id = await rejected_applicant(committed)
+    stranger = await committed.end_user()
+    assert await decision_target(committed, applicant) == (rejected_id, "rejected")
+    assert await decision_target(committed, stranger) is None
+
+    await as_request(committed, 50, dismiss(applicant, rejected_id))
+    assert await decision_target(committed, applicant) is None
+
+    withdrawn_id = await reapply(committed, owner, applicant)
+    assert await decision_target(committed, applicant) == (withdrawn_id, "pending")
+    await as_request(committed, 50, withdraw(applicant, withdrawn_id))
+    assert await decision_target(committed, applicant) is None
+
+    approved_id = await reapply(committed, owner, applicant)
+    await as_request(committed, 50, approve(owner, committed.fellowship_id, approved_id))
+    assert await decision_target(committed, applicant) == "member"
+
+    membership = await FellowshipRepository(committed.session).get_membership(fellowship_id=committed.fellowship_id, user_id=applicant.id)
+    await FellowshipRepository(committed.session).end_membership(membership_id=membership.id, reason=MembershipEndReason.LEFT)
+    await committed.session.commit()
+    assert await decision_target(committed, applicant) is None
+
+    again_id = await reapply(committed, owner, applicant)
+    assert await decision_target(committed, applicant) == (again_id, "pending")
+    await FellowshipRepository(committed.session).dissolve_fellowship(committed.fellowship_id)
+    await committed.session.commit()
+    assert await decision_target(committed, applicant) is None
+    assert await decision_target(committed, owner) is None
+
+
+@pytest.mark.asyncio
+async def test_an_approval_between_the_two_reads_is_never_lost_when_applications_are_read_first(committed) -> None:
+    owner, applicant, application_id = await pending_applicant(committed)
+    await skip_unless_application_dismissal(committed.session)
+
+    assert await as_request(committed, 50, my_applications(applicant)) == [(application_id, "pending")]
+    assert await as_request(committed, 50, approve(owner, committed.fellowship_id, application_id)) == "approved"
+
+    assert await is_listed_member(committed, applicant)

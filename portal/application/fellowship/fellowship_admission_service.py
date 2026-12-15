@@ -410,7 +410,11 @@ class FellowshipAdmissionService:
         # Only a pending application is decided, so a retried decision is refused and never notifies twice.
         self._notifications.publish(
             FellowshipNotificationEvent(
-                type=NotificationType.APPLICATION_DECIDED, fellowship_id=application.fellowship_id, subject_user_id=application.user_id, approved=approved
+                type=NotificationType.APPLICATION_DECIDED,
+                fellowship_id=application.fellowship_id,
+                subject_user_id=application.user_id,
+                approved=approved,
+                application_id=None if approved else application.id,
             )
         )
 

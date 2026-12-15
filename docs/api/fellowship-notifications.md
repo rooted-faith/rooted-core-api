@@ -87,7 +87,7 @@ Delivery resolves recipients from current state after the change commits, then a
 | `type` | Category | Recipients | Opens (`destination`) |
 | --- | --- | --- | --- |
 | `application.submitted` | `applications` | Owners and Admins | `applications` |
-| `application.decided` | — (not gated) | The applicant | `fellowship` |
+| `application.decided` | — (not gated) | The applicant | Approved: `fellowship`. Rejected: `my_applications` |
 | `member.group_changed` | `group_and_role_changes` | The member who moved | `fellowship` |
 | `member.role_changed` | `group_and_role_changes` | The member whose role changed | `fellowship` |
 | `group.awaiting_leader` | `awaiting_group_leader` | Owners and Admins | `group` |
@@ -112,7 +112,8 @@ FCM data values are strings. Every push carries `type`, `fellowshipId`, and `des
 | `destination` | Extra keys |
 | --- | --- |
 | `fellowship` | — |
-| `applications` | — |
+| `applications` | — (Owners and Admins: applications to review) |
+| `my_applications` | `applicationId` (the applicant's own rejected attempt) |
 | `group` | `groupId` |
 | `publication` | `publicationId` |
 | `gathering` | `publicationId`, optional `occurrenceDate` (`YYYY-MM-DD`, for one Regular-gathering occurrence) |
@@ -124,8 +125,66 @@ FCM data values are strings. Every push carries `type`, `fellowshipId`, and `des
 
 - **Ids only.** No names, titles, bodies, or care details in the data.
 - **Care is generic.** `care.requested` carries no requester id, and its title/body must not say who asked or why. The manager opens the care list, where access is checked again.
-- **Access is rechecked on open.** The App loads the destination through the normal routes. If the person has left, lost a role, or the item was withdrawn or hidden, the App shows the usual not-accessible state.
+- **Access is rechecked on open.** The App loads the destination through the normal routes. If the person has left, lost a role, or the item was withdrawn or hidden, the App shows the usual not-accessible state. Application decisions have their own rules: [Opening an application decision](#opening-an-application-decision).
+- **Unknown destinations.** A new `destination` may appear later. An App that does not know one opens the Fellowship as `fellowship` does.
 - **Stored Notification.** The delivery ticket stores the `type` value as `push.notification.category`.
+
+### Opening an application decision
+
+**ROO-326.** A decision push can be opened long after it was sent. It says which Fellowship, and for a rejected application which attempt, the decision was about. It never says what is true now.
+
+```json
+{ "type": "application.decided", "fellowshipId": "0193…", "destination": "fellowship" }
+{ "type": "application.decided", "fellowshipId": "0193…", "destination": "my_applications", "applicationId": "0195…" }
+```
+
+The first is an approval, the second a rejection. `destination` only picks the screen to fall back to. It is not proof that the outcome still holds.
+
+**Resolve it with two reads, in this order:**
+
+1. `GET /api/v1/fellowship-applications` ([My applications](fellowship-admission.md#my-applications-applicant))
+2. `GET /api/v1/fellowships`
+
+Read applications first. Approval moves a Fellowship from the first list to the second, so in this order an approval that lands between the reads is still seen. In the other order it could be missing from both. If either read fails, show a failure, not "nothing here".
+
+Then match on `fellowshipId`. The first row that fits wins, whatever the push said:
+
+| Current state | Open |
+| --- | --- |
+| In `GET /fellowships` | That Fellowship |
+| In `GET /fellowship-applications` | Applied, at that item, with that item's `status` |
+| In neither, `destination` is `my_applications` | Applied, with nothing highlighted |
+| In neither, `destination` is `fellowship` | The usual not-accessible state |
+
+"In neither" has no reason attached: the server does not tell a dismissed result from a withdrawn application, an ended membership, or a dissolved Fellowship. Two results of that are intended:
+
+- A rejection push opens Applied even when the Fellowship was dissolved. Applied lists only the caller's own current items, so nothing protected shows.
+- A rejection push sent before ROO-326 whose result was dismissed opens the not-accessible state, as it did before, because that push does not say it was a rejection.
+
+What that gives for each case:
+
+| Since the decision, the applicant… | Result |
+| --- | --- |
+| Did nothing | Approved: the Fellowship. Rejected: the rejected result |
+| Applied again | The new `pending` attempt, or its newer result |
+| Dismissed the result | In neither list; it stays dismissed |
+| Withdrew a newer application | In neither list; the older rejection does not come back |
+| Was admitted, by approval or a direct invitation | The Fellowship |
+| Left or was removed | In neither list, until they apply again |
+| Any of these, then the Fellowship was dissolved | In neither list |
+
+- **`applicationId` is the attempt the push was about.** When the matching item has a different `id`, the push is about an older attempt: show the item, not the push's outcome. Never look up or rebuild a result from `applicationId` alone.
+- **Only the signed-in person's data.** Both reads answer for the caller. A push opened under another account finds nothing that belongs to the recipient.
+
+**Compatibility.**
+
+| Push | App | Result |
+| --- | --- | --- |
+| Sent before ROO-326: always `destination: "fellowship"`, no `applicationId`, for both outcomes | New | The same two reads. `fellowshipId` is enough. In neither list, the outcome is unknown, so the not-accessible state is shown |
+| Rejected, sent after ROO-326 | Old (does not know `my_applications`) | Falls back to `fellowship`, exactly as a rejection push opened before |
+| Approved, sent after ROO-326 | Any | Unchanged data |
+
+The schema does not change, so there is no migration, and the server can be deployed before the App.
 
 ## Delivery
 
@@ -136,7 +195,7 @@ Code: `portal/application/fellowship/fellowship_notification_dispatcher.py` (who
 | `type` | Sent when | Not sent when |
 | --- | --- | --- |
 | `application.submitted` | Someone joins through an approval invitation | They join directly |
-| `application.decided` | An Owner/Admin approves or declines | The decision is retried (it is refused with `FELLOWSHIP_APPLICATION_NOT_PENDING`) |
+| `application.decided` | An Owner/Admin approves or declines | The decision is retried (it is refused with `FELLOWSHIP_APPLICATION_NOT_PENDING`); the applicant withdraws or dismisses |
 | `member.group_changed` | A member is assigned, moved, or taken out of a Group, or released by a Group archive; a manager leading a new Group | The member is already in that Group |
 | `member.role_changed` | A role changes, including a new Group's first leader and the new Owner after a transfer | The role is already that role |
 | `group.awaiting_leader` | Account deletion leaves an operating Group without a Group Leader | A leader was appointed, or the Group archived, before delivery |

@@ -148,7 +148,7 @@ No parameters and no paging. Response `200`:
 - Nothing to show is `{"items": []}`, not an error. The only refusal is `401`: not signed in, or the credential has no End user.
 - The response never has other applicants, the reviewer, member lists, or invitation data.
 
-**Notification consumers.** The only id in an `application.decided` push is `fellowshipId` ([fellowship-notifications.md](fellowship-notifications.md)) and is not proof of the current state. Look that id up in both lists: present in `GET /api/v1/fellowships` means the caller is a member; present here means show this item's `status`, which may be a newer `pending` attempt; absent from both means there is no current state to show.
+**Notification consumers.** An `application.decided` push is not proof of the current state. Resolve it with this list and `GET /api/v1/fellowships`, as described in [Opening an application decision](fellowship-notifications.md#opening-an-application-decision).
 
 ### Withdraw a pending application
 

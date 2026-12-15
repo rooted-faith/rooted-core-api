@@ -267,6 +267,26 @@ def test_awaiting_leader_reaches_managers_only_while_the_group_still_has_no_lead
     assert notification_recipients(_event(NotificationType.GROUP_AWAITING_LEADER, group_id=archived.id), [owner], groups=[archived]) == []
 
 
+def test_an_approval_opens_the_fellowship_and_a_rejection_opens_the_applicants_own_attempt() -> None:
+    application_id = uuid4()
+
+    assert _event(NotificationType.APPLICATION_DECIDED, approved=True).push_data() == {
+        "type": "application.decided",
+        "fellowshipId": str(FELLOWSHIP_ID),
+        "destination": "fellowship",
+    }
+    assert _event(NotificationType.APPLICATION_DECIDED, approved=False, application_id=application_id).push_data() == {
+        "type": "application.decided",
+        "fellowshipId": str(FELLOWSHIP_ID),
+        "destination": "my_applications",
+        "applicationId": str(application_id),
+    }
+    with pytest.raises(ValueError):
+        _event(NotificationType.APPLICATION_DECIDED, approved=False).push_data()
+    with pytest.raises(ValueError):
+        _event(NotificationType.APPLICATION_SUBMITTED, application_id=application_id).push_data()
+
+
 def test_the_event_builds_the_push_data_for_its_destination() -> None:
     publication_id = uuid4()
     event = _event(NotificationType.GATHERING_CANCELLED, actor_user_id=uuid4(), publication_id=publication_id, occurrence_date=date(2026, 12, 6))

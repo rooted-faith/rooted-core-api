@@ -74,7 +74,7 @@ class ArchivingGroups(StubGroupRepository):
 
 class RestrictingAdmission(StubAdmissionRepository):
     def __init__(self, groups: StubGroupRepository):
-        super().__init__()
+        super().__init__(groups.fellowships)
         self.groups = groups
         self.rows: dict[tuple[UUID, UUID], FellowshipReentryRestriction] = {}
 
