@@ -1,8 +1,16 @@
 """Mappers between Private Journal API serializers and application commands/results."""
 
 from portal.application.journal.commands import CreateDiaryCommand, UpdateDiaryCommand
-from portal.application.journal.results import DiaryPageResult, DiaryResult
-from portal.serializers.apis.v1.journal import CreateDiaryRequest, DiaryPageResponse, DiaryResponse, UpdateDiaryRequest
+from portal.application.journal.results import DiaryPageResult, DiaryResult, TimelineDatesResult, TimelinePageResult, TimelineRecordResult
+from portal.serializers.apis.v1.journal import (
+    CreateDiaryRequest,
+    DiaryPageResponse,
+    DiaryResponse,
+    TimelineDatesResponse,
+    TimelinePageResponse,
+    TimelineRecordResponse,
+    UpdateDiaryRequest,
+)
 
 
 def create_diary_to_command(request: CreateDiaryRequest) -> CreateDiaryCommand:
@@ -21,3 +29,21 @@ def diary_page_to_api(result: DiaryPageResult) -> DiaryPageResponse:
     return DiaryPageResponse(
         items=[diary_to_api(item) for item in result.items], page=result.page, page_size=result.page_size, total=result.total, total_pages=result.total_pages
     )
+
+
+def timeline_record_to_api(result: TimelineRecordResult) -> TimelineRecordResponse:
+    return TimelineRecordResponse.model_validate(result.model_dump())
+
+
+def timeline_page_to_api(result: TimelinePageResult) -> TimelinePageResponse:
+    return TimelinePageResponse(
+        items=[timeline_record_to_api(item) for item in result.items],
+        page=result.page,
+        page_size=result.page_size,
+        total=result.total,
+        total_pages=result.total_pages,
+    )
+
+
+def timeline_dates_to_api(result: TimelineDatesResult) -> TimelineDatesResponse:
+    return TimelineDatesResponse(from_date=result.from_date, to_date=result.to_date, dates=result.dates)

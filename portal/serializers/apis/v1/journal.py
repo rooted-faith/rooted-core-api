@@ -6,7 +6,7 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from portal.application.common.query_models import PaginationBaseResponseModel
-from portal.domain.journal.constants import DIARY_BODY_MAX_LENGTH, DIARY_TITLE_MAX_LENGTH
+from portal.domain.journal.constants import DIARY_BODY_MAX_LENGTH, DIARY_TITLE_MAX_LENGTH, JournalSource
 
 
 class CreateDiaryRequest(BaseModel):
@@ -43,3 +43,33 @@ class DiaryResponse(BaseModel):
 class DiaryPageResponse(PaginationBaseResponseModel):
     total_pages: int = Field(..., serialization_alias="totalPages")
     items: list[DiaryResponse] = Field(default_factory=list)
+
+
+class TimelinePassageResponse(BaseModel):
+    start: str
+    end: str
+    ref: str | None = None
+
+
+class TimelineRecordResponse(BaseModel):
+    source: JournalSource
+    id: UUID
+    date: datetime.date
+    title: str | None = None
+    body: str | None = None
+    reflects: list[str] | None = None
+    reflect_prompts: list[str] | None = Field(default=None, serialization_alias="reflectPrompts")
+    passage: TimelinePassageResponse | None = None
+    created_at: datetime.datetime = Field(..., serialization_alias="createdAt")
+    updated_at: datetime.datetime = Field(..., serialization_alias="updatedAt")
+
+
+class TimelinePageResponse(PaginationBaseResponseModel):
+    total_pages: int = Field(..., serialization_alias="totalPages")
+    items: list[TimelineRecordResponse] = Field(default_factory=list)
+
+
+class TimelineDatesResponse(BaseModel):
+    from_date: datetime.date = Field(..., serialization_alias="from")
+    to_date: datetime.date = Field(..., serialization_alias="to")
+    dates: list[datetime.date] = Field(default_factory=list)

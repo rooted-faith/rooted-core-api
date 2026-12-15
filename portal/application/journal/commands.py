@@ -4,7 +4,14 @@ import datetime
 
 from pydantic import BaseModel, Field
 
-from portal.domain.journal.constants import DIARY_PAGE_SIZE_DEFAULT, DIARY_PAGE_SIZE_MAX
+from portal.domain.journal.constants import (
+    DIARY_PAGE_SIZE_DEFAULT,
+    DIARY_PAGE_SIZE_MAX,
+    TIMELINE_PAGE_SIZE_DEFAULT,
+    TIMELINE_PAGE_SIZE_MAX,
+    TIMELINE_QUERY_MAX_LENGTH,
+    JournalSource,
+)
 
 
 class CreateDiaryCommand(BaseModel):
@@ -23,3 +30,17 @@ class UpdateDiaryCommand(BaseModel):
 class DiaryListQuery(BaseModel):
     page: int = Field(default=0, ge=0)
     page_size: int = Field(default=DIARY_PAGE_SIZE_DEFAULT, ge=1, le=DIARY_PAGE_SIZE_MAX)
+
+
+class TimelineQuery(BaseModel):
+    page: int = Field(default=0, ge=0)
+    page_size: int = Field(default=TIMELINE_PAGE_SIZE_DEFAULT, ge=1, le=TIMELINE_PAGE_SIZE_MAX)
+    source: JournalSource | None = None
+    date: datetime.date | None = None
+    text: str | None = Field(default=None, max_length=TIMELINE_QUERY_MAX_LENGTH)
+
+
+class TimelineDatesQuery(BaseModel):
+    from_date: datetime.date
+    to_date: datetime.date
+    source: JournalSource | None = None
