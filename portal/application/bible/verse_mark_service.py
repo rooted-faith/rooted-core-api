@@ -10,7 +10,7 @@ from portal.domain.app.ports import EndUserRepositoryPort
 from portal.domain.bible.constants import MARK_RESTORE_WINDOW, MARK_UNDO_WINDOW, BibleErrorCode, HighlightColor, VerseMarkKind
 from portal.domain.bible.ports import BibleRepositoryPort, VerseMarkRepositoryPort
 from portal.exceptions.responses import ConflictErrorException, NotFoundException, UnauthorizedException
-from portal.libs.tracing.distributed_trace import distributed_trace
+from portal.libs.decorators.sentry_tracer import distributed_trace
 
 
 class VerseMarkService:
