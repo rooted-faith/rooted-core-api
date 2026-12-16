@@ -17,7 +17,7 @@ from portal.domain.fellowship.entities import FellowshipMember, FellowshipNotifi
 from portal.domain.fellowship.notifications import eligible_categories
 from portal.domain.fellowship.ports import FellowshipGroupRepositoryPort, FellowshipNotificationPreferenceRepositoryPort, FellowshipRepositoryPort
 from portal.exceptions.responses import BadRequestException, ForbiddenException, NotFoundException, UnauthorizedException
-from portal.libs.tracing.distributed_trace import distributed_trace
+from portal.libs.decorators.sentry_tracer import distributed_trace
 
 
 class FellowshipNotificationPreferenceService:

@@ -15,7 +15,7 @@ from portal.domain.system.entities import Setting
 from portal.exceptions.responses import BadRequestException, ConflictErrorException, NotFoundException
 from portal.infrastructure.cache.setting_cache import SettingCache
 from portal.infrastructure.persistence.repositories.system.setting_repository import SettingRepository
-from portal.libs.tracing.distributed_trace import distributed_trace
+from portal.libs.decorators.sentry_tracer import distributed_trace
 
 
 class SettingService:

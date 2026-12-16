@@ -12,7 +12,7 @@ from portal.domain.app.ports import EndUserRepositoryPort, PreferencesRepository
 from portal.domain.auth.ports import UserRepositoryPort
 from portal.domain.bible.ports import BibleRepositoryPort
 from portal.exceptions.responses import ApiBaseException, BadRequestException
-from portal.libs.tracing.distributed_trace import distributed_trace
+from portal.libs.decorators.sentry_tracer import distributed_trace
 from portal.providers.password_provider import PasswordProvider
 
 

@@ -7,10 +7,13 @@ from; emails, passcodes, and credentials are also masked wherever they appear in
 """
 
 import re
+import traceback
+from collections.abc import Iterable, Iterator
 from typing import Any
 
 from sentry_sdk.consts import SPANDATA
 from sentry_sdk.scrubber import DEFAULT_DENYLIST, DEFAULT_PII_DENYLIST
+from sentry_sdk.utils import safe_str
 
 FILTERED = "[Filtered]"
 WITHHELD_MESSAGE = "Message withheld: it may contain private data"
@@ -26,6 +29,7 @@ _VERBATIM_KEYS = frozenset(
         "parent_span_id",
         "platform",
         "release",
+        "sample_rand",
         "sdk",
         "server_name",
         "span_id",
@@ -50,7 +54,7 @@ _VALUE_QUOTING_MODULES = ("sqlalchemy", "asyncpg", "pydantic", "pydantic_core", 
 # Code that handles content behind the Privacy wall or shared inside a Fellowship.
 _PRIVATE_CONTENT_MODULE = re.compile(r"^portal\..*(?:journal|devotion|fellowship)")
 # Where `sentry_tracer` records the text of an error raised inside a span.
-_SPAN_ERROR_KEYS = frozenset({"Exception", "error"})
+_SPAN_ERROR_KEY = "Exception"
 
 # Every repetition is bounded or anchored: these run on the event loop over text an End user may control.
 _TEXT_RULES: tuple[tuple[re.Pattern[str], str], ...] = (
@@ -87,6 +91,34 @@ def scrub_text(text: str) -> str:
     return text
 
 
+def safe_exception_text(error: BaseException) -> str:
+    """
+    The text of an error for a span, or a fixed summary when it may quote private content.
+
+    Callers count too: private code may have passed its content to the function that failed.
+    """
+    chain = list(_exception_chain(error))
+    frames = [*traceback.walk_stack(None), *(entry for link in chain for entry in traceback.walk_tb(link.__traceback__))]
+    if _may_quote_private_content((type(link).__module__ for link in chain), (frame.f_globals.get("__name__") for frame, _line in frames)):
+        return WITHHELD_MESSAGE
+    return safe_str(error)
+
+
+def _exception_chain(error: BaseException) -> Iterator[BaseException]:
+    """The error and everything behind it, even a suppressed context, whose text it may still repeat."""
+    seen: set[int] = set()
+    pending: list[BaseException | None] = [error]
+    while pending:
+        current = pending.pop()
+        if current is None or id(current) in seen:
+            continue
+        seen.add(id(current))
+        yield current
+        pending += [current.__cause__, current.__context__]
+        if isinstance(current, BaseExceptionGroup):
+            pending += current.exceptions
+
+
 def scrub_event(event: dict[str, Any]) -> dict[str, Any]:
     """Scrub one serialized error or transaction event in place and return it."""
     # SDK annotations mirror the original structure, including parts removed below.
@@ -108,13 +140,14 @@ def scrub_event(event: dict[str, Any]) -> dict[str, Any]:
 
     for frame in _frames(event):
         frame.pop("vars", None)
-    if _may_quote_private_content(event):
-        for exception in _values(event, "exception"):
+    exceptions = _values(event, "exception")
+    if _may_quote_private_content((exception.get("module") for exception in exceptions), (frame.get("module") for frame in _frames(event))):
+        for exception in exceptions:
             exception["value"] = WITHHELD_MESSAGE
     for span in event.get("spans") or []:
         data = span.get("data") or {}
-        if _PRIVATE_CONTENT_MODULE.search(data.get(SPANDATA.CODE_NAMESPACE) or ""):
-            data.update({key: WITHHELD_MESSAGE for key in _SPAN_ERROR_KEYS & data.keys()})
+        if _SPAN_ERROR_KEY in data and _PRIVATE_CONTENT_MODULE.search(data.get(SPANDATA.CODE_NAMESPACE) or ""):
+            data[_SPAN_ERROR_KEY] = WITHHELD_MESSAGE
     return _scrub(event)
 
 
@@ -142,10 +175,10 @@ def _scrub_request(request: dict[str, Any]) -> dict[str, Any]:
     return kept
 
 
-def _may_quote_private_content(event: dict[str, Any]) -> bool:
+def _may_quote_private_content(error_modules: Iterable[str | None], frame_modules: Iterable[str | None]) -> bool:
     """One such error taints the whole chain: wrappers commonly repeat the text of their cause."""
-    quotes_values = any((exception.get("module") or "").startswith(_VALUE_QUOTING_MODULES) for exception in _values(event, "exception"))
-    return quotes_values or any(_PRIVATE_CONTENT_MODULE.search(frame.get("module") or "") for frame in _frames(event))
+    quotes_values = any((module or "").startswith(_VALUE_QUOTING_MODULES) for module in error_modules)
+    return quotes_values or any(_PRIVATE_CONTENT_MODULE.search(module or "") for module in frame_modules)
 
 
 def _values(event: dict[str, Any], key: str) -> list[dict[str, Any]]:

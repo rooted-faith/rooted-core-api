@@ -13,7 +13,7 @@ from portal.domain.journal.constants import JournalErrorCode
 from portal.domain.journal.entities import DiaryEntry
 from portal.domain.journal.ports import DiaryRepositoryPort
 from portal.exceptions.responses import BadRequestException, NotFoundException, UnauthorizedException
-from portal.libs.tracing.distributed_trace import distributed_trace
+from portal.libs.decorators.sentry_tracer import distributed_trace
 
 
 class DiaryService:

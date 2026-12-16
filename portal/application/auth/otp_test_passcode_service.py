@@ -11,8 +11,8 @@ from portal.domain.auth.constants import OTP_TEST_ENVIRONMENTS, OTP_TEST_FIREBAS
 from portal.domain.auth.entities import OtpChallenge
 from portal.domain.auth.otp_test_policy import OtpTestPolicy
 from portal.domain.auth.ports import OtpTestPolicyPort, OtpTokenPort
+from portal.libs.decorators.sentry_tracer import distributed_trace
 from portal.libs.logger import logger
-from portal.libs.tracing.distributed_trace import distributed_trace
 
 _DEFAULT_TEST_PASSCODE = "123456"
 _SIX_ASCII_DIGITS = re.compile(r"[0-9]{6}")

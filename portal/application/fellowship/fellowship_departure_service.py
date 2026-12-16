@@ -20,7 +20,7 @@ from portal.domain.fellowship.ports import (
     PrimaryFellowshipStorePort,
 )
 from portal.exceptions.responses import ConflictErrorException, ForbiddenException, NotFoundException, UnauthorizedException
-from portal.libs.tracing.distributed_trace import distributed_trace
+from portal.libs.decorators.sentry_tracer import distributed_trace
 
 
 class FellowshipDepartureService:

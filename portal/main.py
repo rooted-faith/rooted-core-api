@@ -19,7 +19,8 @@ from sentry_sdk.scrubber import EventScrubber
 from portal.apps import get_main_application
 from portal.config import settings
 from portal.libs.sentry.error_events import before_send_error
-from portal.libs.sentry.scrubbing import SENSITIVE_KEYS
+from portal.libs.sentry.scrubbing import SENSITIVE_KEYS, scrub_event
+from portal.libs.sentry.tracing import build_traces_sampler, trace_propagation_targets
 
 __all__ = ["app"]
 
@@ -36,15 +37,15 @@ def setup_tracing() -> None:
     sentry_sdk.init(
         dsn=settings.SENTRY_URL,
         integrations=[AsyncPGIntegration(), FastApiIntegration(), HttpxIntegration(), RedisIntegration(), SqlalchemyIntegration()],
-        traces_sample_rate=1.0,
-        profiles_sample_rate=1.0,
+        traces_sampler=build_traces_sampler(settings.SENTRY_TRACES_SAMPLE_RATE),
+        trace_propagation_targets=trace_propagation_targets(settings.sentry_trace_propagation_origins),
         environment=settings.ENV.upper(),
-        enable_tracing=True,
         # Frame variables can hold passcodes, credentials, and the test allowlist (ADR 0016).
         include_local_variables=False,
         event_scrubber=EventScrubber(denylist=sorted(SENSITIVE_KEYS)),
         max_request_body_size="never",
         before_send=before_send_error,
+        before_send_transaction=lambda event, _hint: scrub_event(event),
     )
 
 

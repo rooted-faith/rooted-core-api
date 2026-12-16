@@ -10,7 +10,7 @@ from portal.domain.journal.constants import TIMELINE_DATES_MAX_DAYS, JournalErro
 from portal.domain.journal.entities import TimelineRecord
 from portal.domain.journal.ports import JournalTimelineRepositoryPort
 from portal.exceptions.responses import BadRequestException, NotFoundException, UnauthorizedException
-from portal.libs.tracing.distributed_trace import distributed_trace
+from portal.libs.decorators.sentry_tracer import distributed_trace
 
 
 class JournalTimelineService:

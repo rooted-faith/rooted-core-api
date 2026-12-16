@@ -69,9 +69,9 @@ class Api:
         return event
 
 
-@pytest_asyncio.fixture(params=[None, 1.0], ids=["tracing-off", "tracing-on"])
+@pytest_asyncio.fixture(params=[0.0, 1.0], ids=["tracing-off", "tracing-on"])
 async def api(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[Api]:
-    transport = start_sentry(monkeypatch, traces_sample_rate=request.param, enable_tracing=None, profiles_sample_rate=None)
+    transport = start_sentry(monkeypatch, traces_sample_rate=request.param)
     api = Api(transport)
     async with api.client:
         yield api
@@ -269,11 +269,17 @@ async def test_errors_that_quote_stored_values_keep_only_their_types(api: Api) -
     assert JOURNAL_TEXT not in json.dumps(event)
 
 
+def define_in_journal_code(source: str, **names: Any) -> dict[str, Any]:
+    """Run `source` as if it were part of a journal module, with the private text available as `TEXT`."""
+    scope: dict[str, Any] = {"__name__": "portal.application.journal.diary_service", "TEXT": JOURNAL_TEXT, **names}
+    importlib.import_module(scope["__name__"])  # The policy matches module names, so a rename must fail here.
+    exec(source, scope)  # noqa: S102
+    return scope
+
+
 @pytest.mark.asyncio
 async def test_errors_raised_by_journal_code_keep_only_their_types(api: Api) -> None:
-    scope: dict[str, Any] = {"__name__": "portal.application.journal.diary_service", "TEXT": JOURNAL_TEXT}
-    importlib.import_module(scope["__name__"])  # The policy matches module names, so a rename must fail here.
-    exec("async def save_diary():\n    raise RuntimeError(f'cannot index {TEXT}')", scope)  # noqa: S102
+    scope = define_in_journal_code("async def save_diary():\n    raise RuntimeError(f'cannot index {TEXT}')")
 
     response = await api.client.post(api.route("/v1/_diary", scope["save_diary"]))
 

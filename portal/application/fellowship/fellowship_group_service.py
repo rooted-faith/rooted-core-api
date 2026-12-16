@@ -42,7 +42,7 @@ from portal.domain.fellowship.ports import (
     NullFellowshipNotificationPublisher,
 )
 from portal.exceptions.responses import BadRequestException, ConflictErrorException, ForbiddenException, NotFoundException, UnauthorizedException
-from portal.libs.tracing.distributed_trace import distributed_trace
+from portal.libs.decorators.sentry_tracer import distributed_trace
 
 _ASSIGNABLE_ROLES = frozenset({FellowshipRole.ADMIN, FellowshipRole.GROUP_LEADER, FellowshipRole.MEMBER})
 

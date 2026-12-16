@@ -28,7 +28,7 @@ from portal.domain.devotion.constants import DevotionErrorCode, DevotionStatus
 from portal.domain.devotion.entities import AnonymousDailyLesson, DailyLesson, Devotion, EncounterStreak, LessonNote, Passage, ScheduledDailyLesson
 from portal.domain.devotion.ports import DevotionRepositoryPort
 from portal.exceptions.responses import BadRequestException, ConflictErrorException, NotFoundException, UnauthorizedException
-from portal.libs.tracing.distributed_trace import distributed_trace
+from portal.libs.decorators.sentry_tracer import distributed_trace
 
 
 class DevotionService:

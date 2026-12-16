@@ -7,7 +7,7 @@ from uuid import UUID
 
 from portal.application.auth.results import UserDetail, UserSensitive
 from portal.domain.auth.ports import UserRepositoryPort
-from portal.libs.tracing.distributed_trace import distributed_trace
+from portal.libs.decorators.sentry_tracer import distributed_trace
 
 
 class UserReadService:

@@ -17,7 +17,7 @@ from portal.domain.auth.entities import OtpChallenge
 from portal.domain.auth.ports import OtpDeliveryError, OtpMailerPort, OtpTokenPort, UserRepositoryPort
 from portal.exceptions.responses import ApiBaseException, TooManyRequestsException, UnauthorizedException
 from portal.libs.contexts.request_context import get_resolved_locale_code
-from portal.libs.tracing.distributed_trace import distributed_trace
+from portal.libs.decorators.sentry_tracer import distributed_trace
 
 _OTP_ACK_MESSAGES = {
     OtpDeliveryMode.EMAIL: "If the email is valid, a passcode has been sent",

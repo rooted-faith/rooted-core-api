@@ -141,6 +141,6 @@ rooted-core-api/
 
 ### Tracing
 
-- Use OpenTelemetry for tracing
-- Every function in handlers and providers should use the `@distributed_trace` decorator
+- Use Sentry for tracing (configuration: `docs/operations/sentry.md`)
+- Every function in handlers and providers should use the `@distributed_trace` decorator from `portal.libs.decorators.sentry_tracer`
 

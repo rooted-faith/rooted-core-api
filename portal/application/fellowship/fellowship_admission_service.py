@@ -55,7 +55,7 @@ from portal.exceptions.responses import (
     NotFoundException,
     UnauthorizedException,
 )
-from portal.libs.tracing.distributed_trace import distributed_trace
+from portal.libs.decorators.sentry_tracer import distributed_trace
 
 
 def _new_token() -> str:

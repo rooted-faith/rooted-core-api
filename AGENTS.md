@@ -253,7 +253,7 @@ See ADR 0003.
 
 ### Tracing
 
-Use `@distributed_trace()` from `portal.libs.tracing.distributed_trace` on application services.
+Use `@distributed_trace()` from `portal.libs.decorators.sentry_tracer` on application services. It adds a Sentry span to the current request trace, and only runs the function when there is no trace. Configuration and privacy rules: `docs/operations/sentry.md`.
 
 ### Database session
 

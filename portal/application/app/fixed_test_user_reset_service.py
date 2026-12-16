@@ -21,7 +21,7 @@ from portal.domain.app.ports import FirebaseProjectValidatorPort, FixedTestUserR
 from portal.domain.auth.constants import OTP_TEST_ENVIRONMENTS, OTP_TEST_FIREBASE_PROJECT_ID
 from portal.domain.auth.ports import OtpTokenPort
 from portal.domain.bible.ports import BibleRepositoryPort
-from portal.libs.tracing.distributed_trace import distributed_trace
+from portal.libs.decorators.sentry_tracer import distributed_trace
 
 
 class FixedTestUserResetError(Exception):
