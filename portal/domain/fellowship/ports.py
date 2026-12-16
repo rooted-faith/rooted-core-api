@@ -31,6 +31,7 @@ from portal.domain.fellowship.entities import (
     FellowshipMembershipSummary,
     FellowshipNotificationPreference,
     FellowshipReentryRestriction,
+    FellowshipRelation,
     FellowshipReport,
     FellowshipReportRecord,
     Gathering,
@@ -124,6 +125,13 @@ class FellowshipAdmissionRepositoryPort(Protocol):
         Leaves out a Fellowship they belong to, and attempts older than any membership there,
         so leaving never brings back a result that admission already settled.
         Includes a dismissed attempt, so that hiding it cannot uncover an older one.
+        """
+        ...
+
+    async def get_relation(self, *, fellowship_id: UUID, user_id: UUID) -> FellowshipRelation:
+        """The person's newest membership (ended ones included) and newest application, read together.
+
+        Also answers for a dissolved Fellowship; an unknown one gives a relation with neither.
         """
         ...
 

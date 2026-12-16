@@ -13,7 +13,7 @@ import pytest_asyncio
 from portal.application.fellowship.commands import JoinByInvitationCommand
 from portal.application.fellowship.fellowship_admission_service import FellowshipAdmissionService
 from portal.domain.app.entities import EndUser
-from portal.domain.fellowship.constants import FellowshipErrorCode
+from portal.domain.fellowship.constants import FellowshipErrorCode, MembershipEndReason
 from portal.exceptions.responses import ApiBaseException
 from portal.infrastructure.persistence.repositories.fellowship.fellowship_admission_repository import FellowshipAdmissionRepository
 from portal.infrastructure.persistence.repositories.fellowship.fellowship_repository import FellowshipRepository
@@ -178,6 +178,16 @@ def my_applications(applicant: EndUser):
         return [(item.id, item.status.value) for item in (await service.list_my_applications(auth_user_id=applicant.auth_user_id)).items]
 
     return call
+
+
+async def decision_target(committed: Committed, person: EndUser) -> tuple[str, UUID | None]:
+    """What a tapped decision push resolves to, read on its own connection."""
+
+    async def call(service):
+        result = await service.get_my_status(auth_user_id=person.auth_user_id, fellowship_id=committed.fellowship_id)
+        return result.status.value, result.application_id
+
+    return await as_request(committed, 50, call)
 
 
 async def active_member_count(committed: Committed) -> int:
@@ -597,3 +607,36 @@ async def test_direct_admission_increments_usage_once_under_retry(committed) -> 
 
     assert sorted(outcomes) == sorted(["admitted", FellowshipErrorCode.ALREADY_MEMBER.value])
     assert await committed.session.fetchval("SELECT usage_count FROM fellowship.invitation WHERE id = $1", invitation_id) == 1
+
+
+@pytest.mark.asyncio
+async def test_a_decision_push_resolves_to_the_stored_state_through_the_whole_lifecycle(committed) -> None:
+    owner, applicant, rejected_id = await rejected_applicant(committed)
+    stranger = await committed.end_user()
+    assert await decision_target(committed, applicant) == ("rejected", rejected_id)
+    assert await decision_target(committed, stranger) == ("unavailable", None)
+
+    await as_request(committed, 50, dismiss(applicant, rejected_id))
+    assert await decision_target(committed, applicant) == ("dismissed", None)
+
+    withdrawn_id = await reapply(committed, owner, applicant)
+    assert await decision_target(committed, applicant) == ("pending", withdrawn_id)
+    await as_request(committed, 50, withdraw(applicant, withdrawn_id))
+    assert await decision_target(committed, applicant) == ("withdrawn", None)
+
+    approved_id = await reapply(committed, owner, applicant)
+    await as_request(committed, 50, approve(owner, committed.fellowship_id, approved_id))
+    assert await decision_target(committed, applicant) == ("member", None)
+
+    membership = await FellowshipRepository(committed.session).get_membership(fellowship_id=committed.fellowship_id, user_id=applicant.id)
+    await FellowshipRepository(committed.session).end_membership(membership_id=membership.id, reason=MembershipEndReason.LEFT)
+    await committed.session.commit()
+    assert await decision_target(committed, applicant) == ("membership_ended", None)
+
+    again_id = await reapply(committed, owner, applicant)
+    assert await decision_target(committed, applicant) == ("pending", again_id)
+    await FellowshipRepository(committed.session).dissolve_fellowship(committed.fellowship_id)
+    await committed.session.commit()
+    assert await decision_target(committed, applicant) == ("dissolved", None)
+    assert await decision_target(committed, owner) == ("dissolved", None)
+    assert await decision_target(committed, stranger) == ("unavailable", None)

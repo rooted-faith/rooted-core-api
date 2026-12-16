@@ -15,6 +15,7 @@ from portal.domain.fellowship.constants import (
     DirectoryScope,
     FellowshipDiscoverability,
     FellowshipRole,
+    FellowshipStanding,
     GatheringDestinationMode,
     GatheringFormat,
     GatheringSchedule,
@@ -173,6 +174,14 @@ class MyApplicationListResult(BaseModel):
     """The caller's pending applications, then rejected results; the latest change first in each."""
 
     items: list[MyApplicationResult] = Field(default_factory=list)
+
+
+class MyFellowshipStatusResult(BaseModel):
+    """What one Fellowship is to the caller now; `application_id` only for a pending or rejected attempt."""
+
+    fellowship_id: UUID
+    status: FellowshipStanding
+    application_id: Optional[UUID] = None
 
 
 class AdmissionResult(BaseModel):

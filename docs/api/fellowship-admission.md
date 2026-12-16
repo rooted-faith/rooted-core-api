@@ -9,7 +9,7 @@ Every route needs a signed-in End user (`Authorization: Bearer …`). Responses 
 ## Rules
 
 - Only an **Owner** or **Admin** of the Fellowship can issue, list, or revoke invitations and list, approve, or reject applications. Group Leaders and Members cannot.
-- An applicant reads only their own latest applications, withdraws only their own pending one, and dismisses only their own rejected result, through [My applications](#my-applications-applicant). Those routes give no access to the Owner/Admin routes.
+- An applicant reads only their own latest applications and their own status in one Fellowship, withdraws only their own pending one, and dismisses only their own rejected result, through [My applications](#my-applications-applicant). Those routes give no access to the Owner/Admin routes.
 - An invitation targets **only a Fellowship**. It never picks a Group. Everyone admitted starts as an unassigned `member`.
 - Each invitation has its own `admissionPolicy`: `direct` (join right away) or `approval` (queue an application).
 - `validity` is `7d` (default), `30d`, or `permanent`. The server sets `expiresAt` from its own clock when the invitation is issued. `permanent` has `expiresAt: null`.
@@ -148,7 +148,38 @@ No parameters and no paging. Response `200`:
 - Nothing to show is `{"items": []}`, not an error. The only refusal is `401`: not signed in, or the credential has no End user.
 - The response never has other applicants, the reviewer, member lists, or invitation data.
 
-**Notification consumers.** The only id in an `application.decided` push is `fellowshipId` ([fellowship-notifications.md](fellowship-notifications.md)) and is not proof of the current state. Look that id up in both lists: present in `GET /api/v1/fellowships` means the caller is a member; present here means show this item's `status`, which may be a newer `pending` attempt; absent from both means there is no current state to show.
+**Notification consumers.** An `application.decided` push is not proof of the current state. Resolve it with [My status](#my-status-in-one-fellowship), as described in [Opening an application decision](fellowship-notifications.md#opening-an-application-decision).
+
+### My status in one Fellowship
+
+**ROO-326.** What one Fellowship is to the caller now, with the reason when there is nothing to open.
+
+```
+GET /api/v1/fellowships/{fellowshipId}/my-status
+```
+
+Response `200`:
+
+```json
+{ "fellowshipId": "0193…", "status": "rejected", "applicationId": "0195…" }
+```
+
+| `status` | Meaning |
+| --- | --- |
+| `member` | The caller is a member |
+| `pending` | Their latest application waits for a decision |
+| `rejected` | Their latest application was rejected and is still in their list |
+| `dismissed` | It was rejected and they removed the result |
+| `withdrawn` | They withdrew their latest application |
+| `membership_ended` | They were a member and are not now |
+| `dissolved` | The Fellowship was dissolved, and they had applied or been a member |
+| `unavailable` | None of these, or no such Fellowship |
+
+- **The latest event wins.** A newer application replaces an ended membership, and a membership replaces an older application. An older rejection never comes back.
+- `applicationId` is set only for `pending` and `rejected`. It is the `id` in the list above.
+- **Removal is not named.** Leaving and being removed both give `membership_ended`.
+- **No probing.** A caller with no relation gets `unavailable` for a real, dissolved, or unknown Fellowship alike. The answer never has the Fellowship's name, the reviewer, or other people.
+- The only refusals are `401` and, for an id that is not a UUID, `422`. An App should treat a `status` it does not know as `unavailable`.
 
 ### Withdraw a pending application
 

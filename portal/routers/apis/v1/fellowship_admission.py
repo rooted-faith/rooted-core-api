@@ -1,6 +1,6 @@
 """Fellowship invitation and admission routes (ADR 0017 / ROO-125).
 
-`router` is mounted under `/fellowships` (Owner/Admin management of one Fellowship);
+`router` is mounted under `/fellowships` (Owner/Admin management of one Fellowship, and the caller's own status there);
 `invitation_router` is mounted under `/fellowship-invitations` (invitee entry by token);
 `application_router` is mounted under `/fellowship-applications` (the applicant's own applications).
 """
@@ -22,6 +22,7 @@ from portal.application.fellowship.mappers import (
     issue_invitation_to_command,
     join_by_invitation_to_command,
     my_application_list_to_api,
+    my_fellowship_status_to_api,
 )
 from portal.container import Container
 from portal.exceptions.responses import UnauthorizedException
@@ -38,6 +39,7 @@ from portal.serializers.apis.v1.fellowship_admission import (
     IssueInvitationRequest,
     JoinByInvitationRequest,
     MyApplicationListResponse,
+    MyFellowshipStatusResponse,
 )
 
 router: AuthRouter = AuthRouter()
@@ -177,6 +179,20 @@ async def reject_application(
 ) -> ApplicationResponse:
     result = await admission_service.reject_application(auth_user_id=_auth_user_id(), fellowship_id=fellowship_id, application_id=application_id)
     return application_result_to_api(result)
+
+
+@router.get(
+    "/{fellowship_id}/my-status",
+    response_model=MyFellowshipStatusResponse,
+    response_model_by_alias=True,
+    operation_id="get_my_fellowship_status",
+    summary="Get what one Fellowship is to me now",
+)
+@inject
+async def get_my_fellowship_status(
+    fellowship_id: UUID, admission_service: FellowshipAdmissionService = Depends(Provide[Container.fellowship_admission_service])
+) -> MyFellowshipStatusResponse:
+    return my_fellowship_status_to_api(await admission_service.get_my_status(auth_user_id=_auth_user_id(), fellowship_id=fellowship_id))
 
 
 @application_router.get(

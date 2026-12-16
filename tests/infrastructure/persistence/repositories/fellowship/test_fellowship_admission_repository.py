@@ -243,3 +243,60 @@ async def test_only_a_rejected_attempt_can_be_marked_dismissed(applicant_world, 
 
     with pytest.raises(CheckViolationError):
         await session.fetchval("UPDATE fellowship.application SET applicant_dismissed_at = now() WHERE id = $1 RETURNING id", application_id)
+
+
+async def _standing(session: Session, fellowship_id: UUID, person: EndUser) -> tuple[str, UUID | None]:
+    relation = await FellowshipAdmissionRepository(session).get_relation(fellowship_id=fellowship_id, user_id=person.id)
+    return relation.standing.value, relation.current_application_id
+
+
+@pytest.mark.asyncio
+async def test_relation_reads_only_the_named_person_and_fellowship(applicant_world) -> None:
+    session, owner, applicant = applicant_world
+    other = await _end_user(session, "Other")
+    first, second = await _fellowship(session, owner), await _fellowship(session, owner)
+    rejected = await _apply(session, first, applicant, "rejected", START, START)
+    await _apply(session, second, applicant, "pending", START + timedelta(days=1))
+    await _apply(session, first, other, "pending", START + timedelta(days=2))
+
+    assert await _standing(session, first, applicant) == ("rejected", rejected)
+    assert await _standing(session, first, owner) == ("member", None)
+    assert await _standing(session, second, other) == ("unavailable", None)
+    assert await _standing(session, uuid4(), applicant) == ("unavailable", None)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("ended, standing", [(False, "member"), (True, "membership_ended")])
+async def test_a_direct_admission_after_a_rejection_decides_the_standing_even_once_it_ended(applicant_world, ended: bool, standing: str) -> None:
+    session, owner, applicant = applicant_world
+    fellowship_id = await _fellowship(session, owner)
+    await _apply(session, fellowship_id, applicant, "rejected", START, START + timedelta(hours=1))
+    await _membership(session, fellowship_id, applicant, created_at=START + timedelta(days=1), ended=ended)
+
+    assert await _standing(session, fellowship_id, applicant) == (standing, None)
+
+
+@pytest.mark.asyncio
+async def test_the_standing_uses_the_newest_membership_and_the_newest_attempt(applicant_world) -> None:
+    session, owner, applicant = applicant_world
+    fellowship_id = await _fellowship(session, owner)
+    await _membership(session, fellowship_id, applicant, created_at=START, ended=True)
+    await _membership(session, fellowship_id, applicant, created_at=START + timedelta(days=2), ended=True)
+    await _apply(session, fellowship_id, applicant, "rejected", START + timedelta(days=1), START + timedelta(days=1))
+    assert await _standing(session, fellowship_id, applicant) == ("membership_ended", None)
+
+    latest = await _apply(session, fellowship_id, applicant, "rejected", START + timedelta(days=3), START + timedelta(days=3))
+    assert await _standing(session, fellowship_id, applicant) == ("rejected", latest)
+
+    await _membership(session, fellowship_id, applicant, created_at=START + timedelta(days=4), ended=False)
+    assert await _standing(session, fellowship_id, applicant) == ("member", None)
+
+
+@pytest.mark.asyncio
+async def test_a_deleted_attempt_leaves_no_relation(applicant_world) -> None:
+    session, owner, applicant = applicant_world
+    fellowship_id = await _fellowship(session, owner)
+    deleted = await _apply(session, fellowship_id, applicant, "rejected", START, START)
+    await session.fetchval("UPDATE fellowship.application SET is_deleted = true WHERE id = $1 RETURNING id", deleted)
+
+    assert await _standing(session, fellowship_id, applicant) == ("unavailable", None)

@@ -15,6 +15,7 @@ from portal.domain.fellowship.constants import (
     CommentStatus,
     FellowshipDiscoverability,
     FellowshipRole,
+    FellowshipStanding,
     GatheringDestinationMode,
     GatheringFormat,
     GatheringSchedule,
@@ -152,6 +153,46 @@ class FellowshipApplicationSummary(BaseModel):
     created_at: datetime
     decided_at: Optional[datetime] = None
     applicant_dismissed_at: Optional[datetime] = Field(default=None, description="When the applicant removed this rejected result from their own view")
+
+
+class FellowshipRelation(BaseModel):
+    """One person's newest membership and newest application at one Fellowship, which may be dissolved."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    user_id: UUID
+    fellowship_is_dissolved: bool = False
+    membership_began_at: Optional[datetime] = None
+    membership_is_active: bool = False
+    application_id: Optional[UUID] = None
+    application_status: Optional[ApplicationStatus] = None
+    application_created_at: Optional[datetime] = None
+    application_decided_by_user_id: Optional[UUID] = None
+    application_dismissed_at: Optional[datetime] = None
+
+    @property
+    def standing(self) -> FellowshipStanding:
+        """The latest event wins, so an older result never comes back."""
+        has_membership = self.membership_began_at is not None
+        if not has_membership and self.application_id is None:
+            return FellowshipStanding.UNAVAILABLE
+        if self.fellowship_is_dissolved:
+            return FellowshipStanding.DISSOLVED
+        if self.membership_is_active:
+            return FellowshipStanding.MEMBER
+        if self.application_id is not None and not (has_membership and self.membership_began_at > self.application_created_at):
+            if self.application_status == ApplicationStatus.PENDING:
+                return FellowshipStanding.PENDING
+            if self.application_status == ApplicationStatus.REJECTED:
+                return FellowshipStanding.REJECTED if self.application_dismissed_at is None else FellowshipStanding.DISMISSED
+            if self.application_status == ApplicationStatus.CANCELLED and self.application_decided_by_user_id == self.user_id:
+                return FellowshipStanding.WITHDRAWN
+        return FellowshipStanding.MEMBERSHIP_ENDED if has_membership else FellowshipStanding.UNAVAILABLE
+
+    @property
+    def current_application_id(self) -> Optional[UUID]:
+        """The attempt the applicant still sees in their own list; None when the standing is not about one."""
+        return self.application_id if self.standing in (FellowshipStanding.PENDING, FellowshipStanding.REJECTED) else None
 
 
 class FellowshipGroup(BaseModel):

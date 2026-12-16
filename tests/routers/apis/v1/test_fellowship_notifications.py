@@ -26,7 +26,13 @@ from portal.libs.contexts.user_context import UserContext
 from portal.routers.apis.v1 import fellowship_care as care_router_module
 from portal.routers.apis.v1 import fellowship_notification_preferences as preferences_router_module
 from portal.routers.apis.v1 import user as user_router_module
-from portal.routers.apis.v1.fellowship_admission import approve_application, reject_application
+from portal.routers.apis.v1.fellowship_admission import (
+    approve_application,
+    dismiss_application_result,
+    get_my_fellowship_status,
+    reject_application,
+    withdraw_application,
+)
 from portal.routers.apis.v1.fellowship_care import submit_care_request
 from portal.routers.apis.v1.fellowship_notification_preferences import update_notification_preferences
 from portal.routers.apis.v1.user import delete_account
@@ -180,6 +186,21 @@ class World(PrayerWorld):
         handler = approve_application if approve else reject_application
         await handler(fellowship_id=self.fellowship_id, application_id=UUID(application_id), admission_service=self.admissions)
 
+    async def dismiss(self, applicant: EndUser, application_id: str) -> None:
+        self.act_as(applicant)
+        await dismiss_application_result(application_id=UUID(application_id), admission_service=self.admissions)
+
+    async def withdraw(self, applicant: EndUser, application_id: str) -> None:
+        self.act_as(applicant)
+        await withdraw_application(application_id=UUID(application_id), admission_service=self.admissions)
+
+    async def current_state(self, person: EndUser, data: dict) -> tuple[str, str | None]:
+        """What a tapped decision push resolves to: only its `fellowshipId` is used, as docs/api/fellowship-notifications.md tells the App."""
+        self.act_as(person)
+        response = await get_my_fellowship_status(fellowship_id=UUID(data["fellowshipId"]), admission_service=self.admissions)
+        payload = response.model_dump(mode="json", by_alias=True)
+        return payload["status"], payload["applicationId"]
+
     async def request_care(self, actor: EndUser) -> None:
         self.act_as(actor)
         await submit_care_request(fellowship_id=self.fellowship_id, care_service=self.care)
@@ -262,6 +283,103 @@ async def test_a_declined_applicant_is_told_without_any_membership_or_preference
 
     (push,) = await world.deliver()
     assert (push.to, push.title, push.body) == ("applicant", "Northside", "你的加入申請未獲通過。")
+    assert push.data == {**base(world, "application.decided", "my_applications"), "applicationId": application_id}
+
+    await expect_error(world.decide(world.owner, application_id, approve=False), 409, FellowshipErrorCode.APPLICATION_NOT_PENDING)
+    assert await world.deliver() == []
+
+
+async def decided(monkeypatch, *, approve: bool, legacy: bool):
+    """An applicant holding one decision push; `legacy` is the push sent before ROO-326, which named only the Fellowship."""
+    world, _, _, _ = await setup(monkeypatch)
+    applicant = world.end_users.add()
+    await world.phone(applicant, "applicant")
+    application_id = await world.apply(applicant)
+    await world.deliver()
+    await world.decide(world.owner, application_id, approve=approve)
+    (push,) = await world.deliver()
+    return world, applicant, application_id, base(world, "application.decided", "fellowship") if legacy else push.data
+
+
+either_push = pytest.mark.parametrize("legacy", [False, True], ids=["current-push", "legacy-push"])
+
+
+@either_push
+@pytest.mark.asyncio
+async def test_a_rejection_push_resolves_to_the_latest_state_through_reapplying_dismissing_and_joining(monkeypatch, legacy: bool) -> None:
+    world, applicant, rejected_id, push = await decided(monkeypatch, approve=False, legacy=legacy)
+    assert await world.current_state(applicant, push) == ("rejected", rejected_id)
+
+    pending_id = await world.apply(applicant)
+    assert pending_id != rejected_id
+    assert await world.current_state(applicant, push) == ("pending", pending_id)
+
+    await world.withdraw(applicant, pending_id)
+    assert await world.current_state(applicant, push) == ("withdrawn", None)  # the older rejection does not come back
+
+    second_id = await world.apply(applicant)
+    await world.decide(world.owner, second_id, approve=False)
+    assert await world.current_state(applicant, push) == ("rejected", second_id)
+    await world.dismiss(applicant, second_id)
+    assert await world.current_state(applicant, push) == ("dismissed", None)
+
+    await world.decide(world.owner, await world.apply(applicant), approve=True)
+    assert await world.current_state(applicant, push) == ("member", None)
+    await world.leave(applicant)
+    assert await world.current_state(applicant, push) == ("membership_ended", None)
+
+
+@either_push
+@pytest.mark.asyncio
+async def test_a_dismissed_rejection_stays_dismissed_when_its_push_is_opened(monkeypatch, legacy: bool) -> None:
+    world, applicant, rejected_id, push = await decided(monkeypatch, approve=False, legacy=legacy)
+    assert await world.current_state(applicant, push) == ("rejected", rejected_id)
+
+    await world.dismiss(applicant, rejected_id)
+
+    assert await world.current_state(applicant, push) == ("dismissed", None)
+    assert await world.deliver() == []  # dismissing tells nobody
+
+
+@either_push
+@pytest.mark.asyncio
+async def test_an_approval_push_grants_nothing_once_the_membership_ended(monkeypatch, legacy: bool) -> None:
+    world, applicant, _, push = await decided(monkeypatch, approve=True, legacy=legacy)
+    assert await world.current_state(applicant, push) == ("member", None)
+
+    await world.leave(applicant)
+    assert await world.current_state(applicant, push) == ("membership_ended", None)
+
+    reapplied_id = await world.apply(applicant)
+    assert await world.current_state(applicant, push) == ("pending", reapplied_id)
+
+    await world.decide(world.owner, reapplied_id, approve=True)
+    await world.remove(world.owner, applicant)
+    assert await world.current_state(applicant, push) == ("membership_ended", None)  # the same answer as leaving
+
+
+@either_push
+@pytest.mark.asyncio
+async def test_a_rejection_push_opens_the_fellowship_after_a_direct_admission(monkeypatch, legacy: bool) -> None:
+    world, applicant, _, push = await decided(monkeypatch, approve=False, legacy=legacy)
+
+    await world.join(applicant, await world.invite(world.owner, policy="direct"))
+
+    assert await world.current_state(applicant, push) == ("member", None)
+
+
+@either_push
+@pytest.mark.parametrize("approve", [True, False], ids=["approved", "rejected"])
+@pytest.mark.asyncio
+async def test_a_decision_push_tells_the_applicant_of_a_dissolution_and_anyone_else_nothing(monkeypatch, approve: bool, legacy: bool) -> None:
+    world, applicant, _, push = await decided(monkeypatch, approve=approve, legacy=legacy)
+    stranger = world.end_users.add()
+
+    assert await world.current_state(stranger, push) == ("unavailable", None)
+
+    await world.dissolve(world.owner)
+    assert await world.current_state(applicant, push) == ("dissolved", None)
+    assert await world.current_state(stranger, push) == ("unavailable", None)
 
 
 # --- Group and role changes ------------------------------------------------------------------

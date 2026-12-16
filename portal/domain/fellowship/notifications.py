@@ -57,7 +57,10 @@ class NotificationDestination(str, Enum):
     """The App screen a notification opens. The App rechecks access when it opens one."""
 
     FELLOWSHIP = "fellowship"
+    # Owners and Admins: the Fellowship's applications to review.
     APPLICATIONS = "applications"
+    # The applicant: their own applications and results, across Fellowships.
+    MY_APPLICATIONS = "my_applications"
     GROUP = "group"
     PUBLICATION = "publication"
     GATHERING = "gathering"
@@ -99,6 +102,7 @@ NOTIFICATION_TYPES: dict[NotificationType, NotificationTypeSpec] = {
     NotificationType.APPLICATION_SUBMITTED: NotificationTypeSpec(
         category=NotificationCategory.APPLICATIONS, audience=NotificationAudience.OWNERS_AND_ADMINS, destination=NotificationDestination.APPLICATIONS
     ),
+    # An approval's destination; `FellowshipNotificationEvent.destination` sends a rejection to MY_APPLICATIONS.
     NotificationType.APPLICATION_DECIDED: NotificationTypeSpec(
         category=None, audience=NotificationAudience.APPLICANT, destination=NotificationDestination.FELLOWSHIP
     ),
@@ -141,6 +145,7 @@ NOTIFICATION_TYPES: dict[NotificationType, NotificationTypeSpec] = {
 _REQUIRED_KEYS: dict[NotificationDestination, frozenset[str]] = {
     NotificationDestination.FELLOWSHIP: frozenset(),
     NotificationDestination.APPLICATIONS: frozenset(),
+    NotificationDestination.MY_APPLICATIONS: frozenset({"applicationId"}),
     NotificationDestination.GROUP: frozenset({"groupId"}),
     NotificationDestination.PUBLICATION: frozenset({"publicationId"}),
     NotificationDestination.GATHERING: frozenset({"publicationId"}),
@@ -156,10 +161,16 @@ def notification_data(
     group_id: Optional[UUID] = None,
     publication_id: Optional[UUID] = None,
     occurrence_date: Optional[date] = None,
+    application_id: Optional[UUID] = None,
+    destination: Optional[NotificationDestination] = None,
 ) -> dict[str, str]:
-    """Build the push data (string values only, as FCM requires). Ids only: no names, titles, or care details."""
-    destination = NOTIFICATION_TYPES[notification_type].destination
-    ids = {key: value for key, value in (("groupId", group_id), ("publicationId", publication_id), ("occurrenceDate", occurrence_date)) if value is not None}
+    """Build the push data (string values only, as FCM requires). Ids only: no names, titles, or care details.
+
+    `destination` defaults to the type's own one.
+    """
+    destination = destination or NOTIFICATION_TYPES[notification_type].destination
+    candidates = (("groupId", group_id), ("publicationId", publication_id), ("occurrenceDate", occurrence_date), ("applicationId", application_id))
+    ids = {key: value for key, value in candidates if value is not None}
     required = _REQUIRED_KEYS[destination]
     allowed = required | _OPTIONAL_KEYS.get(destination, frozenset())
     if not required <= ids.keys() or not ids.keys() <= allowed:
@@ -183,16 +194,31 @@ class FellowshipNotificationEvent(BaseModel):
     group_id: Optional[UUID] = None
     publication_id: Optional[UUID] = None
     occurrence_date: Optional[date] = None
-    # `application.decided` only: picks approved or declined copy. Never part of the push data.
+    # `application.decided` only: picks the copy and the destination. Never part of the push data.
     approved: Optional[bool] = None
+    # The rejected attempt; an approval opens the Fellowship and names no attempt.
+    application_id: Optional[UUID] = None
 
     @property
     def spec(self) -> NotificationTypeSpec:
         return NOTIFICATION_TYPES[self.type]
 
+    @property
+    def destination(self) -> NotificationDestination:
+        """The type's destination, except that a rejected applicant has no Fellowship to open."""
+        if self.type == NotificationType.APPLICATION_DECIDED and self.approved is False:
+            return NotificationDestination.MY_APPLICATIONS
+        return self.spec.destination
+
     def push_data(self) -> dict[str, str]:
         return notification_data(
-            self.type, fellowship_id=self.fellowship_id, group_id=self.group_id, publication_id=self.publication_id, occurrence_date=self.occurrence_date
+            self.type,
+            fellowship_id=self.fellowship_id,
+            group_id=self.group_id,
+            publication_id=self.publication_id,
+            occurrence_date=self.occurrence_date,
+            application_id=self.application_id,
+            destination=self.destination,
         )
 
 
