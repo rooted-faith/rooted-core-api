@@ -53,6 +53,7 @@ class RootContainer(containers.DeclarativeContainer):
 
     app_support_service = app.app_support_service
     bible_service = app.bible_service
+    verse_mark_service = app.verse_mark_service
     youversion_client = app.youversion_client
     devotion_service = app.devotion_service
     diary_service = app.diary_service

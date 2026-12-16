@@ -2,11 +2,13 @@
 Bible domain read models (snake_case).
 """
 
+from datetime import datetime
 from typing import Any
 from uuid import UUID
 
 from pydantic import BaseModel, Field
 
+from portal.domain.bible.constants import HighlightColor, VerseMarkKind
 from portal.domain.common.mixins import UUIDBaseModel
 
 
@@ -97,3 +99,16 @@ class BiblePassage(BaseModel):
     end: str = Field(...)
     ref: str = Field(...)
     verses: list[BibleVerse] = Field(default_factory=list)
+
+
+class VerseMark(UUIDBaseModel):
+    """An End user's active Bookmark or Verse highlight on one verse of one Bible version."""
+
+    kind: VerseMarkKind = Field(...)
+    youversion_bible_id: str = Field(...)
+    passage_id: str = Field(...)
+    book_code: str = Field(...)
+    chapter: int = Field(...)
+    verse: int = Field(...)
+    color: HighlightColor | None = Field(default=None, description="Set on highlights only")
+    created_at: datetime = Field(..., description="When the mark was first added; kept by recoloring and restoring")

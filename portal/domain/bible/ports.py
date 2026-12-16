@@ -2,10 +2,12 @@
 Bible repository port.
 """
 
+from datetime import datetime
 from typing import Any, Protocol
 from uuid import UUID
 
-from portal.domain.bible.entities import BibleBook, BibleChapter, BibleChapterAddress, BibleSearchPage, BibleVersion
+from portal.domain.bible.constants import HighlightColor, VerseMarkKind
+from portal.domain.bible.entities import BibleBook, BibleChapter, BibleChapterAddress, BibleSearchPage, BibleVersion, VerseMark
 
 
 class BibleRepositoryPort(Protocol):
@@ -32,6 +34,9 @@ class BibleRepositoryPort(Protocol):
     async def find_book_id(self, bible_version_id: UUID, book_code: str) -> UUID | None:
         """Resolve a version-specific book id from a version-independent book code; None when not found or version inactive."""
 
+    async def find_verse_id(self, bible_version_id: UUID, passage_id: str) -> UUID | None:
+        """Resolve one addressable verse of a version; None for a malformed address or a number merged into another verse."""
+
     async def write_chapter_fill(self, book_id: UUID, chapter: int, fills: list[dict[str, Any]]) -> None:
         """Persist parsed verse bodies for one chapter (all-or-nothing)."""
 
@@ -40,6 +45,25 @@ class BibleRepositoryPort(Protocol):
 
     async def search_verses(self, q: str, bible_version_id: UUID | None, book_id: UUID | None, limit: int, offset: int) -> BibleSearchPage:
         """Search verse content with optional filters."""
+
+
+class VerseMarkRepositoryPort(Protocol):
+    """Persistence port for Bookmarks and Verse highlights; every method is scoped to one End user."""
+
+    async def list_for_chapter(self, *, user_id: UUID, book_id: UUID, chapter: int) -> list[VerseMark]:
+        """List active marks in one chapter of one version, in verse order."""
+
+    async def save(self, *, user_id: UUID, verse_id: UUID, kind: VerseMarkKind, color: HighlightColor | None, now: datetime) -> VerseMark:
+        """Add the mark, or recolor the active one keeping its creation time. Adding over a removed mark starts a new one and voids its receipt."""
+
+    async def remove(self, *, user_id: UUID, youversion_bible_id: str, passage_id: str, kind: VerseMarkKind, now: datetime) -> UUID | None:
+        """Remove one active mark and return its restoration receipt id; None when there is no such active mark."""
+
+    async def restore(self, *, user_id: UUID, receipt_id: UUID, removed_since: datetime, now: datetime) -> VerseMark | None:
+        """Reactivate the exact mark removed under this receipt; None when the receipt is unknown, used, voided, or older than removed_since."""
+
+    async def get_active_by_receipt(self, *, user_id: UUID, receipt_id: UUID) -> VerseMark | None:
+        """Return the mark this receipt already restored, while it is unchanged since."""
 
 
 class YouVersionPort(Protocol):

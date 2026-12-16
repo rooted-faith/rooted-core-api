@@ -15,6 +15,7 @@ from portal.application.auth.member_login_service import MemberLoginService
 from portal.application.auth.otp_test_passcode_service import OtpTestPasscodeService
 from portal.application.bible.bible_service import BibleService
 from portal.application.bible.chapter_fill_gate import ChapterFillGate
+from portal.application.bible.verse_mark_service import VerseMarkService
 from portal.application.devotion.devotion_service import DevotionService
 from portal.application.fellowship.fellowship_admission_service import FellowshipAdmissionService
 from portal.application.fellowship.fellowship_care_service import FellowshipCareService
@@ -42,6 +43,7 @@ from portal.infrastructure.mail.otp_mailer import OtpMailer
 from portal.infrastructure.persistence.repositories.app.account_deletion_repository import AccountDeletionRepository
 from portal.infrastructure.persistence.repositories.app.end_user_repository import EndUserRepository, PreferencesRepository
 from portal.infrastructure.persistence.repositories.bible.bible_repository import BibleRepository
+from portal.infrastructure.persistence.repositories.bible.verse_mark_repository import VerseMarkRepository
 from portal.infrastructure.persistence.repositories.devotion.devotion_repository import DevotionRepository
 from portal.infrastructure.persistence.repositories.fellowship.fellowship_admission_repository import FellowshipAdmissionRepository
 from portal.infrastructure.persistence.repositories.fellowship.fellowship_care_repository import FellowshipCareRepository
@@ -83,6 +85,10 @@ class AppContainer(containers.DeclarativeContainer):
     user_repository = providers.Factory(UserRepository, session=core.request_session)
     end_user_repository = providers.Factory(EndUserRepository, session=core.request_session)
     preferences_repository = providers.Factory(PreferencesRepository, session=core.request_session)
+    verse_mark_repository = providers.Factory(VerseMarkRepository, session=core.request_session)
+    verse_mark_service = providers.Factory(
+        VerseMarkService, mark_repository=verse_mark_repository, bible_repository=bible_repository, end_user_repository=end_user_repository
+    )
     devotion_service = providers.Factory(
         DevotionService, devotion_repository=devotion_repository, end_user_repository=end_user_repository, bible_service=bible_service
     )
