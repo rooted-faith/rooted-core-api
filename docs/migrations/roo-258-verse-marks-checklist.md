@@ -1,12 +1,14 @@
 # Human Alembic checklist — Bible marks (`bible.verse_marks`, ROO-258)
 
-Agents must **not** add, modify, or delete files under `alembic/versions/`. The ORM is on the feature branch; this delta needs a human-authored revision on top of `ae4084193aa2` (ROO-324).
+Agents must **not** add, modify, or delete files under `alembic/versions/`. The ORM is on the feature branch; this delta is covered by a human-authored revision on top of `ae4084193aa2` (ROO-324).
 
 ## Status
 
-**Pending.** No revision exists yet. [ROO-263](https://linear.app/jayhsia/issue/ROO-263/generate-annotation-migrations-and-verify-the-staging-api) owns generating it and applying it to staging, after ROO-259 has added its collection indexes. Until then the persistence tests in step 4 skip on an unmigrated database.
+**Revision generated:** `alembic/versions/2026_12_15_2033-3ce0dfdc322a.py` (`3ce0dfdc322a`, revises `ae4084193aa2`). It matches the reference DDL below and touches no other table.
 
-The persistence tests passed against a throwaway local database: the `rooted-core` schema at `ae4084193aa2` plus the reference DDL below. That is not evidence for the revision itself.
+On the local development database it upgraded, downgraded, and upgraded again cleanly, and `alembic check` then reported no new upgrade operations. The persistence tests in step 4 passed there (14 passed, none skipped).
+
+Applying it to shared environments belongs to [ROO-263](https://linear.app/jayhsia/issue/ROO-263/generate-annotation-migrations-and-verify-the-staging-api). If ROO-259 needs collection indexes, they go in a later revision.
 
 ## Goal
 
@@ -46,13 +48,13 @@ Notes for the review:
 
 - **The version is part of the identity through `verse_id`.** A verse row belongs to one book of one version. `import-bible` upserts verses and keeps their ids, so re-importing a version keeps its marks.
 - **One row per owner, verse, and kind, active or removed.** Removing sets `removed_at` and `receipt_id` on it; restoring clears `removed_at`; adding the mark again reuses the row. So there is at most one removed row per mark, and no cleanup job. Collection queries (ROO-259) must filter `removed_at IS NULL`.
-- **`ON DELETE RESTRICT` blocks deleting a Bible version that has marks**, removed ones included. That is deliberate: a plain cascade would silently erase private data. This affects deleting version `113` in the [NIV 111 rollout](../operations/bible-niv-111-rollout.md): do that first, or decide what happens to its marks.
+- **`ON DELETE RESTRICT` blocks deleting a Bible version that has marks**, removed ones included. That is deliberate: a plain cascade would silently erase private data. Before deleting any version, decide what happens to its marks.
 
 Downgrade drops the table, and every mark with it.
 
 ## Suggested steps
 
-1. Autogenerate from a branch containing ROO-258 (and ROO-259, if it is ready):
+1. Autogenerate from the feature branch:
    ```bash
    uv run alembic revision --autogenerate -m "add_bible_verse_marks"
    ```
