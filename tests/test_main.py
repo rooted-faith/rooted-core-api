@@ -1,37 +1,15 @@
 """Error reporting boundary: what leaves the process when something raises. No live Sentry calls."""
 
-import json
-
 import pytest
 import sentry_sdk
-from sentry_sdk.transport import Transport
 
-from portal import main
-from portal.config import settings
-
-
-class CapturingTransport(Transport):
-    def __init__(self):
-        super().__init__()
-        self.payloads: list[str] = []
-
-    def capture_envelope(self, envelope) -> None:
-        self.payloads.extend(json.dumps(item.payload.json) for item in envelope.items)
+from tests.fixtures.sentry import CapturingTransport, start_sentry
 
 
 @pytest.fixture
 def transport(monkeypatch: pytest.MonkeyPatch):
-    transport = CapturingTransport()
-    real_init = sentry_sdk.init
-
-    def init_without_network(**options) -> None:
-        real_init(**{**options, "transport": transport, "integrations": [], "default_integrations": False, "auto_enabling_integrations": False})
-
-    monkeypatch.setattr(settings, "SENTRY_URL", "https://public@sentry.invalid/1")
-    monkeypatch.setattr(sentry_sdk, "init", init_without_network)
-    main.setup_tracing()
-    yield transport
-    real_init()
+    yield start_sentry(monkeypatch, integrations=[], default_integrations=False, auto_enabling_integrations=False)
+    sentry_sdk.init()
 
 
 def test_error_reports_never_contain_local_variables(transport: CapturingTransport) -> None:

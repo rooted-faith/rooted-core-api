@@ -14,10 +14,12 @@ from sentry_sdk.integrations.fastapi import FastApiIntegration
 from sentry_sdk.integrations.httpx import HttpxIntegration
 from sentry_sdk.integrations.redis import RedisIntegration
 from sentry_sdk.integrations.sqlalchemy import SqlalchemyIntegration
-from sentry_sdk.scrubber import DEFAULT_DENYLIST, EventScrubber
+from sentry_sdk.scrubber import EventScrubber
 
 from portal.apps import get_main_application
 from portal.config import settings
+from portal.libs.sentry.error_events import before_send_error
+from portal.libs.sentry.scrubbing import SENSITIVE_KEYS
 
 __all__ = ["app"]
 
@@ -40,7 +42,9 @@ def setup_tracing() -> None:
         enable_tracing=True,
         # Frame variables can hold passcodes, credentials, and the test allowlist (ADR 0016).
         include_local_variables=False,
-        event_scrubber=EventScrubber(denylist=[*DEFAULT_DENYLIST, "code"]),
+        event_scrubber=EventScrubber(denylist=sorted(SENSITIVE_KEYS)),
+        max_request_body_size="never",
+        before_send=before_send_error,
     )
 
 
