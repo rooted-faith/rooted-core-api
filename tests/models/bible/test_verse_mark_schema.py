@@ -20,6 +20,13 @@ def test_verse_mark_goes_with_its_owner_but_blocks_catalog_deletion():
     assert foreign_keys == {"user_id": ("app.user.id", "CASCADE"), "verse_id": ("bible.verses.id", "RESTRICT")}
 
 
+def test_active_marks_have_a_collection_index():
+    index = next(index for index in BibleVerseMark.__table__.indexes if index.name == "ix_verse_marks_active_owner_kind_added")
+
+    assert [str(expression) for expression in index.expressions] == ["verse_marks.user_id", "verse_marks.kind", "created_at DESC", "id DESC"]
+    assert str(index.dialect_options["postgresql"]["where"]) == "removed_at IS NULL"
+
+
 def test_verse_mark_checks_kind_color_and_removal():
     checks = {str(constraint.sqltext) for constraint in BibleVerseMark.__table__.constraints if isinstance(constraint, sa.CheckConstraint)}
 

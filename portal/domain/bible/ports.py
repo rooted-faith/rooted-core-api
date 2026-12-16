@@ -6,8 +6,17 @@ from datetime import datetime
 from typing import Any, Protocol
 from uuid import UUID
 
-from portal.domain.bible.constants import HighlightColor, VerseMarkKind
-from portal.domain.bible.entities import BibleBook, BibleChapter, BibleChapterAddress, BibleSearchPage, BibleVersion, VerseMark
+from portal.domain.bible.constants import HighlightColor, MarkCollectionSort, VerseMarkKind
+from portal.domain.bible.entities import (
+    BibleBook,
+    BibleChapter,
+    BibleChapterAddress,
+    BibleSearchPage,
+    BibleVersion,
+    LatestCollectedVerse,
+    VerseMark,
+    VerseMarkCollectionItem,
+)
 
 
 class BibleRepositoryPort(Protocol):
@@ -24,6 +33,9 @@ class BibleRepositoryPort(Protocol):
 
     async def find_active_version_id(self, youversion_bible_id: str) -> UUID | None:
         """Resolve an active Bible version from its public YouVersion Bible id."""
+
+    async def find_version_id(self, youversion_bible_id: str) -> UUID | None:
+        """Resolve a catalog Bible version, retired ones included, from its public YouVersion Bible id."""
 
     async def fetch_books(self, bible_version_id: UUID) -> list[BibleBook]:
         """List books for a version ordered by sequence."""
@@ -64,6 +76,17 @@ class VerseMarkRepositoryPort(Protocol):
 
     async def get_active_by_receipt(self, *, user_id: UUID, receipt_id: UUID) -> VerseMark | None:
         """Return the mark this receipt already restored, while it is unchanged since."""
+
+    async def list_collection(
+        self, *, user_id: UUID, kind: VerseMarkKind, version_id: UUID | None, sort: MarkCollectionSort, page: int, page_size: int
+    ) -> tuple[list[VerseMarkCollectionItem], int]:
+        """List one kind of active mark. `version_id` None means every version. The total is the filtered count."""
+
+    async def count_active(self, *, user_id: UUID) -> tuple[int, int]:
+        """Count active bookmarks and highlights across every version."""
+
+    async def latest_collected(self, *, user_id: UUID) -> LatestCollectedVerse | None:
+        """The active address whose newest original added time is latest. None when the caller has no active mark."""
 
 
 class YouVersionPort(Protocol):

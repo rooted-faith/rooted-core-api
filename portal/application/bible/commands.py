@@ -6,7 +6,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, Field
 
-from portal.domain.bible.constants import HighlightColor, VerseMarkKind
+from portal.domain.bible.constants import MARK_COLLECTION_PAGE_SIZE_DEFAULT, MARK_COLLECTION_PAGE_SIZE_MAX, HighlightColor, MarkCollectionSort, VerseMarkKind
 
 
 class ListVersionsQuery(BaseModel):
@@ -78,3 +78,13 @@ class RemoveMarkCommand(BaseModel):
     youversion_bible_id: str = Field(...)
     passage_id: str = Field(...)
     kind: VerseMarkKind = Field(...)
+
+
+class MarkCollectionQuery(BaseModel):
+    """One page of the caller's bookmarks or highlights."""
+
+    kind: VerseMarkKind = Field(...)
+    youversion_bible_id: str | None = Field(default=None, description="Omit to include every Bible version")
+    sort: MarkCollectionSort = Field(default=MarkCollectionSort.ADDED)
+    page: int = Field(default=0, ge=0)
+    page_size: int = Field(default=MARK_COLLECTION_PAGE_SIZE_DEFAULT, ge=1, le=MARK_COLLECTION_PAGE_SIZE_MAX)

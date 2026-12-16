@@ -8,9 +8,10 @@ from datetime import datetime
 from uuid import UUID, uuid4, uuid7
 
 import sqlalchemy as sa
+from pydantic import BaseModel
 
-from portal.domain.bible.constants import HighlightColor, VerseMarkKind
-from portal.domain.bible.entities import VerseMark
+from portal.domain.bible.constants import CANONICAL_BOOK_CODES, HighlightColor, MarkCollectionSort, VerseMarkKind
+from portal.domain.bible.entities import LatestCollectedVerse, VerseMark, VerseMarkCollectionItem
 from portal.libs.database import Session
 from portal.libs.database.execute_result import affected_rows
 from portal.models.bible import BibleBook, BibleVerse, BibleVersion
@@ -108,3 +109,112 @@ class VerseMarkRepository:
 
     async def get_active_by_receipt(self, *, user_id: UUID, receipt_id: UUID) -> VerseMark | None:
         return await self._select_active(user_id).where(VerseMarkRow.receipt_id == receipt_id).fetchrow(as_model=VerseMark)
+
+    def _collection(self, user_id: UUID, kind: VerseMarkKind, version_id: UUID | None):
+        query = (
+            self._session.select(
+                VerseMarkRow.id,
+                VerseMarkRow.kind,
+                BibleVersion.youversion_bible_id,
+                BibleVersion.abbreviation,
+                BibleVersion.localized_abbreviation,
+                BibleVersion.title,
+                BibleVersion.localized_title,
+                BibleVersion.language_tag,
+                BibleVersion.is_active,
+                BibleVerse.passage_id,
+                BibleBook.book_code,
+                BibleBook.title.label("book_title"),
+                BibleVerse.chapter,
+                BibleVerse.verse,
+                BibleVerse.search_text.label("preview"),
+                VerseMarkRow.color,
+                VerseMarkRow.created_at,
+            )
+            .select_from(VerseMarkRow)
+            .join(BibleVerse, BibleVerse.id == VerseMarkRow.verse_id)
+            .join(BibleBook, BibleBook.id == BibleVerse.book_id)
+            .join(BibleVersion, BibleVersion.id == BibleBook.bible_version_id)
+            .where(VerseMarkRow.user_id == user_id)
+            .where(VerseMarkRow.removed_at.is_(None))
+            .where(VerseMarkRow.kind == kind.value)
+        )
+        if version_id is not None:
+            query = query.where(BibleVersion.id == version_id)
+        return query
+
+    async def list_collection(
+        self, *, user_id: UUID, kind: VerseMarkKind, version_id: UUID | None, sort: MarkCollectionSort, page: int, page_size: int
+    ) -> tuple[list[VerseMarkCollectionItem], int]:
+        # Book code, not catalog sequence: sequence is an import timestamp and can place another edition's book in between.
+        order = (
+            [_canonical_book_rank(), BibleBook.book_code, BibleVerse.chapter, BibleVerse.verse, BibleVersion.youversion_bible_id, VerseMarkRow.id]
+            if sort == MarkCollectionSort.SCRIPTURE
+            else [VerseMarkRow.created_at.desc(), VerseMarkRow.id.desc()]
+        )
+        items, total = await (
+            self._collection(user_id, kind, version_id).order_by(order).limit(page_size).offset(page * page_size).fetchpages(as_model=VerseMarkCollectionItem)
+        )
+        return items or [], int(total or 0)
+
+    async def count_active(self, *, user_id: UUID) -> tuple[int, int]:
+        counts = await (
+            self._session.select(
+                sa.func.count().filter(VerseMarkRow.kind == VerseMarkKind.BOOKMARK.value).label("bookmark_count"),
+                sa.func.count().filter(VerseMarkRow.kind == VerseMarkKind.HIGHLIGHT.value).label("highlight_count"),
+            )
+            .where(VerseMarkRow.user_id == user_id)
+            .where(VerseMarkRow.removed_at.is_(None))
+            .fetchrow(as_model=_ActiveCounts)
+        )
+        if counts is None:
+            return 0, 0
+        return counts.bookmark_count, counts.highlight_count
+
+    async def latest_collected(self, *, user_id: UUID) -> LatestCollectedVerse | None:
+        chosen = (
+            sa.select(VerseMarkRow.verse_id.label("verse_id"), sa.func.max(VerseMarkRow.created_at).label("collected_at"))
+            .where(VerseMarkRow.user_id == user_id)
+            .where(VerseMarkRow.removed_at.is_(None))
+            .group_by(VerseMarkRow.verse_id)
+            .subquery("chosen")
+        )
+        # Same added time: the lower public version id, then passage id. Removal never writes a new added time.
+        return await self._session.fetchrow(
+            sa.select(
+                BibleVersion.youversion_bible_id,
+                BibleVersion.abbreviation,
+                BibleVersion.localized_abbreviation,
+                BibleVersion.title,
+                BibleVersion.localized_title,
+                BibleVersion.language_tag,
+                BibleVersion.is_active,
+                BibleVerse.passage_id,
+                BibleBook.book_code,
+                BibleBook.title.label("book_title"),
+                BibleVerse.chapter,
+                BibleVerse.verse,
+                BibleVerse.search_text.label("preview"),
+                chosen.c.collected_at,
+            )
+            .select_from(chosen)
+            .join(BibleVerse, BibleVerse.id == chosen.c.verse_id)
+            .join(BibleBook, BibleBook.id == BibleVerse.book_id)
+            .join(BibleVersion, BibleVersion.id == BibleBook.bible_version_id)
+            .order_by(chosen.c.collected_at.desc(), BibleVersion.youversion_bible_id, BibleVerse.passage_id)
+            .limit(1),
+            as_model=LatestCollectedVerse,
+        )
+
+
+def _canonical_book_rank():
+    # Inline the positions. Bound integers are typed as text beside book_code, and asyncpg rejects them.
+    return sa.case(
+        *((BibleBook.book_code == code, sa.literal_column(str(index))) for index, code in enumerate(CANONICAL_BOOK_CODES)),
+        else_=sa.literal_column(str(len(CANONICAL_BOOK_CODES))),
+    )
+
+
+class _ActiveCounts(BaseModel):
+    bookmark_count: int
+    highlight_count: int

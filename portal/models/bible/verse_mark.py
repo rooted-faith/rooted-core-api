@@ -25,6 +25,9 @@ class BibleVerseMark(ModelBase, AuditCreatedAtMixin, AuditUpdatedAtMixin):
         sa.CheckConstraint("color IN ('yellow', 'green', 'blue', 'purple')", name="color"),
         sa.CheckConstraint("(kind = 'highlight') = (color IS NOT NULL)", name="highlight_color"),
         sa.CheckConstraint("removed_at IS NULL OR receipt_id IS NOT NULL", name="removal_receipt"),
+        sa.Index(
+            "ix_verse_marks_active_owner_kind_added", "user_id", "kind", sa.desc("created_at"), sa.desc("id"), postgresql_where=sa.text("removed_at IS NULL")
+        ),
         {"comment": "Private Bookmarks and Verse highlights owned by an End user"},
     )
 

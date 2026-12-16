@@ -62,6 +62,9 @@ class BibleRepository:
             .fetchval()
         )
 
+    async def find_version_id(self, youversion_bible_id: str) -> UUID | None:
+        return await self._session.select(BibleVersionModel.id).where(BibleVersionModel.youversion_bible_id == youversion_bible_id).fetchval()
+
     async def fetch_books(self, bible_version_id: UUID) -> list[BibleBook]:
         rows: list[BibleBook] = await (
             self._session.select(
