@@ -3,10 +3,11 @@ Bible application results — aliases of domain read models.
 """
 
 from enum import StrEnum
+from uuid import UUID
 
 from pydantic import BaseModel, Field
 
-from portal.domain.bible.entities import BibleBook, BibleChapter, BiblePassage, BibleSearchHit, BibleSearchPage, BibleVerse, BibleVersion
+from portal.domain.bible.entities import BibleBook, BibleChapter, BiblePassage, BibleSearchHit, BibleSearchPage, BibleVerse, BibleVersion, VerseMark
 
 BibleVersionResult = BibleVersion
 BibleBookResult = BibleBook
@@ -15,6 +16,7 @@ BibleChapterResult = BibleChapter
 BibleSearchHitResult = BibleSearchHit
 BibleSearchPageResult = BibleSearchPage
 BiblePassageResult = BiblePassage
+VerseMarkResult = VerseMark
 
 
 class BibleVersionListResult(BaseModel):
@@ -32,8 +34,25 @@ class ChapterRefillOutcome(StrEnum):
     UNFILLED = "unfilled"
 
 
+class ChapterMarksResult(BaseModel):
+    youversion_bible_id: str = Field(...)
+    book_code: str = Field(...)
+    chapter: int = Field(...)
+    marks: list[VerseMarkResult] = Field(default_factory=list)
+
+
+class MarkRemovalResult(BaseModel):
+    """Proof of one removal, letting its owner undo exactly that removal."""
+
+    receipt_id: UUID = Field(...)
+    undo_window_seconds: int = Field(...)
+
+
 __all__ = [
+    "ChapterMarksResult",
     "ChapterRefillOutcome",
+    "MarkRemovalResult",
+    "VerseMarkResult",
     "BibleVersionResult",
     "BibleVersionListResult",
     "BibleBookResult",

@@ -2,7 +2,17 @@
 Map bible application results to API serializers.
 """
 
-from portal.application.bible.results import BibleBookListResult, BibleChapterResult, BiblePassageResult, BibleSearchPageResult, BibleVersionListResult
+from portal.application.bible.commands import SaveBookmarkCommand, SaveHighlightCommand
+from portal.application.bible.results import (
+    BibleBookListResult,
+    BibleChapterResult,
+    BiblePassageResult,
+    BibleSearchPageResult,
+    BibleVersionListResult,
+    ChapterMarksResult,
+    MarkRemovalResult,
+    VerseMarkResult,
+)
 from portal.serializers.admin.v1.bible import (
     AdminBibleBook,
     AdminBibleBookList,
@@ -22,6 +32,7 @@ from portal.serializers.apis.v1.bible import (
     BibleVersion,
     BibleVersionList,
 )
+from portal.serializers.apis.v1.bible_marks import ChapterMarksResponse, MarkRemovalResponse, SaveBookmarkRequest, SaveHighlightRequest, VerseMarkResponse
 
 
 def bible_version_list_to_api(result: BibleVersionListResult) -> BibleVersionList:
@@ -85,3 +96,28 @@ def bible_chapter_to_admin_api(result: BibleChapterResult) -> AdminBibleChapterD
         chapter=result.chapter,
         verses=[AdminBibleVerse.model_validate(item.model_dump()) for item in result.verses],
     )
+
+
+def save_bookmark_to_command(request: SaveBookmarkRequest) -> SaveBookmarkCommand:
+    return SaveBookmarkCommand(youversion_bible_id=request.youversion_bible_id, passage_id=request.passage_id)
+
+
+def save_highlight_to_command(request: SaveHighlightRequest) -> SaveHighlightCommand:
+    return SaveHighlightCommand(youversion_bible_id=request.youversion_bible_id, passage_id=request.passage_id, color=request.color)
+
+
+def verse_mark_to_api(result: VerseMarkResult) -> VerseMarkResponse:
+    return VerseMarkResponse.model_validate(result.model_dump())
+
+
+def chapter_marks_to_api(result: ChapterMarksResult) -> ChapterMarksResponse:
+    return ChapterMarksResponse(
+        youversion_bible_id=result.youversion_bible_id,
+        book_code=result.book_code,
+        chapter=result.chapter,
+        marks=[verse_mark_to_api(mark) for mark in result.marks],
+    )
+
+
+def mark_removal_to_api(result: MarkRemovalResult) -> MarkRemovalResponse:
+    return MarkRemovalResponse(receipt_id=result.receipt_id, undo_window_seconds=result.undo_window_seconds)

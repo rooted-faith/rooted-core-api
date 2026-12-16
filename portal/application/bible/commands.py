@@ -6,6 +6,8 @@ from uuid import UUID
 
 from pydantic import BaseModel, Field
 
+from portal.domain.bible.constants import HighlightColor, VerseMarkKind
+
 
 class ListVersionsQuery(BaseModel):
     """Filter for bible versions."""
@@ -45,3 +47,34 @@ class ReadPassageQuery(BaseModel):
     bible_version_id: UUID = Field(...)
     passage_start: str = Field(...)
     passage_end: str = Field(...)
+
+
+class ChapterMarksQuery(BaseModel):
+    """The caller's marks in one chapter of one Bible version."""
+
+    youversion_bible_id: str = Field(...)
+    book_code: str = Field(...)
+    chapter: int = Field(..., ge=1)
+
+
+class SaveBookmarkCommand(BaseModel):
+    """Bookmark one verse of one Bible version."""
+
+    youversion_bible_id: str = Field(...)
+    passage_id: str = Field(...)
+
+
+class SaveHighlightCommand(BaseModel):
+    """Highlight one verse of one Bible version, or change its color."""
+
+    youversion_bible_id: str = Field(...)
+    passage_id: str = Field(...)
+    color: HighlightColor = Field(...)
+
+
+class RemoveMarkCommand(BaseModel):
+    """Remove one kind of mark from one verse of one Bible version."""
+
+    youversion_bible_id: str = Field(...)
+    passage_id: str = Field(...)
+    kind: VerseMarkKind = Field(...)
