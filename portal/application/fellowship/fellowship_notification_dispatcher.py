@@ -19,8 +19,8 @@ from portal.domain.fellowship.ports import (
     FellowshipRepositoryPort,
     PublicationRepositoryPort,
 )
+from portal.libs.decorators.sentry_tracer import distributed_trace
 from portal.libs.logger import logger
-from portal.libs.tracing.distributed_trace import distributed_trace
 
 
 class FellowshipNotificationDispatcher:

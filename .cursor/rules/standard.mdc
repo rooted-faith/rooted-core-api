@@ -105,8 +105,8 @@ alwaysApply: true
 
 ## Tracing
 
-- Use OpenTelemetry for tracing.
-- Every functions in handlers and providers should be decorated with `distributed_trace` decorator. For example:
+- Use Sentry for tracing.
+- Every functions in handlers and providers should be decorated with the `distributed_trace` decorator from `portal.libs.decorators.sentry_tracer`. For example:
 
   ```python
   @distributed_trace()

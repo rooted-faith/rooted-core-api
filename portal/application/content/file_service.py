@@ -45,7 +45,7 @@ from portal.domain.rbac.ports import RbacAuditPort
 from portal.exceptions.responses import ApiBaseException, BadRequestException, ConflictErrorException
 from portal.libs.consts.enums import OperationType
 from portal.libs.contexts.request_context import get_resolved_locale_id
-from portal.libs.tracing.distributed_trace import distributed_trace
+from portal.libs.decorators.sentry_tracer import distributed_trace
 
 
 class FileService:

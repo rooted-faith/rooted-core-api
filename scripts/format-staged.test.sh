@@ -64,7 +64,7 @@ cat >"${imports_file}" <<'PY'
 import os
 import sys
 
-from portal.libs.tracing.distributed_trace import distributed_trace
+from portal.libs.decorators.sentry_tracer import distributed_trace
 import json
 PY
 git -C "${ROOT_DIR}" add -- "${rel_imports}"
@@ -76,7 +76,7 @@ set -e
 
 assert_true "format-staged exits 0 when fixing imports" test "${status}" -eq 0
 assert_true "import json is among stdlib imports" grep -q '^import json$' "${imports_file}"
-assert_true "portal import remains" grep -q 'from portal.libs.tracing.distributed_trace import distributed_trace' "${imports_file}"
+assert_true "portal import remains" grep -q 'from portal.libs.decorators.sentry_tracer import distributed_trace' "${imports_file}"
 assert_true "imports file still staged" is_staged "${rel_imports}"
 
 git -C "${ROOT_DIR}" reset HEAD -- "${rel_imports}" >/dev/null

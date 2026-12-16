@@ -14,7 +14,7 @@ from portal.domain.app.ports import AccountDeletionRepositoryPort, EndUserReposi
 from portal.domain.fellowship.notifications import FellowshipNotificationEvent, NotificationType
 from portal.domain.fellowship.ports import FellowshipNotificationPublisherPort, FellowshipRepositoryPort, NullFellowshipNotificationPublisher
 from portal.exceptions.responses import ConflictErrorException, UnauthorizedException
-from portal.libs.tracing.distributed_trace import distributed_trace
+from portal.libs.decorators.sentry_tracer import distributed_trace
 
 
 class AccountDeletionService:

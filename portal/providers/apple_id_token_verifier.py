@@ -5,8 +5,8 @@ from typing import Optional
 import jwt
 
 from portal.domain.auth.entities import AppleIdentityClaims
+from portal.libs.decorators.sentry_tracer import distributed_trace
 from portal.libs.logger import logger
-from portal.libs.tracing.distributed_trace import distributed_trace
 
 APPLE_JWKS_URL = "https://appleid.apple.com/auth/keys"
 APPLE_ISSUER = "https://appleid.apple.com"

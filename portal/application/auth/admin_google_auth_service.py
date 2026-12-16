@@ -8,7 +8,7 @@ from portal.application.auth.results import LoginResult, UserSensitive
 from portal.config import settings
 from portal.domain.auth.ports import GoogleIdTokenVerifierPort, UserRepositoryPort
 from portal.exceptions.responses import UnauthorizedException
-from portal.libs.tracing.distributed_trace import distributed_trace
+from portal.libs.decorators.sentry_tracer import distributed_trace
 
 GOOGLE_PROVIDER_CODE = "google"
 GENERIC_FAILURE_DETAIL = "Google sign-in failed"

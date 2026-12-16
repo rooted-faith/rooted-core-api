@@ -11,7 +11,7 @@ from typing import Any
 
 import yaml
 from dotenv import load_dotenv
-from pydantic import model_validator
+from pydantic import Field, model_validator
 from pydantic.fields import FieldInfo
 from pydantic_settings import BaseSettings, EnvSettingsSource, PydanticBaseSettingsSource
 
@@ -163,7 +163,11 @@ class Configuration(BaseSettings):
     FIREBASE_CREDENTIALS: dict = {}
 
     # [Sentry]
-    SENTRY_URL: str | None = os.getenv(key="SENTRY_URL")
+    SENTRY_URL: str | None = None
+    # Share of requests traced, from 0 to 1. Errors are reported at any rate.
+    SENTRY_TRACES_SAMPLE_RATE: float = Field(default=0.0, ge=0, le=1)
+    # Comma-separated Rooted origins that may receive trace headers, e.g. https://api.example.com
+    SENTRY_TRACE_PROPAGATION_ORIGINS: str = ""
 
     # [YouVersion Platform API — bible dump and read-time fill]
     YVP_APP_KEY: str = os.getenv(key="YVP_APP_KEY", default="")
@@ -279,6 +283,10 @@ class Configuration(BaseSettings):
     @property
     def apple_app_client_ids(self) -> list[str]:
         return [client_id.strip() for client_id in self.APPLE_APP_CLIENT_IDS.split(",") if client_id.strip()]
+
+    @property
+    def sentry_trace_propagation_origins(self) -> list[str]:
+        return [origin.strip() for origin in self.SENTRY_TRACE_PROPAGATION_ORIGINS.split(",") if origin.strip()]
 
 
 @lru_cache

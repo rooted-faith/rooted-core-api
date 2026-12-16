@@ -8,7 +8,7 @@ from uuid import UUID
 from portal.application.rbac.results import VerbListResult
 from portal.domain.rbac.ports import VerbListCachePort, VerbRepositoryPort
 from portal.libs.contexts.request_context import RequestContext, get_request_context
-from portal.libs.tracing.distributed_trace import distributed_trace
+from portal.libs.decorators.sentry_tracer import distributed_trace
 
 
 class VerbService:

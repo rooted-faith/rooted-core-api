@@ -21,7 +21,7 @@ from portal.domain.bible.constants import CONTINUES_KEY, BibleErrorCode
 from portal.domain.bible.entities import BibleChapter, BibleChapterAddress, BibleVerse
 from portal.domain.bible.ports import BibleRepositoryPort, YouVersionPort
 from portal.exceptions.responses import ApiBaseException, NotFoundException
-from portal.libs.tracing.distributed_trace import distributed_trace
+from portal.libs.decorators.sentry_tracer import distributed_trace
 
 _DEFAULT_CHAPTER_FILL_GATE = ChapterFillGate()
 _MAX_PASSAGE_CHAPTER_SPAN = 150  # Psalms, the longest book, has 150 chapters

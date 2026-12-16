@@ -16,7 +16,7 @@ from portal.exceptions.responses import ApiBaseException, ConflictErrorException
 from portal.infrastructure.cache.permission_cache import PermissionCache
 from portal.libs.consts.enums import OperationType
 from portal.libs.contexts.request_context import RequestContext, get_request_context
-from portal.libs.tracing.distributed_trace import distributed_trace
+from portal.libs.decorators.sentry_tracer import distributed_trace
 
 
 class PermissionService:

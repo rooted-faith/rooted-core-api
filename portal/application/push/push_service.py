@@ -11,8 +11,8 @@ from portal.domain.app.ports import EndUserRepositoryPort
 from portal.domain.push.constants import DeliveryStatus, PushSendStatus
 from portal.domain.push.entities import Device, LocalizedNotificationCopy, NotificationDeliveryDraft
 from portal.domain.push.ports import DeviceRepositoryPort, NotificationRepositoryPort, PushGatewayPort
+from portal.libs.decorators.sentry_tracer import distributed_trace
 from portal.libs.logger import logger
-from portal.libs.tracing.distributed_trace import distributed_trace
 
 
 class PushService:

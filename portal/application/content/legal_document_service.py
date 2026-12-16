@@ -18,7 +18,7 @@ from portal.domain.content.constants import ContentErrorCode, LegalDocumentKind,
 from portal.domain.content.ports import LegalDocumentRepositoryPort
 from portal.exceptions.responses import BadRequestException, ConflictErrorException, NotFoundException
 from portal.libs.contexts.request_context import get_resolved_locale_id
-from portal.libs.tracing.distributed_trace import distributed_trace
+from portal.libs.decorators.sentry_tracer import distributed_trace
 
 _CATALOG_PRODUCTS = {item.value for item in ProductCode}
 _CATALOG_KINDS = {item.value for item in LegalDocumentKind}

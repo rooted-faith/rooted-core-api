@@ -17,7 +17,7 @@ from portal.domain.auth.entities import GoogleIdentityClaims
 from portal.domain.auth.ports import GoogleIdTokenVerifierPort, UserRepositoryPort
 from portal.exceptions.responses import UnauthorizedException
 from portal.libs.contexts.request_context import get_resolved_locale_code
-from portal.libs.tracing.distributed_trace import distributed_trace
+from portal.libs.decorators.sentry_tracer import distributed_trace
 
 GOOGLE_PROVIDER_CODE = "google"
 GENERIC_FAILURE_DETAIL = "Google sign-in failed"

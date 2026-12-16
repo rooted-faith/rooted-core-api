@@ -138,7 +138,7 @@ from portal.domain.fellowship.publication_policies import (
     publication_reader,
 )
 from portal.exceptions.responses import BadRequestException, ConflictErrorException, ForbiddenException, NotFoundException, UnauthorizedException
-from portal.libs.tracing.distributed_trace import distributed_trace
+from portal.libs.decorators.sentry_tracer import distributed_trace
 
 
 def _destination_result(destination: Optional[GatheringDestination]) -> Optional[GatheringDestinationResult]:

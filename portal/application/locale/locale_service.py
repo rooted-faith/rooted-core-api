@@ -8,7 +8,7 @@ from portal.application.locale.results import LocaleListResult, LocaleSnapshotRe
 from portal.domain.locale.entities import Locale
 from portal.domain.locale.ports import LocaleRepositoryPort
 from portal.infrastructure.cache.locale_cache import LocaleCache
-from portal.libs.tracing.distributed_trace import distributed_trace
+from portal.libs.decorators.sentry_tracer import distributed_trace
 
 
 class LocaleService:

@@ -17,7 +17,7 @@ from portal.domain.app.ports import PreferencesRepositoryPort
 from portal.domain.auth.member_web_app import MemberWebAppRegistry
 from portal.domain.auth.ports import UserRepositoryPort
 from portal.libs.consts.enums import AccessTokenAudType
-from portal.libs.tracing.distributed_trace import distributed_trace
+from portal.libs.decorators.sentry_tracer import distributed_trace
 from portal.providers.jwt_provider import JWTProvider
 from portal.providers.member_refresh_app_binding_provider import MemberRefreshAppBindingProvider
 from portal.providers.refresh_token_provider import RefreshTokenProvider

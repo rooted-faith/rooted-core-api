@@ -8,7 +8,7 @@ from portal.domain.app.entities import UserPreferences
 from portal.domain.app.ports import EndUserRepositoryPort, PreferencesRepositoryPort
 from portal.domain.bible.ports import BibleRepositoryPort
 from portal.exceptions.responses import BadRequestException, NotFoundException, UnauthorizedException
-from portal.libs.tracing.distributed_trace import distributed_trace
+from portal.libs.decorators.sentry_tracer import distributed_trace
 
 
 class PreferencesService:

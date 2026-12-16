@@ -9,7 +9,7 @@ from portal.domain.journal.constants import JournalSource
 from portal.domain.journal.ports import JournalTimelineRepositoryPort, PersonalPrayerRepositoryPort
 from portal.domain.journal.review_period import review_period_range
 from portal.exceptions.responses import NotFoundException, UnauthorizedException
-from portal.libs.tracing.distributed_trace import distributed_trace
+from portal.libs.decorators.sentry_tracer import distributed_trace
 
 
 class JourneyReviewService:

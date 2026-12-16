@@ -11,7 +11,7 @@ from portal.domain.auth.entities import AppleIdentityClaims
 from portal.domain.auth.ports import AppleIdTokenVerifierPort, UserRepositoryPort
 from portal.exceptions.responses import UnauthorizedException
 from portal.libs.contexts.request_context import get_resolved_locale_code
-from portal.libs.tracing.distributed_trace import distributed_trace
+from portal.libs.decorators.sentry_tracer import distributed_trace
 
 APPLE_PROVIDER_CODE = "apple"
 GENERIC_FAILURE_DETAIL = "Apple sign-in failed"

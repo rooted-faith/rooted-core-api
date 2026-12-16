@@ -16,7 +16,7 @@ from portal.domain.auth.ports import UserRepositoryPort
 from portal.exceptions.responses import UnauthorizedException
 from portal.libs.consts.enums import AccessTokenAudType
 from portal.libs.contexts.user_context import UserContext, get_user_context
-from portal.libs.tracing.distributed_trace import distributed_trace
+from portal.libs.decorators.sentry_tracer import distributed_trace
 from portal.providers.jwt_provider import JWTProvider
 from portal.providers.password_provider import PasswordProvider
 from portal.providers.refresh_token_provider import RefreshTokenProvider

@@ -9,7 +9,7 @@ from portal.domain.app_support.constants import MAX_APP_BUILD, AppPlatform, AppS
 from portal.domain.app_support.entities import AppSupportPolicy
 from portal.domain.app_support.ports import AppSupportPolicySource
 from portal.exceptions.responses import BadRequestException, ServiceUnavailableException, UpgradeRequiredException
-from portal.libs.tracing.distributed_trace import distributed_trace
+from portal.libs.decorators.sentry_tracer import distributed_trace
 
 _BUILD_PATTERN = re.compile(rf"[0-9]{{1,{len(str(MAX_APP_BUILD))}}}", flags=re.ASCII)
 
