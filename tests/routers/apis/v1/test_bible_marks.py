@@ -87,20 +87,23 @@ def _assert_error(response, status_code: int, error_code: str) -> None:
 
 def test_every_route_requires_a_signed_in_end_user(api):
     routes = [route for route in router.routes if isinstance(route, APIRoute)]
-    assert len(routes) == 6
+    assert len(routes) == 9
     assert all(route.endpoint.__auth_config__.require_auth and not route.endpoint.__auth_config__.optional_auth for route in routes)
 
     for actor in (None, uuid4()):
         api.actor = actor
         responses = [
             api.client.get(f"{BASE}/marks", params=CHAPTER),
+            api.client.get(f"{BASE}/bookmarks"),
+            api.client.get(f"{BASE}/highlights"),
+            api.client.get(f"{BASE}/marks/summary"),
             api.bookmark(),
             api.highlight("blue"),
             api.remove("bookmarks"),
             api.remove("highlights"),
             api.restore(uuid4()),
         ]
-        assert [response.status_code for response in responses] == [401] * 6
+        assert [response.status_code for response in responses] == [401] * 9
 
 
 def test_saved_marks_read_back_with_camel_case_identity_and_are_never_cached(api):
@@ -253,3 +256,186 @@ def test_a_mark_in_a_retired_version_can_still_be_removed_and_restored(api):
 
     assert receipt.status_code == 200
     assert api.restore(receipt.json()["receiptId"]).json()["youversionBibleId"] == StubBibleCatalog.RETIRED
+
+
+def test_bookmark_collection_defaults_to_newest_added_and_keeps_each_versions_text(api):
+    api.bookmark()
+    api.wait(1)
+    newer = api.bookmark(youversion_bible_id="111").json()
+
+    page = api.client.get(f"{BASE}/bookmarks")
+
+    assert page.status_code == 200
+    assert page.headers["Cache-Control"] == "no-store"
+    body = page.json()
+    assert (body["page"], body["pageSize"], body["total"], body["totalPages"]) == (0, 20, 2, 1)
+    assert [item["version"]["youversionBibleId"] for item in body["items"]] == ["111", "1392"]
+    assert [item["preview"] for item in body["items"]] == ["111 John 3:16", "1392 John 3:16"]
+    assert body["items"][0] == {
+        "id": newer["id"],
+        "kind": "bookmark",
+        "version": {
+            "youversionBibleId": "111",
+            "abbreviation": "WEB",
+            "localizedAbbreviation": "WEB",
+            "title": "World English Bible",
+            "localizedTitle": "World English Bible",
+            "languageTag": "en",
+            "isActive": True,
+        },
+        "passageId": "JHN.3.16",
+        "bookCode": "JHN",
+        "bookTitle": "John",
+        "chapter": 3,
+        "verse": 16,
+        "preview": "111 John 3:16",
+        "color": None,
+        "createdAt": "2026-12-15T02:00:01Z",
+    }
+
+
+def test_highlight_collection_keeps_color_and_recoloring_does_not_reorder_it(api):
+    first = api.highlight("yellow").json()
+    api.wait(1)
+    api.highlight("blue", passage_id="JHN.3.17")
+    api.wait(5)
+
+    recolored = api.highlight("purple").json()
+    page = api.client.get(f"{BASE}/highlights")
+
+    assert recolored["createdAt"] == first["createdAt"]
+    assert [(item["passageId"], item["color"], item["createdAt"]) for item in page.json()["items"]] == [
+        ("JHN.3.17", "blue", "2026-12-15T02:00:01Z"),
+        ("JHN.3.16", "purple", "2026-12-15T02:00:00Z"),
+    ]
+    assert api.client.get(f"{BASE}/bookmarks").json()["total"] == 0
+
+
+def test_scripture_order_keeps_two_versions_of_one_reference_together(api):
+    api.bookmark()
+    api.bookmark(youversion_bible_id="111")
+    api.bookmark(passage_id="ACT.1.1")
+    api.bookmark(passage_id="GEN.1.1")
+    api.bookmark(passage_id="JHN.3.17")
+
+    page = api.client.get(f"{BASE}/bookmarks", params={"sort": "scripture"})
+
+    assert [(item["version"]["youversionBibleId"], item["passageId"]) for item in page.json()["items"]] == [
+        ("1392", "GEN.1.1"),
+        ("111", "JHN.3.16"),
+        ("1392", "JHN.3.16"),
+        ("1392", "JHN.3.17"),
+        ("1392", "ACT.1.1"),
+    ]
+    assert api.client.get(f"{BASE}/bookmarks", params={"sort": "color"}).status_code == 422
+
+
+def test_scripture_order_follows_the_canon_when_catalog_sequences_would_interleave(api):
+    api.bookmark(youversion_bible_id="111", passage_id="MAT.1.1")
+    api.bookmark(passage_id="PSA.1.1")
+    api.bookmark(youversion_bible_id="111", passage_id="ACT.1.1")
+
+    page = api.client.get(f"{BASE}/bookmarks", params={"sort": "scripture"})
+
+    assert [item["passageId"] for item in page.json()["items"]] == ["PSA.1.1", "MAT.1.1", "ACT.1.1"]
+
+
+def test_collection_pages_cover_every_mark_once(api):
+    api.bookmark(passage_id="GEN.1.1")
+    api.wait(1)
+    api.bookmark()
+    api.wait(1)
+    api.bookmark(youversion_bible_id="111")
+
+    first = api.client.get(f"{BASE}/bookmarks", params={"page_size": 2}).json()
+    second = api.client.get(f"{BASE}/bookmarks", params={"page_size": 2, "page": 1}).json()
+    beyond = api.client.get(f"{BASE}/bookmarks", params={"page_size": 2, "page": 2}).json()
+    ids = [item["id"] for item in first["items"] + second["items"]]
+
+    assert (first["total"], first["totalPages"], len(first["items"]), len(second["items"])) == (3, 2, 2, 1)
+    assert len(ids) == len(set(ids)) == 3
+    assert beyond == {"items": [], "page": 2, "pageSize": 2, "total": 3, "totalPages": 2}
+
+
+def test_version_filter_counts_its_scope_and_an_unknown_version_is_not_empty(api):
+    api.bookmark()
+    api.highlight("blue", youversion_bible_id="111")
+    api.highlight("green")
+
+    filtered = api.client.get(f"{BASE}/highlights", params={"youversion_bible_id": "1392"})
+    summary = api.client.get(f"{BASE}/marks/summary")
+    missing = api.client.get(f"{BASE}/bookmarks", params={"youversion_bible_id": "999"})
+
+    assert filtered.status_code == 200
+    assert filtered.json()["total"] == 1
+    assert filtered.json()["items"][0]["color"] == "green"
+    assert summary.json()["bookmarkCount"] == 1
+    assert summary.json()["highlightCount"] == 2
+    _assert_error(missing, 404, "VERSION_NOT_FOUND")
+
+
+def test_an_empty_collection_is_a_successful_empty_page(api):
+    page = api.client.get(f"{BASE}/bookmarks")
+    summary = api.client.get(f"{BASE}/marks/summary")
+
+    assert page.status_code == summary.status_code == 200
+    assert page.json()["items"] == []
+    assert page.json()["total"] == 0
+    assert summary.json() == {"bookmarkCount": 0, "highlightCount": 0, "latest": None}
+
+
+def test_latest_verse_follows_original_added_time_across_both_kinds(api):
+    api.bookmark()
+    api.wait(1)
+    api.bookmark(passage_id="JHN.3.17")
+    api.wait(1)
+    api.highlight("purple")
+
+    latest = api.client.get(f"{BASE}/marks/summary").json()["latest"]
+
+    assert latest["passageId"] == "JHN.3.16"
+    assert latest["collectedAt"] == "2026-12-15T02:00:02Z"
+    assert latest["preview"] == "1392 John 3:16"
+    assert latest["version"]["youversionBibleId"] == "1392"
+
+    api.wait(10)
+    api.highlight("green")
+    assert api.client.get(f"{BASE}/marks/summary").json()["latest"]["collectedAt"] == "2026-12-15T02:00:02Z"
+
+    receipt_id = api.remove("highlights").json()["receiptId"]
+    after_removal = api.client.get(f"{BASE}/marks/summary").json()["latest"]
+    assert (after_removal["passageId"], after_removal["collectedAt"]) == ("JHN.3.17", "2026-12-15T02:00:01Z")
+
+    api.wait(5)
+    assert api.restore(receipt_id).status_code == 200
+    restored = api.client.get(f"{BASE}/marks/summary").json()["latest"]
+    assert (restored["passageId"], restored["collectedAt"]) == ("JHN.3.16", "2026-12-15T02:00:02Z")
+
+    api.remove("bookmarks", passage_id="JHN.3.17")
+    api.remove("highlights")
+    api.remove("bookmarks")
+    assert api.client.get(f"{BASE}/marks/summary").json()["latest"] is None
+
+
+def test_collection_reads_stay_with_their_owner(api):
+    api.bookmark()
+    api.highlight("yellow", youversion_bible_id="111")
+
+    api.actor = BOB_AUTH_ID
+
+    assert api.client.get(f"{BASE}/bookmarks").json()["total"] == 0
+    assert api.client.get(f"{BASE}/highlights").json()["total"] == 0
+    assert api.client.get(f"{BASE}/marks/summary").json() == {"bookmarkCount": 0, "highlightCount": 0, "latest": None}
+
+
+def test_a_retired_version_stays_in_the_collection(api):
+    api.repository.seed_retired(user_id=ALICE_END_USER_ID, kind=VerseMarkKind.BOOKMARK, now=START)
+
+    page = api.client.get(f"{BASE}/bookmarks").json()
+    filtered = api.client.get(f"{BASE}/bookmarks", params={"youversion_bible_id": StubBibleCatalog.RETIRED})
+
+    assert page["total"] == 1
+    assert page["items"][0]["version"]["isActive"] is False
+    assert page["items"][0]["preview"] == "113 John 3:16"
+    assert filtered.status_code == 200
+    assert filtered.json()["total"] == 1

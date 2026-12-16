@@ -1,16 +1,17 @@
-"""Private Bookmark and Verse highlight use cases (ROO-258)."""
+"""Private Bookmark and Verse highlight use cases (ROO-258, ROO-259)."""
 
 from collections.abc import Callable
 from datetime import datetime, timezone
+from math import ceil
 from uuid import UUID
 
-from portal.application.bible.commands import ChapterMarksQuery, RemoveMarkCommand, SaveBookmarkCommand, SaveHighlightCommand
-from portal.application.bible.results import ChapterMarksResult, MarkRemovalResult, VerseMarkResult
+from portal.application.bible.commands import ChapterMarksQuery, MarkCollectionQuery, RemoveMarkCommand, SaveBookmarkCommand, SaveHighlightCommand
+from portal.application.bible.results import ChapterMarksResult, MarkCollectionPageResult, MarkCollectionSummaryResult, MarkRemovalResult, VerseMarkResult
 from portal.domain.app.ports import EndUserRepositoryPort
 from portal.domain.bible.constants import MARK_RESTORE_WINDOW, MARK_UNDO_WINDOW, BibleErrorCode, HighlightColor, VerseMarkKind
 from portal.domain.bible.ports import BibleRepositoryPort, VerseMarkRepositoryPort
 from portal.exceptions.responses import ConflictErrorException, NotFoundException, UnauthorizedException
-from portal.libs.tracing.distributed_trace import distributed_trace
+from portal.libs.decorators.sentry_tracer import distributed_trace
 
 
 class VerseMarkService:
@@ -59,6 +60,27 @@ class VerseMarkService:
             raise NotFoundException(detail="Book not found in this Bible version", error_code=BibleErrorCode.PASSAGE_NOT_FOUND)
         marks = await self._marks.list_for_chapter(user_id=end_user_id, book_id=book_id, chapter=query.chapter)
         return ChapterMarksResult(youversion_bible_id=query.youversion_bible_id, book_code=query.book_code, chapter=query.chapter, marks=marks)
+
+    @distributed_trace()
+    async def list_collection(self, *, auth_user_id: UUID, query: MarkCollectionQuery) -> MarkCollectionPageResult:
+        end_user_id = await self._require_end_user_id(auth_user_id)
+        version_id = None
+        if query.youversion_bible_id is not None:
+            version_id = await self._bible.find_version_id(query.youversion_bible_id)
+            if version_id is None:
+                raise NotFoundException(detail=f"Bible version {query.youversion_bible_id} not found", error_code=BibleErrorCode.VERSION_NOT_FOUND)
+        items, total = await self._marks.list_collection(
+            user_id=end_user_id, kind=query.kind, version_id=version_id, sort=query.sort, page=query.page, page_size=query.page_size
+        )
+        total_pages = ceil(total / query.page_size) if total > 0 else 0
+        return MarkCollectionPageResult(items=items, page=query.page, page_size=query.page_size, total=total, total_pages=total_pages)
+
+    @distributed_trace()
+    async def collection_summary(self, *, auth_user_id: UUID) -> MarkCollectionSummaryResult:
+        end_user_id = await self._require_end_user_id(auth_user_id)
+        bookmark_count, highlight_count = await self._marks.count_active(user_id=end_user_id)
+        latest = await self._marks.latest_collected(user_id=end_user_id)
+        return MarkCollectionSummaryResult(bookmark_count=bookmark_count, highlight_count=highlight_count, latest=latest)
 
     @distributed_trace()
     async def save_bookmark(self, *, auth_user_id: UUID, command: SaveBookmarkCommand) -> VerseMarkResult:

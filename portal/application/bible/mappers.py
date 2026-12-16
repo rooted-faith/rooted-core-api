@@ -10,9 +10,12 @@ from portal.application.bible.results import (
     BibleSearchPageResult,
     BibleVersionListResult,
     ChapterMarksResult,
+    MarkCollectionPageResult,
+    MarkCollectionSummaryResult,
     MarkRemovalResult,
     VerseMarkResult,
 )
+from portal.domain.bible.entities import LatestCollectedVerse, VerseMarkCollectionItem
 from portal.serializers.admin.v1.bible import (
     AdminBibleBook,
     AdminBibleBookList,
@@ -32,7 +35,18 @@ from portal.serializers.apis.v1.bible import (
     BibleVersion,
     BibleVersionList,
 )
-from portal.serializers.apis.v1.bible_marks import ChapterMarksResponse, MarkRemovalResponse, SaveBookmarkRequest, SaveHighlightRequest, VerseMarkResponse
+from portal.serializers.apis.v1.bible_marks import (
+    ChapterMarksResponse,
+    LatestCollectedVerseResponse,
+    MarkCollectionItemResponse,
+    MarkCollectionPageResponse,
+    MarkCollectionSummaryResponse,
+    MarkRemovalResponse,
+    SaveBookmarkRequest,
+    SavedBibleVersionResponse,
+    SaveHighlightRequest,
+    VerseMarkResponse,
+)
 
 
 def bible_version_list_to_api(result: BibleVersionListResult) -> BibleVersionList:
@@ -121,3 +135,60 @@ def chapter_marks_to_api(result: ChapterMarksResult) -> ChapterMarksResponse:
 
 def mark_removal_to_api(result: MarkRemovalResult) -> MarkRemovalResponse:
     return MarkRemovalResponse(receipt_id=result.receipt_id, undo_window_seconds=result.undo_window_seconds)
+
+
+def _saved_version(result: VerseMarkCollectionItem | LatestCollectedVerse) -> SavedBibleVersionResponse:
+    return SavedBibleVersionResponse(
+        youversion_bible_id=result.youversion_bible_id,
+        abbreviation=result.abbreviation,
+        localized_abbreviation=result.localized_abbreviation,
+        title=result.title,
+        localized_title=result.localized_title,
+        language_tag=result.language_tag,
+        is_active=result.is_active,
+    )
+
+
+def mark_collection_page_to_api(result: MarkCollectionPageResult) -> MarkCollectionPageResponse:
+    return MarkCollectionPageResponse(
+        page=result.page,
+        page_size=result.page_size,
+        total=result.total,
+        total_pages=result.total_pages,
+        items=[
+            MarkCollectionItemResponse(
+                id=item.id,
+                kind=item.kind,
+                version=_saved_version(item),
+                passage_id=item.passage_id,
+                book_code=item.book_code,
+                book_title=item.book_title,
+                chapter=item.chapter,
+                verse=item.verse,
+                preview=item.preview,
+                color=item.color,
+                created_at=item.created_at,
+            )
+            for item in result.items
+        ],
+    )
+
+
+def mark_collection_summary_to_api(result: MarkCollectionSummaryResult) -> MarkCollectionSummaryResponse:
+    latest = result.latest
+    return MarkCollectionSummaryResponse(
+        bookmark_count=result.bookmark_count,
+        highlight_count=result.highlight_count,
+        latest=None
+        if latest is None
+        else LatestCollectedVerseResponse(
+            version=_saved_version(latest),
+            passage_id=latest.passage_id,
+            book_code=latest.book_code,
+            book_title=latest.book_title,
+            chapter=latest.chapter,
+            verse=latest.verse,
+            preview=latest.preview,
+            collected_at=latest.collected_at,
+        ),
+    )

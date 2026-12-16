@@ -1,6 +1,6 @@
 # Bible marks: HTTP contract
 
-Contract for the signed-in End user's private **Bookmarks** and **Verse highlights** (ROO-258, parent ROO-257). Persistence notes are in [docs/migrations/roo-258-verse-marks-checklist.md](../migrations/roo-258-verse-marks-checklist.md).
+Contract for the signed-in End user's private **Bookmarks** and **Verse highlights** (ROO-258 and ROO-259, parent ROO-257). Persistence notes are in [docs/migrations/roo-258-verse-marks-checklist.md](../migrations/roo-258-verse-marks-checklist.md). The collection index is in [docs/migrations/roo-259-verse-mark-collection-index-checklist.md](../migrations/roo-259-verse-mark-collection-index-checklist.md).
 
 Every route needs a signed-in End user (`Authorization: Bearer …`). Request bodies and queries are snake_case. Responses are camelCase JSON with no `data` wrapper. Write routes apply `WRITE_RATE_LIMITERS`.
 
@@ -17,6 +17,11 @@ Every route needs a signed-in End user (`Authorization: Bearer …`). Request bo
 - **Never cached.** Successful responses carry `Cache-Control: no-store`. Scripture reads (`/bible/books/{book_id}/chapters/{chapter}`) stay anonymous and never contain marks: read both and combine them in the client.
 - **Retired versions.** An inactive version returns `404 VERSION_NOT_FOUND` for chapter reads and saves, like the reader. Its existing marks can still be removed and restored.
 - **Account deletion** removes all of the person's marks, removed ones included.
+- **Collections.** Bookmarks and highlights are separate lists. Each defaults to every version, including a retired one, and can be limited with `youversion_bible_id`. The same reference in two versions is two items. Each item uses that version's own name, book title, and verse text. `preview` is null when that chapter has not been filled. Another translation is never substituted.
+- **Order.** `sort=added` (the default) is original added time descending, then mark id descending. `sort=scripture` is the shared book order (Genesis through Revelation), then chapter, then verse, then public version id, then mark id. An edition's catalog `sequence` is not that order. Versions of one reference stay next to each other. A book code outside that list sorts after Revelation, then by the code. Pages do not skip or repeat items.
+- **Counts.** `bookmarkCount` and `highlightCount` are home-tile totals across every version. A list's `total` is only the version filter in effect. An empty list is `200` with `total: 0`. An unknown version id is `404`, not an empty list.
+- **Latest verse.** Profile asks for one candidate across active bookmarks and highlights. The same owner, version, and verse collapse to one candidate. Its `collectedAt` is the latest original added time among the marks still on it. Adding the other kind is a new addition. Recoloring, removal, and Undo do not write a new added time. When that candidate is gone, the next one is returned, or `latest` is null. If two addresses share that time, the lower public version id wins, then the passage id.
+- **Not in this contract.** Color filtering, search, tags, and folders.
 
 ## Removal and Undo
 
@@ -72,6 +77,86 @@ Response `200`, in verse order, bookmark before highlight:
 ```
 
 `marks` is empty when the chapter has none, or when the book has no such chapter.
+
+### Browse bookmarks or highlights
+
+```
+GET /api/v1/bible/bookmarks?sort=added&page=0&page_size=20
+GET /api/v1/bible/highlights?youversion_bible_id=111&sort=scripture
+```
+
+`youversion_bible_id` is optional. `sort` is `added` or `scripture`. `page` starts at 0. `page_size` defaults to 20 and cannot exceed 100.
+
+Response `200`:
+
+```json
+{
+  "items": [
+    {
+      "id": "0193…",
+      "kind": "bookmark",
+      "version": {
+        "youversionBibleId": "1392",
+        "abbreviation": "CCBT",
+        "localizedAbbreviation": "CCB",
+        "title": "Chinese Contemporary Bible (Traditional)",
+        "localizedTitle": "當代譯本",
+        "languageTag": "zh-Hant",
+        "isActive": true
+      },
+      "passageId": "JHN.3.16",
+      "bookCode": "JHN",
+      "bookTitle": "約翰福音",
+      "chapter": 3,
+      "verse": 16,
+      "preview": "神愛世人…",
+      "color": null,
+      "createdAt": "2026-12-15T02:00:00Z"
+    }
+  ],
+  "page": 0,
+  "pageSize": 20,
+  "total": 1,
+  "totalPages": 1
+}
+```
+
+A highlight is the same shape with `"kind": "highlight"` and a `color`. `color` is null on a bookmark. A page past the end is `200` with `items: []` and the same `total`.
+
+### Counts and the latest collected verse
+
+```
+GET /api/v1/bible/marks/summary
+```
+
+Response `200`. `latest` is null when nothing is saved:
+
+```json
+{
+  "bookmarkCount": 2,
+  "highlightCount": 1,
+  "latest": {
+    "version": {
+      "youversionBibleId": "1392",
+      "abbreviation": "CCBT",
+      "localizedAbbreviation": "CCB",
+      "title": "Chinese Contemporary Bible (Traditional)",
+      "localizedTitle": "當代譯本",
+      "languageTag": "zh-Hant",
+      "isActive": true
+    },
+    "passageId": "JHN.3.16",
+    "bookCode": "JHN",
+    "bookTitle": "約翰福音",
+    "chapter": 3,
+    "verse": 16,
+    "preview": "神愛世人…",
+    "collectedAt": "2026-12-15T02:00:05Z"
+  }
+}
+```
+
+`collectedAt` is not a mark id. Open `version.youversionBibleId`, `bookCode`, `chapter`, and `verse`.
 
 ### Save a bookmark
 
@@ -129,14 +214,10 @@ The usual envelope: `{"detail": "…", "error_code": "…"}`.
 | Status | `error_code` | When |
 | --- | --- | --- |
 | 401 | — | Not signed in, or the credential has no End user |
-| 404 | `VERSION_NOT_FOUND` | Read or save: unknown or inactive Bible version |
+| 404 | `VERSION_NOT_FOUND` | Chapter read or save: unknown or inactive Bible version. Collection filter: unknown version id. A retired version's marks are still listed |
 | 404 | `PASSAGE_NOT_FOUND` | Read: the version has no such book. Save: it has no such verse |
 | 404 | `MARK_NOT_FOUND` | Remove: the caller has no such active mark |
 | 404 | `MARK_RECEIPT_NOT_FOUND` | Restore: the receipt is unknown, expired, someone else's, or voided by a later save or removal of that mark |
 | 409 | `MARK_ALREADY_RESTORED` | Restore: this receipt was already used |
-| 422 | — | Missing, extra, or malformed field, including an unknown color |
+| 422 | — | Missing, extra, or malformed field, including an unknown color or `sort` |
 | 429 | — | Rate limited |
-
-## Not in this contract
-
-- Browsing collections across versions, counts, and the latest saved verse (ROO-259).

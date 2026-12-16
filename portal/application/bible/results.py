@@ -7,7 +7,18 @@ from uuid import UUID
 
 from pydantic import BaseModel, Field
 
-from portal.domain.bible.entities import BibleBook, BibleChapter, BiblePassage, BibleSearchHit, BibleSearchPage, BibleVerse, BibleVersion, VerseMark
+from portal.domain.bible.entities import (
+    BibleBook,
+    BibleChapter,
+    BiblePassage,
+    BibleSearchHit,
+    BibleSearchPage,
+    BibleVerse,
+    BibleVersion,
+    LatestCollectedVerse,
+    VerseMark,
+    VerseMarkCollectionItem,
+)
 
 BibleVersionResult = BibleVersion
 BibleBookResult = BibleBook
@@ -48,9 +59,29 @@ class MarkRemovalResult(BaseModel):
     undo_window_seconds: int = Field(...)
 
 
+class MarkCollectionPageResult(BaseModel):
+    """One page of a Bookmark or Verse highlight collection. `total` is the filtered count."""
+
+    items: list[VerseMarkCollectionItem] = Field(default_factory=list)
+    page: int = Field(...)
+    page_size: int = Field(...)
+    total: int = Field(...)
+    total_pages: int = Field(...)
+
+
+class MarkCollectionSummaryResult(BaseModel):
+    """Home-tile counts across every version, and the latest collected verse."""
+
+    bookmark_count: int = Field(...)
+    highlight_count: int = Field(...)
+    latest: LatestCollectedVerse | None = Field(default=None)
+
+
 __all__ = [
     "ChapterMarksResult",
     "ChapterRefillOutcome",
+    "MarkCollectionPageResult",
+    "MarkCollectionSummaryResult",
     "MarkRemovalResult",
     "VerseMarkResult",
     "BibleVersionResult",

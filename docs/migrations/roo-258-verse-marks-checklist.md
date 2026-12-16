@@ -8,7 +8,7 @@ Agents must **not** add, modify, or delete files under `alembic/versions/`. The 
 
 On the local development database it upgraded, downgraded, and upgraded again cleanly, and `alembic check` then reported no new upgrade operations. The persistence tests in step 4 passed there (14 passed, none skipped).
 
-Applying it to shared environments belongs to [ROO-263](https://linear.app/jayhsia/issue/ROO-263/generate-annotation-migrations-and-verify-the-staging-api). If ROO-259 needs collection indexes, they go in a later revision.
+Applying it to shared environments belongs to [ROO-263](https://linear.app/jayhsia/issue/ROO-263/generate-annotation-migrations-and-verify-the-staging-api). The collection index is a later revision: [roo-259-verse-mark-collection-index-checklist.md](roo-259-verse-mark-collection-index-checklist.md).
 
 ## Goal
 
@@ -79,4 +79,4 @@ Apply this migration before deploying ROO-258 code. Without the table only the n
 ## Out of scope
 
 - Editing `alembic/versions/**` in an agent turn
-- Collection, count, and latest-verse indexes (ROO-259)
+- The collection index. It is recorded for a later revision in [roo-259-verse-mark-collection-index-checklist.md](roo-259-verse-mark-collection-index-checklist.md)

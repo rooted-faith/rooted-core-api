@@ -112,3 +112,46 @@ class VerseMark(UUIDBaseModel):
     verse: int = Field(...)
     color: HighlightColor | None = Field(default=None, description="Set on highlights only")
     created_at: datetime = Field(..., description="When the mark was first added; kept by recoloring and restoring")
+
+
+class VerseMarkCollectionItem(UUIDBaseModel):
+    """One active mark in a collection, with the version and Scripture it was saved against."""
+
+    kind: VerseMarkKind = Field(...)
+    youversion_bible_id: str = Field(...)
+    abbreviation: str = Field(...)
+    localized_abbreviation: str | None = Field(default=None)
+    title: str = Field(...)
+    localized_title: str = Field(...)
+    language_tag: str = Field(...)
+    is_active: bool = Field(...)
+    passage_id: str = Field(...)
+    book_code: str = Field(...)
+    book_title: str = Field(...)
+    chapter: int = Field(...)
+    verse: int = Field(...)
+    preview: str | None = Field(default=None, description="That version's verse text; null until the chapter has been filled")
+    color: HighlightColor | None = Field(default=None, description="Set on highlights only")
+    created_at: datetime = Field(..., description="When the mark was first added; kept by recoloring and restoring")
+
+
+class LatestCollectedVerse(BaseModel):
+    """The most recently collected verse across active bookmarks and highlights.
+
+    One address per owner, version, and verse. `collected_at` is the latest original added time among its active marks.
+    """
+
+    youversion_bible_id: str = Field(...)
+    abbreviation: str = Field(...)
+    localized_abbreviation: str | None = Field(default=None)
+    title: str = Field(...)
+    localized_title: str = Field(...)
+    language_tag: str = Field(...)
+    is_active: bool = Field(...)
+    passage_id: str = Field(...)
+    book_code: str = Field(...)
+    book_title: str = Field(...)
+    chapter: int = Field(...)
+    verse: int = Field(...)
+    preview: str | None = Field(default=None)
+    collected_at: datetime = Field(...)

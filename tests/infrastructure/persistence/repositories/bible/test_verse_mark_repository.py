@@ -12,10 +12,10 @@ import pytest
 import pytest_asyncio
 from asyncpg import CheckViolationError, RestrictViolationError, UniqueViolationError
 
-from portal.application.bible.commands import ChapterMarksQuery, RemoveMarkCommand, SaveBookmarkCommand, SaveHighlightCommand
+from portal.application.bible.commands import ChapterMarksQuery, MarkCollectionQuery, RemoveMarkCommand, SaveBookmarkCommand, SaveHighlightCommand
 from portal.application.bible.verse_mark_service import VerseMarkService
 from portal.domain.app.entities import EndUser
-from portal.domain.bible.constants import BibleErrorCode, HighlightColor, VerseMarkKind
+from portal.domain.bible.constants import BibleErrorCode, HighlightColor, MarkCollectionSort, VerseMarkKind
 from portal.exceptions.responses import ApiBaseException
 from portal.infrastructure.persistence.repositories.bible.bible_repository import BibleRepository
 from portal.infrastructure.persistence.repositories.bible.verse_mark_repository import VerseMarkRepository
@@ -56,6 +56,38 @@ class Marks(Committed):
                 f"JHN.{chapter}.{verse}",
             )
         return bible_id
+
+    async def edition(self, bible_id: str, abbreviation: str, title: str, books: list[tuple]) -> None:
+        """Insert one version. Each book is (code, title, sequence, [(chapter, verse, preview), ...])."""
+        version_id = await self.session.fetchval(
+            "INSERT INTO bible.versions (youversion_bible_id, abbreviation, title, localized_title, localized_abbreviation, language_tag, is_active)"
+            " VALUES ($1, $2, $3, $3, $2, 'en', true) RETURNING id",
+            bible_id,
+            abbreviation,
+            title,
+        )
+        self.versions.append(bible_id)
+        for book_code, book_title, sequence, verses in books:
+            book_id = await self.session.fetchval(
+                "INSERT INTO bible.books (bible_version_id, book_code, title, canon, chapter_count, sequence)"
+                " VALUES ($1, $2, $3, 'new_testament', 1, $4) RETURNING id",
+                version_id,
+                book_code,
+                book_title,
+                sequence,
+            )
+            for chapter, verse, preview in verses:
+                await self.session.fetchval(
+                    "INSERT INTO bible.verses (book_id, chapter, verse, passage_id, search_text) VALUES ($1, $2, $3, $4, $5) RETURNING id",
+                    book_id,
+                    chapter,
+                    verse,
+                    f"{book_code}.{chapter}.{verse}",
+                    preview,
+                )
+
+    async def retire(self, bible_id: str) -> None:
+        await self.session.fetchval("UPDATE bible.versions SET is_active = false WHERE youversion_bible_id = $1 RETURNING id", bible_id)
 
     def service(self, session: Session) -> VerseMarkService:
         return VerseMarkService(
@@ -137,6 +169,17 @@ def remove(owner: EndUser, bible_id: str, kind: VerseMarkKind):
 
 def restore(owner: EndUser, receipt_id: UUID):
     return lambda service: service.restore_mark(auth_user_id=owner.auth_user_id, receipt_id=receipt_id)
+
+
+def collection(
+    owner: EndUser, kind: VerseMarkKind, bible_id: str | None = None, sort: MarkCollectionSort = MarkCollectionSort.ADDED, page: int = 0, page_size: int = 20
+):
+    query = MarkCollectionQuery(kind=kind, youversion_bible_id=bible_id, sort=sort, page=page, page_size=page_size)
+    return lambda service: service.list_collection(auth_user_id=owner.auth_user_id, query=query)
+
+
+def summary(owner: EndUser):
+    return lambda service: service.collection_summary(auth_user_id=owner.auth_user_id)
 
 
 async def chapter(marks: Marks, owner: EndUser, bible_id: str, number: int = 3):
@@ -292,3 +335,116 @@ async def test_deleting_the_end_user_deletes_active_and_removed_marks(marks) -> 
     await marks.session.fetchval("DELETE FROM app.\"user\" WHERE id = $1 RETURNING id", owner.id)
 
     assert await marks.rows(owner) == 0
+
+
+@pytest.mark.asyncio
+async def test_collections_use_each_versions_text_and_a_stable_page_order(marks) -> None:
+    alice, bob = await marks.end_user(), await marks.end_user()
+    suffix = uuid4().hex[:8]
+    low, high = f"a{suffix}", f"b{suffix}"
+    await marks.edition(low, "LOW", "Low", [("JHN", "John Low", 60, [(3, 16, "low john")])])
+    await marks.edition(
+        high,
+        "HIGH",
+        "High",
+        [
+            ("GEN", "Genesis High", 1, [(1, 1, "high genesis")]),
+            ("JHN", "John High", 43, [(3, 16, "high john"), (3, 17, "high 17"), (4, 1, None)]),
+            ("ACT", "Acts High", 44, [(1, 1, "high acts")]),
+        ],
+    )
+    await marks.request(bookmark(bob, low))
+    for passage_id in ("JHN.3.16", "GEN.1.1", "JHN.3.17", "JHN.4.1", "ACT.1.1"):
+        await marks.request(bookmark(alice, high, passage_id))
+    await marks.request(bookmark(alice, low))
+
+    added = await marks.request(collection(alice, BOOKMARK))
+    scripture = await marks.request(collection(alice, BOOKMARK, sort=MarkCollectionSort.SCRIPTURE))
+    page = await marks.request(collection(alice, BOOKMARK, page_size=2))
+    rest = await marks.request(collection(alice, BOOKMARK, page=1, page_size=2))
+    filtered = await marks.request(collection(alice, BOOKMARK, low))
+
+    assert [(item.created_at, item.id) for item in added.items] == sorted(((item.created_at, item.id) for item in added.items), reverse=True)
+    assert [(item.youversion_bible_id, item.passage_id, item.book_title, item.preview) for item in scripture.items] == [
+        (high, "GEN.1.1", "Genesis High", "high genesis"),
+        (low, "JHN.3.16", "John Low", "low john"),
+        (high, "JHN.3.16", "John High", "high john"),
+        (high, "JHN.3.17", "John High", "high 17"),
+        (high, "JHN.4.1", "John High", None),
+        (high, "ACT.1.1", "Acts High", "high acts"),
+    ]
+    assert (added.total, page.total, page.total_pages, len(page.items), len(rest.items)) == (6, 6, 3, 2, 2)
+    assert [item.id for item in page.items + rest.items] == [item.id for item in added.items[:4]]
+    assert [(item.youversion_bible_id, item.preview) for item in filtered.items] == [(low, "low john")]
+    assert await marks.request(collection(alice, BOOKMARK, "missing")) == BibleErrorCode.VERSION_NOT_FOUND
+
+
+@pytest.mark.asyncio
+async def test_scripture_order_follows_book_code_when_catalog_sequences_interleave(marks) -> None:
+    owner = await marks.end_user()
+    suffix = uuid4().hex[:8]
+    early, late = f"a{suffix}", f"b{suffix}"
+    await marks.edition(early, "EARLY", "Early", [("MAT", "Matthew", 40, [(1, 1, "matthew")]), ("ACT", "Acts", 44, [(1, 1, "acts")])])
+    await marks.edition(late, "LATE", "Late", [("PSA", "Psalms", 42, [(1, 1, "psalms")])])
+    await marks.request(bookmark(owner, early, "MAT.1.1"))
+    await marks.request(bookmark(owner, late, "PSA.1.1"))
+    await marks.request(bookmark(owner, early, "ACT.1.1"))
+
+    scripture = await marks.request(collection(owner, BOOKMARK, sort=MarkCollectionSort.SCRIPTURE))
+
+    assert [item.passage_id for item in scripture.items] == ["PSA.1.1", "MAT.1.1", "ACT.1.1"]
+
+
+@pytest.mark.asyncio
+async def test_counts_and_latest_follow_original_added_time_for_the_owner(marks) -> None:
+    alice, bob = await marks.end_user(), await marks.end_user()
+    suffix = uuid4().hex[:8]
+    low, high = f"a{suffix}", f"b{suffix}"
+    await marks.edition(low, "LOW", "Low", [("JHN", "John Low", 43, [(3, 16, "low john")])])
+    await marks.edition(high, "HIGH", "High", [("GEN", "Genesis High", 1, [(1, 1, "high genesis")])])
+    await marks.request(bookmark(alice, low))
+    marks.now += timedelta(seconds=1)
+    await marks.request(bookmark(alice, high, "GEN.1.1"))
+    marks.now += timedelta(seconds=1)
+    await marks.request(highlight(alice, low, HighlightColor.PURPLE))
+    await marks.request(bookmark(bob, low))
+
+    home = await marks.request(summary(alice))
+    assert (home.bookmark_count, home.highlight_count) == (2, 1)
+    assert (home.latest.youversion_bible_id, home.latest.passage_id, home.latest.preview, home.latest.collected_at) == (low, "JHN.3.16", "low john", marks.now)
+    assert (await marks.request(summary(bob))).bookmark_count == 1
+
+    marks.now += timedelta(hours=1)
+    await marks.request(highlight(alice, low, HighlightColor.GREEN))
+    assert (await marks.request(summary(alice))).latest.collected_at == START + timedelta(seconds=2)
+
+    receipt = await marks.request(remove(alice, low, HIGHLIGHT))
+    after_removal = (await marks.request(summary(alice))).latest
+    assert (after_removal.youversion_bible_id, after_removal.passage_id, after_removal.collected_at) == (high, "GEN.1.1", START + timedelta(seconds=1))
+
+    await marks.request(restore(alice, receipt.receipt_id))
+    restored = (await marks.request(summary(alice))).latest
+    assert (restored.passage_id, restored.collected_at, restored.preview) == ("JHN.3.16", START + timedelta(seconds=2), "low john")
+
+    await marks.retire(high)
+    chapter_query = ChapterMarksQuery(youversion_bible_id=high, book_code="GEN", chapter=1)
+    retired_chapter = await marks.request(lambda service: service.list_chapter_marks(auth_user_id=alice.auth_user_id, query=chapter_query))
+    assert retired_chapter == BibleErrorCode.VERSION_NOT_FOUND
+    retired = await marks.request(collection(alice, BOOKMARK, high))
+    assert [(item.passage_id, item.is_active) for item in retired.items] == [("GEN.1.1", False)]
+    assert (await marks.request(summary(alice))).bookmark_count == 2
+
+
+@pytest.mark.asyncio
+async def test_the_same_added_time_keeps_the_lower_version_id(marks) -> None:
+    owner = await marks.end_user()
+    suffix = uuid4().hex[:8]
+    low, high = f"a{suffix}", f"b{suffix}"
+    await marks.edition(low, "LOW", "Low", [("JHN", "John", 43, [(3, 16, "low")])])
+    await marks.edition(high, "HIGH", "High", [("JHN", "John", 43, [(3, 16, "high")])])
+    await marks.request(bookmark(owner, high))
+    await marks.request(bookmark(owner, low))
+
+    latest = (await marks.request(summary(owner))).latest
+
+    assert (latest.youversion_bible_id, latest.preview, latest.collected_at) == (low, "low", START)
