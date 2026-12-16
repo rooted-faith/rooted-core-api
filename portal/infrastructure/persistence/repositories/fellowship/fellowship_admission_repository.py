@@ -8,7 +8,7 @@ from uuid import UUID
 import sqlalchemy as sa
 
 from portal.domain.fellowship.constants import ApplicationStatus, InvitationAdmissionPolicy
-from portal.domain.fellowship.entities import FellowshipApplication, FellowshipApplicationSummary, FellowshipInvitation
+from portal.domain.fellowship.entities import FellowshipApplication, FellowshipApplicationSummary, FellowshipInvitation, FellowshipRelation
 from portal.domain.fellowship.entities import FellowshipReentryRestriction as FellowshipReentryRestrictionEntity
 from portal.libs.database import Session
 from portal.models.app import AppUserPreferences
@@ -187,6 +187,51 @@ class FellowshipAdmissionRepository:
             .fetch(as_model=FellowshipApplicationSummary)
         )
         return rows or []
+
+    async def get_relation(self, *, fellowship_id: UUID, user_id: UUID) -> FellowshipRelation:
+        membership = (
+            sa.select(FellowshipMembership.created_at, FellowshipMembership.is_deleted)
+            .where(FellowshipMembership.fellowship_id == fellowship_id)
+            .where(FellowshipMembership.user_id == user_id)
+            .order_by(FellowshipMembership.is_deleted, FellowshipMembership.created_at.desc())
+            .limit(1)
+            .subquery()
+        )
+        application = (
+            sa.select(
+                FellowshipApplicationModel.id,
+                FellowshipApplicationModel.status,
+                FellowshipApplicationModel.created_at,
+                FellowshipApplicationModel.decided_by_user_id,
+                FellowshipApplicationModel.applicant_dismissed_at,
+            )
+            .where(FellowshipApplicationModel.fellowship_id == fellowship_id)
+            .where(FellowshipApplicationModel.user_id == user_id)
+            .where(FellowshipApplicationModel.is_deleted == False)
+            .order_by(FellowshipApplicationModel.created_at.desc(), FellowshipApplicationModel.id.desc())
+            .limit(1)
+            .subquery()
+        )
+        # One statement, so an approval that commits meanwhile is seen either entirely or not at all.
+        relation = await (
+            self._session.select(
+                sa.literal(user_id, sa.UUID).label("user_id"),
+                FellowshipFellowship.is_deleted.label("fellowship_is_dissolved"),
+                membership.c.created_at.label("membership_began_at"),
+                sa.func.coalesce(sa.not_(membership.c.is_deleted), sa.false()).label("membership_is_active"),
+                application.c.id.label("application_id"),
+                application.c.status.label("application_status"),
+                application.c.created_at.label("application_created_at"),
+                application.c.decided_by_user_id.label("application_decided_by_user_id"),
+                application.c.applicant_dismissed_at.label("application_dismissed_at"),
+            )
+            .select_from(FellowshipFellowship)
+            .outerjoin(membership, sa.true())
+            .outerjoin(application, sa.true())
+            .where(FellowshipFellowship.id == fellowship_id)
+            .fetchrow(as_model=FellowshipRelation)
+        )
+        return relation or FellowshipRelation(user_id=user_id)
 
     async def decide_application(self, *, application_id: UUID, status: ApplicationStatus, decided_at: datetime, decided_by_user_id: Optional[UUID]) -> None:
         await (

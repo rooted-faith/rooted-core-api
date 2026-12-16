@@ -103,6 +103,14 @@ class MyApplicationListResponse(BaseModel):
     items: list[MyApplicationResponse]
 
 
+class MyFellowshipStatusResponse(BaseModel):
+    """What one Fellowship is to the caller now."""
+
+    fellowship_id: UUID = Field(..., serialization_alias="fellowshipId")
+    status: str = Field(..., description="member | pending | rejected | dismissed | withdrawn | membership_ended | dissolved | unavailable")
+    application_id: Optional[UUID] = Field(default=None, serialization_alias="applicationId", description="Only for pending and rejected")
+
+
 class AdmissionResponse(BaseModel):
     """`admitted` carries `fellowship`; `pending_approval` carries `application`."""
 

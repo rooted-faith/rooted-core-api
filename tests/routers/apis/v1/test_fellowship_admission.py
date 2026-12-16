@@ -8,13 +8,21 @@ import pytest
 from portal.application.fellowship.fellowship_admission_service import FellowshipAdmissionService
 from portal.domain.app.entities import EndUser
 from portal.domain.fellowship.constants import ApplicationStatus, FellowshipDiscoverability, FellowshipErrorCode, FellowshipRole
-from portal.domain.fellowship.entities import Fellowship, FellowshipApplication, FellowshipApplicationSummary, FellowshipInvitation, FellowshipMembership
+from portal.domain.fellowship.entities import (
+    Fellowship,
+    FellowshipApplication,
+    FellowshipApplicationSummary,
+    FellowshipInvitation,
+    FellowshipMembership,
+    FellowshipRelation,
+)
 from portal.exceptions.responses import ApiBaseException
 from portal.libs.contexts.user_context import UserContext
 from portal.routers.apis.v1 import fellowship_admission as admission_router_module
 from portal.routers.apis.v1.fellowship_admission import (
     approve_application,
     dismiss_application_result,
+    get_my_fellowship_status,
     issue_invitation,
     join_by_invitation,
     list_applications,
@@ -144,6 +152,24 @@ class StubAdmissionRepository:
             if item.fellowship_id in self.fellowships.fellowships and (item.fellowship_id, user_id) not in self.fellowships.memberships
         ]
 
+    async def get_relation(self, *, fellowship_id: UUID, user_id: UUID) -> FellowshipRelation:
+        # Keeps no membership history order; which event is the latest is proven against PostgreSQL.
+        attempts = [item for item in self.applications.values() if item.fellowship_id == fellowship_id and item.user_id == user_id]
+        latest = attempts[-1] if attempts else None
+        active = (fellowship_id, user_id) in self.fellowships.memberships
+        ended = any(item[:2] == (fellowship_id, user_id) for item in getattr(self.fellowships, "ended", []))
+        return FellowshipRelation(
+            user_id=user_id,
+            fellowship_is_dissolved=fellowship_id not in self.fellowships.fellowships,
+            membership_began_at=START if active or ended else None,
+            membership_is_active=active,
+            application_id=latest and latest.id,
+            application_status=latest and latest.status,
+            application_created_at=latest and latest.created_at,
+            application_decided_by_user_id=latest and latest.decided_by_user_id,
+            application_dismissed_at=latest and self.dismissed.get(latest.id),
+        )
+
     async def decide_application(self, *, application_id: UUID, status, decided_at: datetime, decided_by_user_id) -> None:
         self.applications[application_id] = self.applications[application_id].model_copy(
             update={"status": status, "decided_at": decided_at, "decided_by_user_id": decided_by_user_id}
@@ -248,6 +274,11 @@ class World:
         self.act_as(actor)
         response = await list_my_applications(admission_service=self.service)
         return response.model_dump(mode="json", by_alias=True)["items"]
+
+    async def my_status(self, actor: EndUser, fellowship_id: UUID | None = None) -> dict:
+        self.act_as(actor)
+        response = await get_my_fellowship_status(fellowship_id=fellowship_id or self.fellowship_id, admission_service=self.service)
+        return response.model_dump(mode="json", by_alias=True)
 
     async def withdraw(self, actor: EndUser, application_id: str):
         self.act_as(actor)
@@ -1138,6 +1169,7 @@ def test_my_applications_route_is_mounted_in_the_app_api() -> None:
 
     paths = app.openapi()["paths"]
     assert paths["/api/v1/fellowship-applications"]["get"]["operationId"] == "list_my_fellowship_applications"
+    assert paths["/api/v1/fellowships/{fellowship_id}/my-status"]["get"]["operationId"] == "get_my_fellowship_status"
     assert paths["/api/v1/fellowship-applications/{application_id}/withdraw"]["post"]["operationId"] == "withdraw_fellowship_application"
     assert paths["/api/v1/fellowship-applications/{application_id}/dismiss"]["post"]["operationId"] == "dismiss_fellowship_application_result"
 
@@ -1214,3 +1246,50 @@ async def test_deleted_creator_redacts_user_id_and_display_name(monkeypatch) -> 
 
     listed = await world.list_invitations(world.owner)
     assert listed["items"][0]["creator"] == {"userId": None, "displayName": None}
+
+
+@pytest.mark.asyncio
+async def test_my_status_follows_the_callers_own_application(monkeypatch) -> None:
+    world = World(monkeypatch)
+    applicant = world.end_users.add()
+    _, application = await world.apply(applicant)
+
+    assert await world.my_status(applicant) == {"fellowshipId": str(world.fellowship_id), "status": "pending", "applicationId": application["id"]}
+
+    await world.reject(world.owner, application["id"])
+    assert await world.my_status(applicant) == {"fellowshipId": str(world.fellowship_id), "status": "rejected", "applicationId": application["id"]}
+
+    await world.dismiss(applicant, application["id"])
+    assert await world.my_status(applicant) == {"fellowshipId": str(world.fellowship_id), "status": "dismissed", "applicationId": None}
+
+
+@pytest.mark.asyncio
+async def test_my_status_answers_a_stranger_the_same_for_a_real_and_an_unknown_fellowship(monkeypatch) -> None:
+    world = World(monkeypatch)
+    _, _ = await world.apply(world.end_users.add())
+    stranger = world.end_users.add()
+    unknown = uuid4()
+
+    assert await world.my_status(stranger) == {"fellowshipId": str(world.fellowship_id), "status": "unavailable", "applicationId": None}
+    assert await world.my_status(stranger, unknown) == {"fellowshipId": str(unknown), "status": "unavailable", "applicationId": None}
+
+
+@pytest.mark.asyncio
+async def test_http_my_status_answers_unknown_ids_and_requires_a_signed_in_end_user(monkeypatch, http_client) -> None:
+    world = World(monkeypatch)
+    applicant = world.end_users.add()
+    _, application = await world.apply(applicant)
+    client = http_client(world)
+    path = f"/api/v1/fellowships/{world.fellowship_id}/my-status"
+    unknown = uuid4()
+
+    world.act_as(applicant)
+    assert client.get(path).json() == {"fellowshipId": str(world.fellowship_id), "status": "pending", "applicationId": application["id"]}
+    missing = client.get(f"/api/v1/fellowships/{unknown}/my-status")
+    assert (missing.status_code, missing.json()) == (200, {"fellowshipId": str(unknown), "status": "unavailable", "applicationId": None})
+    assert client.get("/api/v1/fellowships/not-a-uuid/my-status").status_code == 422
+
+    monkeypatch.setattr(admission_router_module, "get_user_context", lambda: UserContext(user_id=uuid4()))
+    assert client.get(path).status_code == 401
+    monkeypatch.setattr(admission_router_module, "get_user_context", lambda: None)
+    assert client.get(path).status_code == 401

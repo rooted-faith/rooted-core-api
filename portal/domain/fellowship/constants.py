@@ -207,6 +207,21 @@ class ApplicationStatus(str, Enum):
     CANCELLED = "cancelled"
 
 
+class FellowshipStanding(str, Enum):
+    """What one Fellowship is to one person now, told only to that person."""
+
+    MEMBER = "member"
+    PENDING = "pending"
+    REJECTED = "rejected"
+    DISMISSED = "dismissed"
+    WITHDRAWN = "withdrawn"
+    # Left and removed share one value: the person is not told that someone removed them.
+    MEMBERSHIP_ENDED = "membership_ended"
+    DISSOLVED = "dissolved"
+    # No relation, or no such Fellowship; the two are never told apart.
+    UNAVAILABLE = "unavailable"
+
+
 class AdmissionOutcome(str, Enum):
     """Result of accepting an invitation."""
 

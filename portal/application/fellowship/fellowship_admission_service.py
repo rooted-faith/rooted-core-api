@@ -20,6 +20,7 @@ from portal.application.fellowship.results import (
     InvitationResult,
     MyApplicationListResult,
     MyApplicationResult,
+    MyFellowshipStatusResult,
 )
 from portal.domain.app.ports import EndUserRepositoryPort
 from portal.domain.fellowship.constants import (
@@ -355,6 +356,13 @@ class FellowshipAdmissionService:
             group = [item for item in latest if item.status == status and item.applicant_dismissed_at is None]
             visible.extend(sorted(group, key=lambda item: (item.decided_at or item.created_at, item.id), reverse=True))
         return MyApplicationListResult(items=[MyApplicationResult.model_validate(item.model_dump()) for item in visible])
+
+    @distributed_trace()
+    async def get_my_status(self, *, auth_user_id: UUID, fellowship_id: UUID) -> MyFellowshipStatusResult:
+        """The caller's current standing with one Fellowship, for opening an old notification. Never refuses an unknown id."""
+        user_id = await self._require_end_user_id(auth_user_id)
+        relation = await self._admission_repository.get_relation(fellowship_id=fellowship_id, user_id=user_id)
+        return MyFellowshipStatusResult(fellowship_id=fellowship_id, status=relation.standing, application_id=relation.current_application_id)
 
     async def _require_own_application(self, *, application_id: UUID, user_id: UUID) -> FellowshipApplication:
         application = await self._admission_repository.get_application_of_user(application_id=application_id, user_id=user_id)

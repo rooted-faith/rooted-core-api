@@ -138,53 +138,48 @@ FCM data values are strings. Every push carries `type`, `fellowshipId`, and `des
 { "type": "application.decided", "fellowshipId": "0193…", "destination": "my_applications", "applicationId": "0195…" }
 ```
 
-The first is an approval, the second a rejection. `destination` only picks the screen to fall back to. It is not proof that the outcome still holds.
+The first is an approval, the second a rejection. Neither is proof that the outcome still holds.
 
-**Resolve it with two reads, in this order:**
+**Resolve it with one read:** `GET /api/v1/fellowships/{fellowshipId}/my-status` ([My status](fellowship-admission.md#my-status-in-one-fellowship)). Use only the push's `fellowshipId`, then follow `status`, whatever the push said:
 
-1. `GET /api/v1/fellowship-applications` ([My applications](fellowship-admission.md#my-applications-applicant))
-2. `GET /api/v1/fellowships`
+| `status` | Open | Say |
+| --- | --- | --- |
+| `member` | That Fellowship | — |
+| `pending` | Applied, at `applicationId` | Waiting for review |
+| `rejected` | Applied, at `applicationId` | Not approved |
+| `dismissed` | Applied | You removed this result |
+| `withdrawn` | Applied | You withdrew this application |
+| `membership_ended` | The not-accessible state | You are no longer in this Fellowship |
+| `dissolved` | The not-accessible state | This Fellowship was dissolved |
+| `unavailable` | The not-accessible state | Not available |
 
-Read applications first. Approval moves a Fellowship from the first list to the second, so in this order an approval that lands between the reads is still seen. In the other order it could be missing from both. If either read fails, show a failure, not "nothing here".
-
-Then match on `fellowshipId`. The first row that fits wins, whatever the push said:
-
-| Current state | Open |
-| --- | --- |
-| In `GET /fellowships` | That Fellowship |
-| In `GET /fellowship-applications` | Applied, at that item, with that item's `status` |
-| In neither, `destination` is `my_applications` | Applied, with nothing highlighted |
-| In neither, `destination` is `fellowship` | The usual not-accessible state |
-
-"In neither" has no reason attached: the server does not tell a dismissed result from a withdrawn application, an ended membership, or a dissolved Fellowship. Two results of that are intended:
-
-- A rejection push opens Applied even when the Fellowship was dissolved. Applied lists only the caller's own current items, so nothing protected shows.
-- A rejection push sent before ROO-326 whose result was dismissed opens the not-accessible state, as it did before, because that push does not say it was a rejection.
+The wording is the App's. If the read fails, show a failure, not one of these states.
 
 What that gives for each case:
 
-| Since the decision, the applicant… | Result |
+| Since the decision, the applicant… | `status` |
 | --- | --- |
-| Did nothing | Approved: the Fellowship. Rejected: the rejected result |
-| Applied again | The new `pending` attempt, or its newer result |
-| Dismissed the result | In neither list; it stays dismissed |
-| Withdrew a newer application | In neither list; the older rejection does not come back |
-| Was admitted, by approval or a direct invitation | The Fellowship |
-| Left or was removed | In neither list, until they apply again |
-| Any of these, then the Fellowship was dissolved | In neither list |
+| Did nothing | Approved: `member`. Rejected: `rejected` |
+| Applied again | `pending`, or the newer result |
+| Dismissed the result | `dismissed` |
+| Withdrew a newer application | `withdrawn`; the older rejection does not come back |
+| Was admitted, by approval or a direct invitation | `member` |
+| Left or was removed | `membership_ended`, until they apply again |
+| Any of these, then the Fellowship was dissolved | `dissolved` |
 
-- **`applicationId` is the attempt the push was about.** When the matching item has a different `id`, the push is about an older attempt: show the item, not the push's outcome. Never look up or rebuild a result from `applicationId` alone.
-- **Only the signed-in person's data.** Both reads answer for the caller. A push opened under another account finds nothing that belongs to the recipient.
+- **The push's `applicationId` is the attempt it was about.** When the status names another `applicationId`, the push is about an older attempt: show the current one. Never look up or rebuild a result from the push's `applicationId`.
+- **Only the signed-in person's data.** A push opened under another account gets that account's own status, usually `unavailable`.
+- The text already shown on the phone does not change. An old "not approved" push can open the Fellowship.
 
 **Compatibility.**
 
 | Push | App | Result |
 | --- | --- | --- |
-| Sent before ROO-326: always `destination: "fellowship"`, no `applicationId`, for both outcomes | New | The same two reads. `fellowshipId` is enough. In neither list, the outcome is unknown, so the not-accessible state is shown |
+| Sent before ROO-326: always `destination: "fellowship"`, no `applicationId`, for both outcomes | New | The same read. `fellowshipId` is enough |
 | Rejected, sent after ROO-326 | Old (does not know `my_applications`) | Falls back to `fellowship`, exactly as a rejection push opened before |
 | Approved, sent after ROO-326 | Any | Unchanged data |
 
-The schema does not change, so there is no migration, and the server can be deployed before the App.
+The schema does not change, so there is no migration. Deploy the server before an App that calls `my-status`.
 
 ## Delivery
 
