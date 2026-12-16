@@ -128,6 +128,15 @@ class BibleRepository:
             .fetchval()
         )
 
+    async def find_verse_id(self, bible_version_id: UUID, passage_id: str) -> UUID | None:
+        return await (
+            self._session.select(BibleVerseModel.id)
+            .join(BibleBookModel, BibleVerseModel.book_id == BibleBookModel.id)
+            .where(BibleBookModel.bible_version_id == bible_version_id)
+            .where(BibleVerseModel.passage_id == passage_id)
+            .fetchval()
+        )
+
     async def write_chapter_fill(self, book_id: UUID, chapter: int, fills: list[dict[str, Any]]) -> None:
         for fill in fills:
             await (

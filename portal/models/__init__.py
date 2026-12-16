@@ -22,7 +22,7 @@ from .auth import (
     AuthVerb,
     AuthVerbTranslation,
 )
-from .bible import BibleBook, BibleVerse, BibleVersion
+from .bible import BibleBook, BibleVerse, BibleVerseMark, BibleVersion
 from .content import ContentFile, ContentFileAssociation, ContentLegalDocument, ContentLegalDocumentTranslation
 from .devotion import Devotion, DevotionDailyLessonSchedule, DevotionTranslation, EncounterDay, EncounterStreak, LessonNote
 from .fellowship import (
@@ -106,6 +106,7 @@ __all__ = [
     # bible
     "BibleBook",
     "BibleVerse",
+    "BibleVerseMark",
     "BibleVersion",
     # devotion
     "Devotion",
