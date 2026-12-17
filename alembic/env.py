@@ -33,6 +33,12 @@ ALLOWED_SCHEMAS = {"public", "auth", "audit", "content", "app", "bible", "push",
 
 # Get logger
 log = logging.getLogger("alembic.env")
+log.info("-" * 120)
+log.info(f"Migration Connection Information:")
+log.info(f"    Host: {settings.DATABASE_HOST}")
+log.info(f"    Database: {settings.DATABASE_NAME}")
+log.info(f"    Schema: {settings.DATABASE_SCHEMA}")
+log.info("-" * 120)
 
 
 def _metadata_schemas() -> set[str]:
