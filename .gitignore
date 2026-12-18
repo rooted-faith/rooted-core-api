@@ -15,6 +15,7 @@ docs/*
 .agents/
 temp/
 graphify-out/
+.scratch/
 
 ## AI Tools
 .claude
