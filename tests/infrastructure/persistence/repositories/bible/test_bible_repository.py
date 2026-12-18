@@ -3,8 +3,11 @@
 from uuid import UUID, uuid4
 
 import pytest
+from pytest_mock import MockerFixture
+from sqlalchemy.dialects import postgresql
 
 from portal.infrastructure.persistence.repositories.bible.bible_repository import BibleRepository
+from portal.libs.database import Session
 from portal.models import BibleVersion as BibleVersionModel
 
 
@@ -25,38 +28,25 @@ async def test_search_verses_returns_an_empty_page_without_read_time_fill() -> N
     assert page.offset == 0
 
 
-class RecordingUpdate:
-    def __init__(self, recorded: list[dict]) -> None:
-        self._recorded = recorded
-
-    def values(self, **values):
-        self._recorded.append(values)
-        return self
-
-    def where(self, *_args):
-        return self
-
-    async def execute(self) -> None:
-        return None
-
-
-class RecordingSession:
-    def __init__(self) -> None:
-        self.recorded: list[dict] = []
-
-    def update(self, _model):
-        return RecordingUpdate(self.recorded)
-
-
 @pytest.mark.asyncio
-async def test_write_chapter_fill_passes_lines_as_python_values() -> None:
-    session = RecordingSession()
+async def test_write_chapter_fill_uses_one_update_with_native_json(mocker: MockerFixture) -> None:
+    session = Session(use_poll=False)
+    execute = mocker.patch.object(session, "execute")
     repository = BibleRepository(session=session)
+    book_id = uuid4()
     lines = [{"type": "heading", "style": "s1", "fragments": [{"text": "The Beginning"}]}]
+    fills = [{"verse": 1, "verse_end": None, "lines": lines, "search_text": "In the beginning"}, {"verse": 2, "verse_end": 3, "lines": [], "search_text": ""}]
 
-    await repository.write_chapter_fill(book_id=uuid4(), chapter=1, fills=[{"verse": 1, "verse_end": None, "lines": lines, "search_text": "In the beginning"}])
+    await repository.write_chapter_fill(book_id=book_id, chapter=4, fills=[])
+    execute.assert_not_awaited()
+    await repository.write_chapter_fill(book_id=book_id, chapter=4, fills=fills)
 
-    assert session.recorded[0]["lines"] == lines
+    execute.assert_awaited_once()
+    statement = execute.await_args_list[0].args[0].compile(dialect=postgresql.dialect())
+    assert str(statement).startswith("UPDATE bible.verses")
+    params = statement.params.values()
+    assert book_id in params and 4 in params
+    assert fills in params
 
 
 async def _seed_version(db_session, *, language_tag: str, **metadata) -> UUID:

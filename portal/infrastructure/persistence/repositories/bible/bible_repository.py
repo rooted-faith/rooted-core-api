@@ -6,6 +6,7 @@ from typing import Any
 from uuid import UUID
 
 import sqlalchemy as sa
+from sqlalchemy.dialects.postgresql import JSONB
 
 from portal.domain.bible.constants import CONTINUES_KEY
 from portal.domain.bible.entities import BibleBook, BibleChapter, BibleChapterAddress, BibleSearchHit, BibleSearchPage, BibleVerse, BibleVersion
@@ -141,15 +142,22 @@ class BibleRepository:
         )
 
     async def write_chapter_fill(self, book_id: UUID, chapter: int, fills: list[dict[str, Any]]) -> None:
-        for fill in fills:
-            await (
-                self._session.update(BibleVerseModel)
-                .values(verse_end=fill.get("verse_end"), lines=fill["lines"], search_text=fill["search_text"])
-                .where(BibleVerseModel.book_id == book_id)
-                .where(BibleVerseModel.chapter == chapter)
-                .where(BibleVerseModel.verse == fill["verse"])
-                .execute()
-            )
+        if not fills:
+            return
+
+        rows = (
+            sa.func.jsonb_to_recordset(sa.bindparam("fills", fills, type_=JSONB))
+            .table_valued(sa.column("verse", sa.Integer), sa.column("verse_end", sa.Integer), sa.column("lines", JSONB), sa.column("search_text", sa.Text))
+            .render_derived(name="fill", with_types=True)
+        )
+        await (
+            self._session.update(BibleVerseModel)
+            .values(verse_end=rows.c.verse_end, lines=rows.c.lines, search_text=rows.c.search_text)
+            .where(BibleVerseModel.book_id == book_id)
+            .where(BibleVerseModel.chapter == chapter)
+            .where(BibleVerseModel.verse == rows.c.verse)
+            .execute()
+        )
 
     async def list_legacy_chapters(self, bible_version_id: UUID, book_code: str | None = None) -> list[BibleChapterAddress]:
         lacks_boundaries = sa.literal_column(f"""'$[*] ? (!exists(@."{CONTINUES_KEY}"))'::jsonpath""")
