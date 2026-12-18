@@ -27,16 +27,16 @@ from portal.domain.app_support.entities import AppSupportPolicy
 from portal.domain.app_support.policy import InvalidAppSupportPolicy, parse_enforcement, parse_platform_policy
 from portal.domain.system.entities import Setting
 from portal.infrastructure.persistence.repositories.system.setting_repository import SettingRepository
+from portal.libs.consts.cache_keys import CacheExpiry
 from portal.libs.database import Session
 from portal.libs.logger import logger
 
-# Bounds how long a value cached by a read that raced an admin save (before its commit) can outlive the save.
-CACHE_TTL_SECONDS = 60
+CACHE_TTL_SECONDS = CacheExpiry.WEEK
 # How long this process keeps answering from its last successful read while Redis and the database both fail.
 LAST_KNOWN_GOOD_MAX_AGE_SECONDS = 300
 # The Redis client and the database session have no read timeout of their own; a hung backend must not hang the gate.
 CACHE_TIMEOUT_SECONDS = 0.5
-DATABASE_TIMEOUT_SECONDS = 2.0
+DATABASE_TIMEOUT_SECONDS = 5.0
 
 # TimeoutError (from asyncio.timeout) is an OSError; ValueError covers a cached value that is not valid JSON.
 _REDIS_ERRORS = (RedisError, OSError, ValueError)
@@ -46,9 +46,9 @@ LoadSetting = Callable[[str, str], Awaitable[Setting | None]]
 
 
 class _SettingCachePort(Protocol):
-    async def lookup(self, namespace: str, setting_key: str) -> tuple[bool, Any]: ...
+    async def lookup_for_fill(self, namespace: str, setting_key: str) -> tuple[bool, Any, str | None]: ...
 
-    async def set_value(self, namespace: str, setting_key: str, value: Any, ex: int = ...) -> None: ...
+    async def fill(self, namespace: str, setting_key: str, token: str, value: Any, ex: int) -> None: ...
 
 
 class _Unreadable(Exception):
@@ -130,14 +130,13 @@ class SettingAppSupportPolicySource:
         (present, value) of the active setting. With cache_absent, a missing or inactive setting is cached as JSON null,
         so a cached null means absent; a present row is never cached as null.
         """
-        cache_usable = True
+        token = None
         try:
             async with asyncio.timeout(self._cache_timeout):
-                hit, value = await self._cache.lookup(APP_SUPPORT_SETTING_NAMESPACE, key)
+                hit, value, token = await self._cache.lookup_for_fill(APP_SUPPORT_SETTING_NAMESPACE, key)
             if hit:
                 return value is not None or not cache_absent, value
         except _REDIS_ERRORS as exc:
-            cache_usable = False
             logger.warning(f"App support policy cache read failed for {key}; reading the database: {exc!r}")
 
         try:
@@ -150,10 +149,10 @@ class SettingAppSupportPolicySource:
         present = row is not None and row.is_active
         value = row.value if present else None
         cacheable = value is not None or (cache_absent and not present)
-        if cacheable and cache_usable:
+        if cacheable and token is not None:
             try:
                 async with asyncio.timeout(self._cache_timeout):
-                    await self._cache.set_value(APP_SUPPORT_SETTING_NAMESPACE, key, value, ex=CACHE_TTL_SECONDS)
+                    await self._cache.fill(APP_SUPPORT_SETTING_NAMESPACE, key, token, value, ex=CACHE_TTL_SECONDS)
             except _REDIS_ERRORS as exc:
                 logger.warning(f"App support policy cache write failed for {key}: {exc!r}")
         return present, value

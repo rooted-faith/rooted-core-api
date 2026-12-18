@@ -153,15 +153,15 @@ class _FakeSettingCache:
         if self.down:
             raise RedisConnectionError("redis is unavailable")
 
-    async def lookup(self, namespace: str, setting_key: str) -> tuple[bool, Any]:
+    async def lookup_for_fill(self, namespace: str, setting_key: str) -> tuple[bool, Any, str | None]:
         self._check()
         if self.hangs:
             await asyncio.sleep(60)
         self.reads[setting_key] += 1
         key = (namespace, setting_key)
-        return (key in self.values, self.values.get(key))
+        return (key in self.values, self.values.get(key), None if key in self.values else "reserved")
 
-    async def set_value(self, namespace: str, setting_key: str, value: Any, ex: int | None = None) -> None:
+    async def fill(self, namespace: str, setting_key: str, token: str, value: Any, ex: int) -> None:
         self._check()
         self.values[(namespace, setting_key)] = value
         self.ttls[(namespace, setting_key)] = ex
@@ -809,7 +809,8 @@ async def test_the_gate_reads_redis_per_request_and_the_database_only_on_a_cache
 
     assert harness.cache.reads == {"enforcement": 5, "ios": 5}
     assert harness.database.reads == {"enforcement": 1, "ios": 1}
-    assert harness.cache.ttls[("app_support", "ios")] == 60
+    assert harness.cache.ttls[("app_support", "ios")] == 7 * 24 * 3600
+    assert harness.cache.ttls[("app_support", ENFORCEMENT)] == 7 * 24 * 3600
 
 
 @pytest.mark.asyncio
@@ -1147,7 +1148,7 @@ async def test_the_enforcement_mode_is_cached_even_when_no_setting_exists(make_h
 
     assert harness.cache.reads[ENFORCEMENT] == 5
     assert harness.database.reads[ENFORCEMENT] == 1
-    assert harness.cache.ttls[("app_support", ENFORCEMENT)] == 60
+    assert harness.cache.ttls[("app_support", ENFORCEMENT)] == 7 * 24 * 3600
 
 
 @pytest.mark.asyncio

@@ -79,7 +79,7 @@ Each platform is read on its own. A broken iOS setting leaves Android working.
 
 The backend logs a line starting `System setting app_support.enforcement is invalid` when the value goes bad.
 
-Race on a save: the save clears the cached copy just before its database commit. A gated request in those few milliseconds can cache the old mode (or the old "no setting", meaning `compatible`) again for up to **60 seconds**. Every gated request reads the mode, so this is likelier than for the platform keys. After a toggle, wait 60 seconds before you check rejections or admissions.
+Check the effective mode immediately after saving. The admin API invalidates the matching Redis entry even when a previous lookup cached a missing enforcement setting.
 
 The admin API cannot switch `is_active` back on. To fix an inactive setting, delete it permanently (`DELETE …/system/settings/<id>` with body `{"permanent": true}`) and create it again. A restore from the recycle bin is not checked, so look up the restored value afterwards.
 
@@ -119,9 +119,9 @@ Policy and enforcement mode are changed the same way. Needs an Admin User with t
 
 ### When it takes effect
 
-- The save (create, update, delete, or restore) deletes the cached copy in Redis. **The next lookup or gated request after the save returns reads the new value**, on every instance (they share Redis). Lookup and gate change together. This holds for the platform policies and the enforcement mode.
-- Rare edge: if an App request misses the cache in the few milliseconds between the save and its database commit, it can cache the old value again. That copy expires after **60 seconds** at most.
-- A change made by SQL, not through the admin API, does not clear the cache. It takes effect within **60 seconds**.
+- Redis keeps each platform policy and the enforcement mode for up to **7 days** (604800 seconds). Reads do not extend the TTL. Admin create, update, delete, and restore invalidate only the affected namespace and key across all instances.
+- A save replaces the cached value or pending read with a temporary marker. Readers go directly to the database until the marker clears after commit. A read that started before invalidation cannot refill the cache with its old value. If the transaction rolls back or cleanup fails, the marker expires after 60 seconds.
+- Direct SQL changes bypass invalidation and may remain invisible for up to **7 days**. Use the admin API for changes that must take effect immediately.
 - During a Redis and database outage, an instance can keep using its last read for up to **5 minutes** (see below).
 
 ## Check the effective policy
@@ -140,7 +140,7 @@ Every gated App request and every policy lookup reads the enforcement mode. Only
 | Case | Work |
 | --- | --- |
 | Cache hit (normal) | One Redis `GET` per setting read (mode, plus platform when enforced) |
-| Cache miss (first read, after a save, or after the 60 s cache expiry) | Redis `GET`, one database `SELECT` on its own short session, one Redis `SET` |
+| Cache miss (first read, after a save, or after expiry) | Reserve the key for 10 seconds, read the database on a short session, and cache the result only if the reservation still belongs to that reader |
 | Platform setting missing | Redis `GET` and a database `SELECT` on **every** request. Missing platform values are not cached |
 | Enforcement setting missing | Cached like a value (the usual state before activation), so one Redis `GET` |
 | Redis down | A database `SELECT` on every request |
@@ -151,7 +151,7 @@ The policy read uses its own database session because the gate runs before the A
 
 ## Redis or database outage
 
-The gate never admits a build it cannot check. It also does not wait on a hung backend: a Redis read times out after 0.5 s and a database read after 2 s.
+The gate never admits a build it cannot check. Each Redis read has a 0.5 s timeout. Each database lookup for a platform policy or enforcement mode has a 5 s timeout covering connection acquisition, the query, and session cleanup. Cancellation and cleanup can extend the total request time beyond this limit.
 
 | Redis | Database | Result |
 | --- | --- | --- |
