@@ -6,25 +6,25 @@ This document helps AI agents quickly understand the **Rooted Core API** codebas
 
 ## 1. What This Project Is
 
-| Item                | Value                                                                                                      |
-| ------------------- | ---------------------------------------------------------------------------------------------------------- |
-| **Purpose**         | Backend for **Rooted（扎根）** — personal devotion, private journal, and small-group fellowship (4–15 people) |
-| **Framework**       | FastAPI (async)                                                                                            |
-| **Database**        | PostgreSQL + SQLAlchemy (asyncpg)                                                                          |
-| **Cache**           | Redis (sessions, rate limiting, auth blacklist when enabled)                                               |
+| Item                | Value                                                                                                                                                                 |
+| ------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Purpose**         | Backend for **Rooted（扎根）** — personal devotion, private journal, and small-group fellowship (4–15 people)                                                         |
+| **Framework**       | FastAPI (async)                                                                                                                                                       |
+| **Database**        | PostgreSQL + SQLAlchemy (asyncpg)                                                                                                                                     |
+| **Cache**           | Redis (sessions, rate limiting, auth blacklist when enabled)                                                                                                          |
 | **Auth (app)**      | JWT — passwordless email OTP for End users (ADR 0008, supersedes the magic link in ADR 0003); Identity link storage ADR 0005; End-user Google/Apple HTTP per ADR 0008 |
-| **Auth (admin)**    | JWT + RBAC — email/password and Google ID-token (ADR 0006); **no** Microsoft Entra / Admin Apple            |
-| **DI**              | `dependency-injector`                                                                                      |
-| **Package manager** | uv (`uv run …`)                                                                                            |
-| **Python**          | 3.14+ (see `pyproject.toml`)                                                                               |
-| **Migrations**      | Alembic — **agents must not add/modify/delete files under `alembic/versions/`**                            |
+| **Auth (admin)**    | JWT + RBAC — email/password and Google ID-token (ADR 0006); **no** Microsoft Entra / Admin Apple                                                                      |
+| **DI**              | `dependency-injector`                                                                                                                                                 |
+| **Package manager** | uv (`uv run …`)                                                                                                                                                       |
+| **Python**          | 3.14+ (see `pyproject.toml`)                                                                                                                                          |
+| **Migrations**      | Alembic — **agents must not add/modify/delete files under `alembic/versions/`**                                                                                       |
 
 ### Related repositories
 
-| Repo           | Role                                                        |
-| -------------- | ----------------------------------------------------------- |
-| `rooted_app`   | Mobile web / PWA client (Flutter or web — see rooted-docs)  |
-| `rooted-docs`  | PRD, API spec, database design, product docs                  |
+| Repo          | Role                                                       |
+| ------------- | ---------------------------------------------------------- |
+| `rooted_app`  | Mobile web / PWA client (Flutter or web — see rooted-docs) |
+| `rooted-docs` | PRD, API spec, database design, product docs               |
 
 ### Architecture status
 
@@ -80,12 +80,12 @@ uv run ruff check --fix
 
 Copy `example.env` → `.env` before running locally.
 
-| URL                                      | Description                          |
-| ---------------------------------------- | ------------------------------------ |
-| `http://127.0.0.1:8000/healthz`          | Public health check                  |
-| `http://127.0.0.1:8000/api/v1/...`       | End-user app API                     |
-| `http://127.0.0.1:8000/admin/api/v1/...` | Admin API (authenticated + RBAC)     |
-| `http://127.0.0.1:8000/docs`             | OpenAPI                              |
+| URL                                      | Description                      |
+| ---------------------------------------- | -------------------------------- |
+| `http://127.0.0.1:8000/healthz`          | Public health check              |
+| `http://127.0.0.1:8000/api/v1/...`       | End-user app API                 |
+| `http://127.0.0.1:8000/admin/api/v1/...` | Admin API (authenticated + RBAC) |
+| `http://127.0.0.1:8000/docs`             | OpenAPI                          |
 
 Spec reference: `rooted-docs/docs/backend/api-specification.md`.
 
@@ -109,15 +109,15 @@ HTTP Request
 
 ### Layer map (target)
 
-| Layer              | Path                                                            | Owns                                         |
-| ------------------ | --------------------------------------------------------------- | -------------------------------------------- |
-| **Domain**         | `portal/domain/`                                                | `entities.py`, `ports.py`, `constants.py`    |
+| Layer              | Path                                                            | Owns                                                      |
+| ------------------ | --------------------------------------------------------------- | --------------------------------------------------------- |
+| **Domain**         | `portal/domain/`                                                | `entities.py`, `ports.py`, `constants.py`                 |
 | **Application**    | `portal/application/`                                           | `*_service.py`, `commands.py`, `results.py`, `mappers.py` |
-| **Infrastructure** | `portal/infrastructure/`                                        | `persistence/repositories/`, `cache/`        |
-| **Delivery**       | `portal/routers/`, `portal/serializers/`, `portal/middlewares/` | HTTP, API contracts                          |
-| **ORM**            | `portal/models/`                                                | SQLAlchemy models only                       |
-| **DI**             | `portal/containers/`, `portal/container.py`                     | `RootContainer` + core/admin/app/events |
-| **CLI**            | `portal/cli/`                                                   | Click entrypoints; seed logic in `application/cli/` |
+| **Infrastructure** | `portal/infrastructure/`                                        | `persistence/repositories/`, `cache/`                     |
+| **Delivery**       | `portal/routers/`, `portal/serializers/`, `portal/middlewares/` | HTTP, API contracts                                       |
+| **ORM**            | `portal/models/`                                                | SQLAlchemy models only                                    |
+| **DI**             | `portal/containers/`, `portal/container.py`                     | `RootContainer` + core/admin/app/events                   |
+| **CLI**            | `portal/cli/`                                                   | Click entrypoints; seed logic in `application/cli/`       |
 
 ### Hard dependency rules
 
@@ -151,23 +151,23 @@ Rooted v1 domains (from PRD and `rooted-docs`). Use these folder names when addi
 
 ### Product domains
 
-| Context        | Responsibility                                                                 | API prefix (app)        |
-| -------------- | ------------------------------------------------------------------------------ | ----------------------- |
-| **devotion**   | Calendar Daily lessons, Devotion content, Encounter days, and private notes keyed to date | `/api/v1/devotion`      |
-| **bible**      | Licensed/public-domain text, versions, passages, bookmarks                     | `/api/v1/bible`         |
-| **journal**    | Private journal entries, personal prayers, memory cards — **never** group-visible | `/api/v1/journal`   |
-| **fellowship** | Groups, covenant, prayer wall, encouragements, shares (no v1 DMs)              | `/api/v1/groups`, `/fellowship` |
+| Context        | Responsibility                                                                            | API prefix (app)                |
+| -------------- | ----------------------------------------------------------------------------------------- | ------------------------------- |
+| **devotion**   | Calendar Daily lessons, Devotion content, Encounter days, and private notes keyed to date | `/api/v1/devotion`              |
+| **bible**      | Licensed/public-domain text, versions, passages, bookmarks                                | `/api/v1/bible`                 |
+| **journal**    | Private journal entries, personal prayers, memory cards — **never** group-visible         | `/api/v1/journal`               |
+| **fellowship** | Groups, covenant, prayer wall, encouragements, shares (no v1 DMs)                         | `/api/v1/groups`, `/fellowship` |
 
 ### Platform
 
-| Context    | Responsibility                                      |
-| ---------- | --------------------------------------------------- |
-| **auth**   | Email-OTP End-user auth (ADR 0008); Admin password + Google (ADR 0006); refresh, JWT; Identity links (ADR 0005) |
-| **users**  | Profile, preferences, account deletion              |
-| **sync**   | Client ↔ server sync for v1                         |
-| **reports**| User reports + moderation queue                     |
-| **rbac**   | Admin roles/permissions/resources                   |
-| **audit**  | Admin User audit trail where required               |
+| Context     | Responsibility                                                                                                  |
+| ----------- | --------------------------------------------------------------------------------------------------------------- |
+| **auth**    | Email-OTP End-user auth (ADR 0008); Admin password + Google (ADR 0006); refresh, JWT; Identity links (ADR 0005) |
+| **users**   | Profile, preferences, account deletion                                                                          |
+| **sync**    | Client ↔ server sync for v1                                                                                     |
+| **reports** | User reports + moderation queue                                                                                 |
+| **rbac**    | Admin roles/permissions/resources                                                                               |
+| **audit**   | Admin User audit trail where required                                                                           |
 
 ### Privacy invariant (journal)
 
@@ -235,11 +235,11 @@ See ADR 0003.
 
 ### Auth levels (product)
 
-| Level    | Access                                                |
-| -------- | ----------------------------------------------------- |
-| Anonymous| Read devotion/bible where spec allows (client-first)|
-| Member   | Sync, journal, fellowship                             |
-| Shepherd | Group pastoral views per membership.role              |
+| Level     | Access                                               |
+| --------- | ---------------------------------------------------- |
+| Anonymous | Read devotion/bible where spec allows (client-first) |
+| Member    | Sync, journal, fellowship                            |
+| Shepherd  | Group pastoral views per membership.role             |
 
 ---
 
@@ -300,58 +300,58 @@ Pick **`application/bible/`** as the reference vertical slice for new domains.
 
 ## 12. Naming Conventions
 
-| Kind                        | Convention            | Example                |
-| --------------------------- | --------------------- | ---------------------- |
-| Variables, functions, files | `snake_case`          | `passage_service.py`   |
-| Classes                     | `PascalCase`          | `PassageService`       |
-| Constants, env vars         | `UPPER_SNAKE_CASE`    | `JWT_SECRET_KEY`       |
-| Comments                    | English only          |                        |
+| Kind                        | Convention         | Example              |
+| --------------------------- | ------------------ | -------------------- |
+| Variables, functions, files | `snake_case`       | `passage_service.py` |
+| Classes                     | `PascalCase`       | `PassageService`     |
+| Constants, env vars         | `UPPER_SNAKE_CASE` | `JWT_SECRET_KEY`     |
+| Comments                    | English only       |                      |
 
 ---
 
 ## 13. Do NOT (Agent Guardrails)
 
-| Action                                           | Reason                                        |
-| ------------------------------------------------ | --------------------------------------------- |
-| Add/modify/delete `alembic/versions/**`          | Project policy                                |
-| Import `portal.models` in application services   | Clean Architecture boundary                   |
-| Import `portal.serializers` outside `mappers.py`   | Boundary violation                            |
-| Expose journal/private note content to fellowship| Product privacy (PRD)                         |
-| Add facility, org/ministry, or Microsoft OIDC      | Wrong product — use newlife-core-api          |
-| Run `git commit/push/merge` unless user asks     | Automation policy                             |
-| Use black/isort/flake8                           | Use Ruff (`uv run ruff format`, `ruff check --fix`) |
+| Action                                            | Reason                                              |
+| ------------------------------------------------- | --------------------------------------------------- |
+| Add/modify/delete `alembic/versions/**`           | Project policy                                      |
+| Import `portal.models` in application services    | Clean Architecture boundary                         |
+| Import `portal.serializers` outside `mappers.py`  | Boundary violation                                  |
+| Expose journal/private note content to fellowship | Product privacy (PRD)                               |
+| Add facility, org/ministry, or Microsoft OIDC     | Wrong product — use newlife-core-api                |
+| Run `git merge` unless user asks                  | Automation policy                                   |
+| Use black/isort/flake8                            | Use Ruff (`uv run ruff format`, `ruff check --fix`) |
 
 ---
 
 ## 14. Key Files Index
 
-| File                               | Why read it                          |
-| ---------------------------------- | ------------------------------------ |
-| `CONTEXT.md`                       | Ubiquitous language                  |
-| `docs/adr/`                        | Architecture and API decisions       |
-| `README.md`                        | Setup                                |
-| `.cursor/rules/standard.mdc`       | Coding standards                     |
-| `pyproject.toml`                   | uv + Ruff                            |
-| `portal/apps/__init__.py`          | ASGI mounts, middleware stacks       |
-| `portal/containers/`               | RootContainer sub-containers         |
-| `portal/application/bible/`        | Reference vertical slice             |
-| `portal/routers/apis/v1/bible.py`  | Bible HTTP delivery                  |
-| `portal/serializers/apis/v1/bible.py` | camelCase API models              |
-| `example.env`                      | Required env vars                    |
+| File                                  | Why read it                    |
+| ------------------------------------- | ------------------------------ |
+| `CONTEXT.md`                          | Ubiquitous language            |
+| `docs/adr/`                           | Architecture and API decisions |
+| `README.md`                           | Setup                          |
+| `.cursor/rules/standard.mdc`          | Coding standards               |
+| `pyproject.toml`                      | uv + Ruff                      |
+| `portal/apps/__init__.py`             | ASGI mounts, middleware stacks |
+| `portal/containers/`                  | RootContainer sub-containers   |
+| `portal/application/bible/`           | Reference vertical slice       |
+| `portal/routers/apis/v1/bible.py`     | Bible HTTP delivery            |
+| `portal/serializers/apis/v1/bible.py` | camelCase API models           |
+| `example.env`                         | Required env vars              |
 
 ---
 
 ## 15. Mental Model for AI Agents
 
-| Task type              | Start here                                              |
-| ---------------------- | ------------------------------------------------------- |
-| New app endpoint       | `rooted-docs` API spec → router → service → repo → model |
+| Task type              | Start here                                                      |
+| ---------------------- | --------------------------------------------------------------- |
+| New app endpoint       | `rooted-docs` API spec → router → service → repo → model        |
 | Bible API / reader     | `application/bible/` → `infrastructure/.../bible_repository.py` |
 | Bible content pipeline | `portal/cli/` import/dump commands                              |
-| Privacy bug            | Trace fellowship queries — journal tables must be absent |
-| API JSON shape         | Serializers + ADR 0002                                   |
-| Auth                   | JWT providers, `AuthMiddleware`, ADR 0003                 |
-| Admin RBAC             | Admin sub-app routers + permission constants            |
+| Privacy bug            | Trace fellowship queries — journal tables must be absent        |
+| API JSON shape         | Serializers + ADR 0002                                          |
+| Auth                   | JWT providers, `AuthMiddleware`, ADR 0003                       |
+| Admin RBAC             | Admin sub-app routers + permission constants                    |
 
 **Prefer minimal diffs.** Match patterns in the same bounded context.
 
@@ -396,6 +396,7 @@ This project has a knowledge graph at graphify-out/ with god nodes, community st
 When the user types `/graphify`, use the installed graphify skill or instructions before doing anything else.
 
 Rules:
+
 - When graphify-out/graph.json exists, use the graph before your first grep, search or source-file read for a codebase question, and put this rule in every subagent prompt that explores code. For a precise structural lookup, run a terse `file:line` command — `graphify def NAME`, `graphify callers NAME` / `graphify callees NAME` (add `--depth 3` for callers of callers), `graphify chain FROM TO`, `graphify importers FILE`, `graphify tests NAME`, or `graphify outline FILE`; `callers` already cross-checks with rg, so do not grep again to confirm. Use `graphify query "<question>"` for a broad question about how a feature spans files. Read raw files only for the lines these commands point to. Use `graphify path "<A>" "<B>"` for relationships and `graphify explain "<concept>"` for focused concepts. When the answer is under a Markdown heading, `graphify section "<heading>"` prints that section's text, so the .md need not be opened. These return a scoped subgraph, usually much smaller than GRAPH_REPORT.md or raw grep output.
 - Dirty graphify-out/ files are expected after hooks or incremental updates; dirty graph files are not a reason to skip graphify. Only skip graphify if the task is about stale or incorrect graph output, or the user explicitly says not to use it.
 - If graphify-out/wiki/index.md exists, use it for broad navigation instead of raw source browsing.
