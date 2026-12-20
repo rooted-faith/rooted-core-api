@@ -29,3 +29,7 @@ class AuthErrorCode(str, Enum):
     PERMISSION_CODE_EXISTS = "AUTH_PERMISSION_CODE_EXISTS"
     RESOURCE_NOT_FOUND = "AUTH_RESOURCE_NOT_FOUND"
     RESOURCE_CODE_EXISTS = "AUTH_RESOURCE_CODE_EXISTS"
+
+
+REVIEW_STORES = {"apple-review@rootedfaith.app": "apple", "google-review@rootedfaith.app": "google"}
+REVIEW_FIREBASE_PROJECT_ID = "rooted-app-prod"

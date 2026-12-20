@@ -10,9 +10,10 @@ from portal.application.auth.commands import AppOtpRequestCommand, AppOtpVerifyC
 from portal.application.auth.member_login_service import MemberLoginService
 from portal.application.auth.otp_test_passcode_service import OtpTestPasscodeService
 from portal.application.auth.results import MemberLoginResult, OtpRequestResult
+from portal.application.auth.review_passcode_service import ReviewPasscodeService
 from portal.config import settings
 from portal.domain.app.ports import EndUserRepositoryPort
-from portal.domain.auth.constants import OtpDeliveryMode
+from portal.domain.auth.constants import REVIEW_STORES, OtpDeliveryMode
 from portal.domain.auth.entities import OtpChallenge
 from portal.domain.auth.ports import OtpDeliveryError, OtpMailerPort, OtpTokenPort, UserRepositoryPort
 from portal.exceptions.responses import ApiBaseException, TooManyRequestsException, UnauthorizedException
@@ -46,7 +47,9 @@ class AppAuthService:
         otp_mailer: OtpMailerPort,
         member_login_service: MemberLoginService,
         otp_test_passcode_service: OtpTestPasscodeService,
+        review_passcode_service: ReviewPasscodeService | None = None,
     ):
+        self._review = review_passcode_service
         self._provisioning_service = provisioning_service
         self._user_repository = user_repository
         self._end_user_repository = end_user_repository
@@ -75,7 +78,13 @@ class AppAuthService:
         if not allowed:
             raise TooManyRequestsException(detail=_OTP_THROTTLED_DETAIL)
 
-        test_passcode = await self._otp_test_passcode_service.passcode_for(email)
+        if email in REVIEW_STORES and self._review:
+            challenge = await self._review.issue(email)
+            if challenge:
+                await self._otp_token_store.store(email, challenge, settings.OTP_CODE_EXPIRE_MINUTES * 60)
+                return OtpRequestResult(message=_OTP_ACK_MESSAGES[OtpDeliveryMode.FIXED], delivery_mode=OtpDeliveryMode.FIXED)
+
+        test_passcode = None if email in REVIEW_STORES else await self._otp_test_passcode_service.passcode_for(email)
         if test_passcode is not None:
             fixed_result = await self._issue(email, test_passcode, OtpDeliveryMode.FIXED)
             # A withdrawal observed while storing would have missed this challenge.
@@ -104,7 +113,18 @@ class AppAuthService:
         """
         app_code = self._member_login_service.resolve_app_code()
         email = command.email.strip().lower()
-        if not await self._redeem(email, command.code):
+        challenge = await self._otp_token_store.get(email)
+        if challenge is None:
+            raise UnauthorizedException(detail=_OTP_FAILURE_DETAIL)
+        if email in REVIEW_STORES and challenge.delivery_mode is OtpDeliveryMode.FIXED:
+            # Atomically spend the observed nonce before checking the first guess.
+            if not self._review or not await self._otp_token_store.consume(email, challenge):
+                raise UnauthorizedException(detail=_OTP_FAILURE_DETAIL)
+            grant = await self._review.verify(email, command.code, challenge)
+            if not grant:
+                raise UnauthorizedException(detail=_OTP_FAILURE_DETAIL)
+            return await self._member_login_service.complete_member_login(user=grant.user, end_user_id=grant.end_user_id, app_code=app_code)
+        if not await self._redeem(email, command.code, challenge):
             raise UnauthorizedException(detail=_OTP_FAILURE_DETAIL)
 
         user = await self._user_repository.get_sensitive_by_email_without_profile(email)
@@ -128,10 +148,7 @@ class AppAuthService:
 
         return await self._member_login_service.complete_member_login(user=user, end_user_id=end_user_id, app_code=app_code)
 
-    async def _redeem(self, email: str, code: str) -> bool:
-        challenge = await self._otp_token_store.get(email)
-        if challenge is None:
-            return False
+    async def _redeem(self, email: str, code: str, challenge: OtpChallenge) -> bool:
         if challenge.delivery_mode is OtpDeliveryMode.FIXED and not await self._otp_test_passcode_service.honors(email, challenge):
             await self._otp_token_store.consume(email, challenge)
             return False

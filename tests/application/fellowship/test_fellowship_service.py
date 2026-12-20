@@ -370,3 +370,13 @@ async def test_update_settings_rejects_unauthorized_departed_and_invalid_values(
             auth_user_id=owner.auth_user_id, command=UpdateFellowshipSettingsCommand(fellowship_id=created.id, name="   ", fields_set=frozenset({"name"}))
         )
     assert blank_name.value.status_code == 422
+
+
+@pytest.mark.asyncio
+async def test_reviewer_cannot_create_a_fellowship(monkeypatch):
+    from portal.config import settings
+
+    service, member, *_ = build_service()
+    monkeypatch.setattr(settings, "REVIEW_GOOGLE_AUTH_ID", str(member.auth_user_id))
+    with pytest.raises(ForbiddenException):
+        await service.create_fellowship(auth_user_id=member.auth_user_id, command=CreateFellowshipCommand(name="Other", covenant_accepted=True))

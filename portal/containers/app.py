@@ -13,6 +13,7 @@ from portal.application.auth.app_auth_service import AppAuthService
 from portal.application.auth.app_google_auth_service import AppGoogleAuthService
 from portal.application.auth.member_login_service import MemberLoginService
 from portal.application.auth.otp_test_passcode_service import OtpTestPasscodeService
+from portal.application.auth.review_passcode_service import ReviewPasscodeService
 from portal.application.bible.bible_service import BibleService
 from portal.application.bible.chapter_fill_gate import ChapterFillGate
 from portal.application.bible.verse_mark_service import VerseMarkService
@@ -237,6 +238,14 @@ class AppContainer(containers.DeclarativeContainer):
         member_refresh_app_binding_provider=core.member_refresh_app_binding_provider,
         member_web_app_registry=member_web_app_registry,
     )
+    review_passcode_service = providers.Factory(
+        ReviewPasscodeService,
+        policy=core.review_policy,
+        users=user_repository,
+        members=end_user_repository,
+        accounts=account_deletion_repository,
+        fellowships=fellowship_repository,
+    )
     app_auth_service = providers.Factory(
         AppAuthService,
         provisioning_service=end_user_provisioning_service,
@@ -245,6 +254,7 @@ class AppContainer(containers.DeclarativeContainer):
         otp_token_store=otp_token_store,
         otp_mailer=otp_mailer,
         member_login_service=member_login_service,
+        review_passcode_service=review_passcode_service,
         otp_test_passcode_service=otp_test_passcode_service,
     )
     app_google_auth_service = providers.Factory(

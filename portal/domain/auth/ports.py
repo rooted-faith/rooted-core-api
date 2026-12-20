@@ -127,3 +127,9 @@ class AppleIdTokenVerifierPort(Protocol):
     async def verify(self, id_token: str, audiences: list[str]) -> Optional[AppleIdentityClaims]:
         """Return verified claims, or None when signature, issuer, expiry, or audience is invalid."""
         ...
+
+
+class ReviewPolicyPort(Protocol):
+    """A fresh server-side activation generation, or None when disabled."""
+
+    async def generation(self, email: str) -> Optional[str]: ...

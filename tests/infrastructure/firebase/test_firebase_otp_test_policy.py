@@ -322,3 +322,26 @@ async def test_diagnostics_expose_neither_the_allowlist_nor_credentials(firebase
     assert "RuntimeError" in caplog.text
     for secret in ("secret-tester", "token abc", "leaky-private-key"):
         assert secret not in caplog.text
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("store", ["apple", "google"])
+async def test_review_generation_requires_live_production_template(firebase, monkeypatch, store):
+    from portal.infrastructure.firebase.firebase_otp_test_policy import FirebaseReviewPolicy
+
+    monkeypatch.setattr(settings, "ENV", "prod")
+    source = FirebaseReviewPolicy(_credentials("rooted-app-prod"))
+    email = f"{store}-review@rootedfaith.app"
+    assert await source.generation(email) is None
+    parameter = {"defaultValue": {"value": "1"}, "valueType": "STRING"}
+    firebase.template["parameters"][f"otp_review_{store}_generation"] = parameter
+    assert await source.generation(email) == "1"
+    firebase.error = RuntimeError("unavailable")
+    assert await source.generation(email) is None
+    firebase.error = None
+    parameter["defaultValue"]["value"] = "0"
+    assert await source.generation(email) is None
+    assert await source.generation("other@rootedfaith.app") is None
+    assert await FirebaseReviewPolicy(_credentials()).generation(email) is None
+    parameter["defaultValue"]["value"] = "true"
+    assert await source.generation(email) is None
