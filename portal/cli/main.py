@@ -13,6 +13,7 @@ from .import_bible import import_bible_data_process
 from .import_daily_devotions import DEFAULT_CSV_PATH, import_daily_devotions_process
 from .init_all import init_all_process
 from .init_locale import init_locales_process
+from .provision_review_accounts import provision_review_accounts_cmd
 from .rbac import init_rbac_process, reset_rbac_process, sync_rbac_process
 from .refill_bible import list_legacy_bible_chapters_process, parse_chapters, refill_bible_chapters_process
 from .reset_test_end_users import reset_test_end_users_process
@@ -25,6 +26,9 @@ from .superuser import create_superuser_process
 @click.group()
 def cli():
     """Rooted Core API CLI"""
+
+
+cli.add_command(provision_review_accounts_cmd)
 
 
 @cli.command(name="dump-bible")

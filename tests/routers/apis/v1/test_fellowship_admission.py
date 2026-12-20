@@ -1293,3 +1293,20 @@ async def test_http_my_status_answers_unknown_ids_and_requires_a_signed_in_end_u
     assert client.get(path).status_code == 401
     monkeypatch.setattr(admission_router_module, "get_user_context", lambda: None)
     assert client.get(path).status_code == 401
+
+
+@pytest.mark.asyncio
+async def test_review_membership_is_restricted_in_both_directions(monkeypatch):
+    from portal.config import settings
+
+    world = World(monkeypatch)
+    reviewer = world.end_users.add()
+    outsider = world.end_users.add()
+    real, owner = world.another_fellowship("Real")
+    synthetic = await world.issue(world.owner, admission_policy="direct")
+    normal = await world.issue(owner, fellowship_id=real, admission_policy="approval")
+    monkeypatch.setattr(settings, "REVIEW_APPLE_AUTH_ID", str(reviewer.auth_user_id))
+    monkeypatch.setattr(settings, "REVIEW_APPLE_FELLOWSHIP_ID", str(world.fellowship_id))
+    await expect_error(world.join(outsider, synthetic["token"]), 403, FellowshipErrorCode.PERMISSION_DENIED)
+    await expect_error(world.join(reviewer, normal["token"]), 403, FellowshipErrorCode.PERMISSION_DENIED)
+    assert (await world.join(reviewer, synthetic["token"]))["outcome"] == "admitted"

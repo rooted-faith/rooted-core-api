@@ -7,11 +7,11 @@ import logging
 import os
 from functools import lru_cache
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 
 import yaml
 from dotenv import load_dotenv
-from pydantic import Field, model_validator
+from pydantic import Field, SecretStr, model_validator
 from pydantic.fields import FieldInfo
 from pydantic_settings import BaseSettings, EnvSettingsSource, PydanticBaseSettingsSource
 
@@ -41,6 +41,12 @@ class CustomSource(EnvSettingsSource):
                 return value
             return list(value.split(","))
         return value
+
+
+class ReviewIdentity(NamedTuple):
+    auth_id: str
+    fellowship_id: str
+    secret: SecretStr
 
 
 class Configuration(BaseSettings):
@@ -131,6 +137,12 @@ class Configuration(BaseSettings):
     OTP_REQUEST_MAX_PER_WINDOW: int = int(os.getenv(key="OTP_REQUEST_MAX_PER_WINDOW", default="3"))
     OTP_REQUEST_WINDOW_SECONDS: int = int(os.getenv(key="OTP_REQUEST_WINDOW_SECONDS", default="600"))
     # [Test passcode override, exactly six ASCII digits — ADR 0016. Missing or malformed uses the backend default; only dev/stg test identities can use it.]
+    REVIEW_APPLE_CODE: SecretStr = Field(default=SecretStr(""), exclude=True, repr=False)
+    REVIEW_GOOGLE_CODE: SecretStr = Field(default=SecretStr(""), exclude=True, repr=False)
+    REVIEW_APPLE_AUTH_ID: str = ""
+    REVIEW_GOOGLE_AUTH_ID: str = ""
+    REVIEW_APPLE_FELLOWSHIP_ID: str = ""
+    REVIEW_GOOGLE_FELLOWSHIP_ID: str = ""
     OTP_FIXED_CODE: str = os.getenv(key="OTP_FIXED_CODE", default="")
     # [OTP email delivery via Resend. An unset key fails email-mode requests in every environment.]
     RESEND_API_KEY: str = os.getenv(key="RESEND_API_KEY", default="")
@@ -258,6 +270,13 @@ class Configuration(BaseSettings):
             self.RATE_LIMITERS_CONFIG = RateLimitersConfig(**default_config_dict)
 
         return self
+
+    def review_identity(self, store: str) -> ReviewIdentity:
+        if store == "apple":
+            return ReviewIdentity(self.REVIEW_APPLE_AUTH_ID, self.REVIEW_APPLE_FELLOWSHIP_ID, self.REVIEW_APPLE_CODE)
+        if store == "google":
+            return ReviewIdentity(self.REVIEW_GOOGLE_AUTH_ID, self.REVIEW_GOOGLE_FELLOWSHIP_ID, self.REVIEW_GOOGLE_CODE)
+        return ReviewIdentity("", "", SecretStr(""))
 
     @property
     def explicit_env(self) -> str | None:

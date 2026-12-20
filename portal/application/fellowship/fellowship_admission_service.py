@@ -22,6 +22,7 @@ from portal.application.fellowship.results import (
     MyApplicationResult,
     MyFellowshipStatusResult,
 )
+from portal.application.fellowship.review_isolation import check_applicant, require_review_boundary
 from portal.domain.app.ports import EndUserRepositoryPort
 from portal.domain.fellowship.constants import (
     DEFAULT_FELLOWSHIP_MAX_ACTIVE_MEMBERS,
@@ -225,6 +226,7 @@ class FellowshipAdmissionService:
         """Resolve a link or QR token; both carry the same credential and share its state."""
         user_id = await self._require_end_user_id(auth_user_id)
         invitation = await self._require_usable_invitation(token)
+        require_review_boundary(auth_user_id, invitation.fellowship_id)
         fellowship = await self._fellowship_repository.get_by_id(invitation.fellowship_id)
         return InvitationPreviewResult(
             fellowship_id=fellowship.id,
@@ -284,6 +286,7 @@ class FellowshipAdmissionService:
         """Admit directly or queue an application, per the invitation's own policy. Never assigns a Group."""
         user_id = await self._require_end_user_id(auth_user_id)
         invitation = await self._require_usable_invitation(command.token)
+        require_review_boundary(auth_user_id, invitation.fellowship_id)
         if command.covenant_accepted is not True:
             raise BadRequestException(
                 detail="Joining a Fellowship requires explicit Covenant acceptance", error_code=FellowshipErrorCode.COVENANT_REQUIRED.value
@@ -433,6 +436,7 @@ class FellowshipAdmissionService:
         await self._lock_fellowship(fellowship_id)
         manager = await self._require_manager(auth_user_id=auth_user_id, fellowship_id=fellowship_id)
         application = await self._require_pending_application(fellowship_id=fellowship_id, application_id=application_id)
+        await check_applicant(self._end_user_repository, application.user_id, fellowship_id)
         await self._refuse_unless_admissible(fellowship_id=fellowship_id, user_id=application.user_id)
         await self._refuse_when_full(fellowship_id)
         await self._insert_unassigned_member(fellowship_id=fellowship_id, user_id=application.user_id, covenant_accepted_at=application.covenant_accepted_at)

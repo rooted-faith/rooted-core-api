@@ -6,13 +6,15 @@ import asyncio
 import importlib
 import json
 import logging
+import re
 import time
 from typing import Any, Callable, Optional
 
 import firebase_admin
 from firebase_admin import credentials
 
-from portal.domain.auth.constants import OTP_TEST_FIREBASE_PROJECT_ID, OTP_TEST_POLICY_REFRESH_SECONDS
+from portal.config import settings
+from portal.domain.auth.constants import OTP_TEST_FIREBASE_PROJECT_ID, OTP_TEST_POLICY_REFRESH_SECONDS, REVIEW_FIREBASE_PROJECT_ID, REVIEW_STORES
 from portal.domain.auth.otp_test_policy import OtpTestPolicy
 from portal.libs.logger import logger
 
@@ -73,27 +75,12 @@ class FirebaseOtpTestPolicy:
             return policy
 
     async def _load(self) -> Optional[OtpTestPolicy]:
-        app = self._firebase_app()
+        app = _firebase_app(self._credentials_dict, OTP_TEST_FIREBASE_PROJECT_ID, _FIREBASE_APP_NAME, self._load_timeout_seconds)
         if app is None:
             return None
         template = await _remote_config().get_server_template(app=app, default_config=_DEFAULTS)
         config = template.evaluate()
         return self._validate(app.project_id, config.get_string(FLAG_PARAMETER), config.get_string(ALLOWLIST_PARAMETER))
-
-    def _firebase_app(self) -> Optional[firebase_admin.App]:
-        if not self._credentials_dict:
-            logger.warning("Firebase credentials are not configured; test passcodes are unavailable")
-            return None
-        credential = credentials.Certificate(self._credentials_dict)
-        if credential.project_id != OTP_TEST_FIREBASE_PROJECT_ID:
-            logger.warning("Firebase credentials belong to a project without test passcodes")
-            return None
-        try:
-            app = firebase_admin.get_app(_FIREBASE_APP_NAME)
-        except ValueError:
-            options = {"projectId": credential.project_id, "httpTimeout": self._load_timeout_seconds}
-            app = firebase_admin.initialize_app(credential, options, name=_FIREBASE_APP_NAME)
-        return app
 
     @staticmethod
     def _validate(project_id: str, flag: str, allowlist: str) -> Optional[OtpTestPolicy]:
@@ -112,3 +99,42 @@ class FirebaseOtpTestPolicy:
             logger.warning(f"{ALLOWLIST_PARAMETER} contains an unsupported rule; test passcodes are unavailable")
             return None
         return policy
+
+
+def _firebase_app(credentials_dict: Optional[dict], project_id: str, name: str, timeout: float) -> Optional[firebase_admin.App]:
+    if not credentials_dict:
+        logger.warning("Firebase credentials are not configured; test passcodes are unavailable")
+        return None
+    credential = credentials.Certificate(credentials_dict)
+    if credential.project_id != project_id:
+        logger.warning("Firebase credentials belong to a project without test passcodes")
+        return None
+    try:
+        app = firebase_admin.get_app(name)
+    except ValueError:
+        options = {"projectId": credential.project_id, "httpTimeout": timeout}
+        app = firebase_admin.initialize_app(credential, options, name=name)
+    return app if app.project_id == project_id else None
+
+
+class FirebaseReviewPolicy:
+    """Read through on every review request and redemption. Never reuse a stale grant."""
+
+    def __init__(self, credentials_dict: Optional[dict]):
+        self._credentials_dict = credentials_dict
+
+    async def generation(self, email: str) -> Optional[str]:
+        store = REVIEW_STORES.get(email)
+        if settings.explicit_env != "prod" or not store:
+            return None
+        key = f"otp_review_{store}_generation"
+        try:
+            app = _firebase_app(self._credentials_dict, REVIEW_FIREBASE_PROJECT_ID, "rooted-review-policy", 5.0)
+            if app is None:
+                return None
+            template = await asyncio.wait_for(_remote_config().get_server_template(app=app, default_config={key: "0"}), timeout=5)
+            value = template.evaluate().get_string(key)
+            return value if re.fullmatch(r"[1-9][0-9]{0,8}", value) else None
+        except Exception as error:  # noqa: BLE001 - fail closed on SDK, credentials and template errors
+            logger.warning(f"Review policy unavailable: {type(error).__name__}")
+            return None

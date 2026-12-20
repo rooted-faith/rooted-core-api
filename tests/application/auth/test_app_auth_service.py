@@ -19,6 +19,7 @@ from portal.application.auth.mappers import member_login_result_to_api
 from portal.application.auth.member_login_service import MemberLoginService
 from portal.application.auth.otp_test_passcode_service import OtpTestPasscodeService
 from portal.application.auth.results import MemberLoginResult, UserSensitive
+from portal.application.auth.review_passcode_service import ReviewPasscodeService
 from portal.config import Configuration, settings
 from portal.domain.app.entities import EndUser, UserPreferences
 from portal.domain.auth.constants import OtpDeliveryMode
@@ -188,7 +189,7 @@ class StubOtpMailer:
 
 
 def _build_service(
-    policy_source: Optional[StubOtpTestPolicySource] = None, token_store=None
+    policy_source: Optional[StubOtpTestPolicySource] = None, token_store=None, review_policy=None
 ) -> tuple[AppAuthService, StubUserRepository, StubEndUserRepository, StubPreferencesRepository, StubOtpMailer, StubOtpTokenStore]:
     from portal.application.app.end_user_provisioning_service import EndUserProvisioningService
 
@@ -220,6 +221,7 @@ def _build_service(
         otp_token_store=token_store,
         otp_mailer=mailer,
         member_login_service=member_login_service,
+        review_passcode_service=ReviewPasscodeService(review_policy, user_repo, end_user_repo, review_policy, review_policy) if review_policy else None,
         otp_test_passcode_service=OtpTestPasscodeService(otp_test_policy=policy_source or StubOtpTestPolicySource(), otp_token_store=token_store),
     )
     return service, user_repo, end_user_repo, prefs_repo, mailer, token_store
@@ -951,3 +953,152 @@ async def test_production_never_watches_the_remote_policy(stg, monkeypatch: pyte
 def test_codes_and_allowlist_stay_out_of_object_representations():
     assert "482913" not in repr(AppOtpVerifyCommand(email=TESTER, code="482913"))
     assert "test.example.com" not in repr(_enabled_policy())
+
+
+class ReviewPolicy:
+    version = "1"
+    admin = False
+    memberships: list
+
+    async def is_platform_admin(self, uid):
+        return self.admin
+
+    async def list_for_user(self, uid):
+        return self.memberships
+
+    async def generation(self, email):
+        return self.version
+
+
+async def _reviewer(store, monkeypatch):
+    from pydantic import SecretStr
+
+    email = f"{store}-review@rootedfaith.app"
+    policy = ReviewPolicy()
+    service, users, members, _, mailer, cache = _build_service(review_policy=policy)
+    uid = uuid4()
+    await users.create_credential(auth_user_id=uid, email=email, password_hash=None, is_admin=False, verified=True)
+    await members.create_end_user(end_user_id=uuid4(), auth_user_id=uid)
+    monkeypatch.setattr(settings, "ENV", "prod")
+    from portal.domain.fellowship.entities import FellowshipMembershipSummary
+
+    fid = uuid4()
+    policy.memberships = [FellowshipMembershipSummary(fellowship_id=fid, name="Synthetic", discoverability="private", role="member", active_member_count=2)]
+    monkeypatch.setattr(settings, f"REVIEW_{store.upper()}_FELLOWSHIP_ID", str(fid))
+    monkeypatch.setattr(settings, f"REVIEW_{store.upper()}_AUTH_ID", str(uid))
+    monkeypatch.setattr(settings, "JWT_SECRET_KEY", "synthetic-signing-key")
+    monkeypatch.setattr(settings, "REVIEW_APPLE_CODE", SecretStr("034582"))
+    monkeypatch.setattr(settings, "REVIEW_GOOGLE_CODE", SecretStr("756239"))
+    code = "034582" if store == "apple" else "756239"
+    return service, users, mailer, cache, policy, email, code
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("store", ["apple", "google"])
+async def test_review_sign_in_requires_new_challenge_even_after_wrong_attempt(store, monkeypatch, caplog):
+    service, _, mailer, cache, _, email, code = await _reviewer(store, monkeypatch)
+    verify = AppOtpVerifyCommand(email=email, code=code)
+    with pytest.raises(UnauthorizedException):
+        await service.verify_otp(verify)
+    for attempt in ["756239" if code == "034582" else "034582", code]:
+        ack = await service.request_otp(AppOtpRequestCommand(email=email))
+        assert ack.delivery_mode is OtpDeliveryMode.FIXED
+        assert not mailer.sent
+        assert cache.ttl_by_email[email] == settings.OTP_CODE_EXPIRE_MINUTES * 60
+        assert code not in repr(ack) + caplog.text + repr(settings)
+        if attempt == code:
+            assert (await service.verify_otp(verify)).token.access_token == "access-token"
+        else:
+            with pytest.raises(UnauthorizedException):
+                await service.verify_otp(AppOtpVerifyCommand(email=email, code=attempt))
+        with pytest.raises(UnauthorizedException):
+            await service.verify_otp(verify)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "change",
+    [
+        "revoked",
+        "generation",
+        "deleted",
+        "replacement",
+        "admin",
+        "other_group",
+        "public",
+        "owner",
+        "outsider",
+        "rotation",
+        "equal",
+        "malformed",
+        "environment",
+        "inactive",
+    ],
+)
+@pytest.mark.parametrize("store", ["apple", "google"])
+async def test_review_challenge_rechecks_eligibility(store, monkeypatch, change):
+    from pydantic import SecretStr
+
+    service, users, _, _, policy, email, code = await _reviewer(store, monkeypatch)
+    request = AppOtpRequestCommand(email=email)
+    assert (await service.request_otp(request)).delivery_mode is OtpDeliveryMode.FIXED
+    match change:
+        case "revoked":
+            policy.version = None
+        case "generation":
+            policy.version = "2"
+        case "deleted":
+            users.by_email.clear()
+        case "replacement":
+            users.by_email[email].id = uuid4()
+        case "inactive":
+            users.by_email[email].is_active = False
+        case "admin":
+            policy.admin = True
+        case "other_group":
+            policy.memberships *= 2
+        case "public":
+            policy.memberships[0].discoverability = "public"
+        case "owner":
+            policy.memberships[0].role = "owner"
+        case "outsider":
+            policy.memberships[0].active_member_count = 3
+        case "rotation" | "malformed":
+            key = "REVIEW_APPLE_CODE" if email.startswith("apple") else "REVIEW_GOOGLE_CODE"
+            monkeypatch.setattr(settings, key, SecretStr("000781" if change == "rotation" else "invalid"))
+        case "equal":
+            monkeypatch.setattr(settings, "REVIEW_GOOGLE_CODE", settings.REVIEW_APPLE_CODE)
+        case "environment":
+            monkeypatch.setattr(settings, "ENV", "stg")
+    with pytest.raises(UnauthorizedException):
+        await service.verify_otp(AppOtpVerifyCommand(email=email, code=code))
+    if change not in ("generation", "rotation"):
+        assert (await service.request_otp(request)).delivery_mode is OtpDeliveryMode.EMAIL
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("store", ["apple", "google"])
+async def test_review_quota_and_expiration_precede_redemption(store, monkeypatch):
+    service, _, mailer, cache, _, email, code = await _reviewer(store, monkeypatch)
+    ordinary = await service.request_otp(AppOtpRequestCommand(email="member@example.com"))
+    assert ordinary.delivery_mode is OtpDeliveryMode.EMAIL
+    assert mailer.sent[0][0] == "member@example.com"
+    request = AppOtpRequestCommand(email=email)
+    await service.request_otp(request)
+    first = cache.challenges[email]
+    await service.request_otp(request)
+    assert not await cache.consume(email, first)
+    cache.allow_requests = False
+    with pytest.raises(TooManyRequestsException):
+        await service.request_otp(request)
+    cache.challenges.clear()
+    with pytest.raises(UnauthorizedException):
+        await service.verify_otp(AppOtpVerifyCommand(email=email, code=code))
+
+
+def test_review_secret_preserves_leading_zero_and_is_excluded_from_configuration(monkeypatch):
+    monkeypatch.setenv("REVIEW_APPLE_CODE", "023497")
+    config = Configuration()
+    assert config.REVIEW_APPLE_CODE.get_secret_value() == "023497"
+    assert "REVIEW_APPLE_CODE" not in config.model_dump()
+    assert "023497" not in repr(config)

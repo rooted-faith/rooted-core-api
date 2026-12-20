@@ -12,6 +12,7 @@ from portal.application.fellowship.commands import (
     UpdateFellowshipSettingsCommand,
 )
 from portal.application.fellowship.results import FellowshipCapacityResult, FellowshipListResult, FellowshipResult
+from portal.application.fellowship.review_isolation import check_applicant, require_review_boundary
 from portal.domain.app.ports import EndUserRepositoryPort
 from portal.domain.fellowship.constants import (
     DEFAULT_FELLOWSHIP_MAX_ACTIVE_MEMBERS,
@@ -96,6 +97,7 @@ class FellowshipService:
     @distributed_trace()
     async def create_fellowship(self, *, auth_user_id: UUID, command: CreateFellowshipCommand) -> FellowshipResult:
         end_user = await self._require_end_user(auth_user_id)
+        require_review_boundary(auth_user_id)
         if command.covenant_accepted is not True:
             raise BadRequestException(
                 detail="Creating a Fellowship requires explicit Covenant acceptance", error_code=FellowshipErrorCode.COVENANT_REQUIRED.value
@@ -206,6 +208,7 @@ class FellowshipService:
         fellowship = await self._fellowship_repository.get_by_id(command.fellowship_id)
         if fellowship is None:
             raise NotFoundException(detail="Fellowship not found", error_code=FellowshipErrorCode.NOT_FOUND.value)
+        await check_applicant(self._end_user_repository, command.user_id, command.fellowship_id)
         existing = await self._fellowship_repository.get_membership(fellowship_id=command.fellowship_id, user_id=command.user_id)
         if existing is not None:
             raise ConflictErrorException(detail="Already a member of this Fellowship", error_code=FellowshipErrorCode.ALREADY_MEMBER.value)

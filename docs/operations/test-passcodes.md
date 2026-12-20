@@ -1,5 +1,7 @@
 # Test passcodes: operation and beta smoke test
 
+Production store reviewers use a [separate policy](store-review.md). These beta settings never authorize production login.
+
 How to run the testing exception in [ADR 0016](../adr/0016-beta-fixed-otp-with-firebase-remote-config.md).
 
 A test passcode **does not prove that the person owns the mailbox**. Anyone who knows the passcode can sign in as any allowlisted email. Allowlist only dedicated test accounts and domains that hold no private personal data.
