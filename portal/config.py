@@ -11,7 +11,7 @@ from typing import Any, NamedTuple
 
 import yaml
 from dotenv import load_dotenv
-from pydantic import Field, SecretStr, model_validator
+from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic.fields import FieldInfo
 from pydantic_settings import BaseSettings, EnvSettingsSource, PydanticBaseSettingsSource
 
@@ -64,6 +64,13 @@ class Configuration(BaseSettings):
         file_secret_settings: PydanticBaseSettingsSource,
     ) -> tuple[PydanticBaseSettingsSource, ...]:
         return (CustomSource(settings_cls),)
+
+    @field_validator("ENV")
+    @classmethod
+    def validate_environment(cls, value: str) -> str:
+        if value not in {"dev", "test", "stg", "prod"}:
+            raise ValueError("ENV must be dev, test, stg or prod")
+        return value
 
     # [App Base]
     APP_NAME: str = "rooted-core-api"

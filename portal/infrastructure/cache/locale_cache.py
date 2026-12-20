@@ -132,5 +132,9 @@ class LocaleCache:
         language_keys = await self._redis.smembers(locale_lang_keys_set_key)
         delete_keys = [locale_active_key, locale_meta_key, locale_norm_key, locale_norm_id_key, locale_lang_keys_set_key]
         if language_keys:
-            delete_keys.extend(self._decode_redis_value(v) for v in language_keys)
+            prefix = CacheKeys("locale").build() + ":"
+            for value in language_keys:
+                key = self._decode_redis_value(value)
+                if key.startswith(prefix):
+                    delete_keys.append(key)
         await self._redis.delete(*delete_keys)

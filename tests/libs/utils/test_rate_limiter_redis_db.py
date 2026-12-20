@@ -20,6 +20,7 @@ from redis.asyncio import from_url as redis_from_url
 from starlette.requests import Request
 
 from portal.config import settings
+from portal.libs.consts.cache_keys import CacheKeys
 from portal.libs.depends.rate_limiters import RedisRateLimiterDependency
 from portal.libs.rate_limit.config import RateLimiterConfig, RateLimitersConfig, RateLimitWindow
 from portal.libs.rate_limit.gateway import RateLimiterGateway
@@ -150,7 +151,7 @@ def _mock_request(app: FastAPI, path: str = "/rate-limit-probe") -> Request:
 async def _cleanup_limiter_keys(url: str, prefix: str, db: int = 0) -> None:
     client = redis_from_url(url, db=db, encoding="utf-8", decode_responses=True)
     try:
-        keys = [key async for key in client.scan_iter(match=f"{prefix}:rate_limiter*")]
+        keys = [key async for key in client.scan_iter(match=f"{prefix}:{settings.ENV}:rate_limiter*")]
         if keys:
             await client.delete(*keys)
     finally:
@@ -165,7 +166,7 @@ async def test_lifespan_initializes_limiters_on_single_db_redis_with_default_db(
     """
     prefix = f"rooted-rl-{uuid.uuid4().hex}"
     monkeypatch.setattr(settings, "REDIS_URL", single_db_redis_url)
-    monkeypatch.setattr(settings, "APP_NAME", prefix)
+    monkeypatch.setattr(CacheKeys, "NAMESPACE", prefix)
     monkeypatch.setattr(settings, "RATE_LIMITERS_CONFIG", _tight_limiters_config())
     monkeypatch.setattr(settings, "RATE_LIMITER_REDIS_DB", 0)
     monkeypatch.setattr(settings, "TRUSTED_CLIENT_IP_HEADER", None)
@@ -190,7 +191,7 @@ async def test_lifespan_initializes_limiters_on_single_db_redis_with_default_db(
 @pytest.mark.asyncio
 async def test_lifespan_falls_back_to_memory_when_rate_limiter_db_out_of_range(single_db_redis_url: str, monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setattr(settings, "REDIS_URL", single_db_redis_url)
-    monkeypatch.setattr(settings, "APP_NAME", f"rooted-rl-bad-{uuid.uuid4().hex}")
+    monkeypatch.setattr(CacheKeys, "NAMESPACE", f"rooted-rl-bad-{uuid.uuid4().hex}")
     monkeypatch.setattr(settings, "RATE_LIMITER_REDIS_DB", 10)
     monkeypatch.setattr(settings, "RATE_LIMITERS_CONFIG", _tight_limiters_config())
     monkeypatch.setattr(settings, "TRUSTED_CLIENT_IP_HEADER", None)
@@ -212,7 +213,7 @@ async def test_lifespan_falls_back_to_memory_when_rate_limiter_db_out_of_range(s
 async def test_explicit_rate_limiter_db_override_works(multi_db_redis_url: str, monkeypatch: pytest.MonkeyPatch):
     prefix = f"rooted-rl-ovr-{uuid.uuid4().hex}"
     monkeypatch.setattr(settings, "REDIS_URL", multi_db_redis_url)
-    monkeypatch.setattr(settings, "APP_NAME", prefix)
+    monkeypatch.setattr(CacheKeys, "NAMESPACE", prefix)
     monkeypatch.setattr(settings, "RATE_LIMITER_REDIS_DB", 1)
     monkeypatch.setattr(settings, "RATE_LIMITERS_CONFIG", _tight_limiters_config())
     monkeypatch.setattr(settings, "TRUSTED_CLIENT_IP_HEADER", None)

@@ -1,6 +1,7 @@
 """Settings read from the environment."""
 
 import pytest
+from pydantic import ValidationError
 
 from portal.config import Configuration
 
@@ -37,4 +38,11 @@ def test_an_invalid_sampling_rate_stops_startup(monkeypatch: pytest.MonkeyPatch,
     monkeypatch.setenv("SENTRY_TRACES_SAMPLE_RATE", value)
 
     with pytest.raises(ValueError, match="SENTRY_TRACES_SAMPLE_RATE"):
+        Configuration()
+
+
+@pytest.mark.parametrize("env", ["", "staging", "STG", "stg:prod", "*", " prod "])
+def test_invalid_environment_fails_at_startup(monkeypatch, env):
+    monkeypatch.setenv("ENV", env)
+    with pytest.raises(ValidationError, match="ENV"):
         Configuration()

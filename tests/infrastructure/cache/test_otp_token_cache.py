@@ -19,6 +19,7 @@ from portal.domain.auth.entities import OtpChallenge
 from portal.domain.auth.otp_test_policy import OtpTestPolicy
 from portal.exceptions.responses import TooManyRequestsException, UnauthorizedException
 from portal.infrastructure.cache.otp_token_cache import OtpTokenCache
+from portal.libs.consts.cache_keys import CacheKeys
 from portal.libs.database import RedisPool
 from tests.application.auth.test_app_auth_service import StubOtpTestPolicySource, _build_service
 
@@ -42,7 +43,7 @@ async def redis_client(monkeypatch: pytest.MonkeyPatch):
     if not url:
         pytest.skip("TEST_REDIS_URL is not set")
     prefix = f"rooted-otp-test-{uuid4().hex}"
-    monkeypatch.setattr(settings, "APP_NAME", prefix)
+    monkeypatch.setattr(CacheKeys, "NAMESPACE", prefix)
     monkeypatch.setattr(settings, "REDIS_URL", url)
     monkeypatch.setattr(settings, "ENV", "stg")
     monkeypatch.setattr(settings, "OTP_FIXED_CODE", "")
@@ -80,7 +81,7 @@ async def test_fixed_challenge_is_stored_hashed_with_the_configured_lifetime(red
 
     await _request(service)
 
-    key = f"{settings.APP_NAME}:otp:{TESTER}"
+    key = f"{CacheKeys.NAMESPACE}:stg:otp:{TESTER}"
     assert "123456" not in await redis_client.get(key)
     assert 0 < await redis_client.ttl(key) <= settings.OTP_CODE_EXPIRE_MINUTES * 60
 
@@ -92,7 +93,7 @@ async def test_every_challenge_key_expires_on_its_own(redis_client: Redis, redis
     await _request(service)
     await _request(service, "jay@example.com")
 
-    keys = [key async for key in redis_client.scan_iter(match=f"{settings.APP_NAME}:*")]
+    keys = [key async for key in redis_client.scan_iter(match=f"{CacheKeys.NAMESPACE}:stg:*")]
     assert keys
     for key in keys:
         assert await redis_client.ttl(key) > 0, key
@@ -180,11 +181,11 @@ async def test_emailed_challenge_replacing_a_fixed_one_is_not_withdrawn_with_it(
 
 
 @pytest.mark.asyncio
-async def test_challenge_emailed_before_this_release_is_still_redeemable(redis_client: Redis, redis_pool: RedisPool):
+async def test_scoped_bare_hash_is_still_redeemable(redis_client: Redis, redis_pool: RedisPool):
     service, *_rest = _build_service(StubOtpTestPolicySource(_policy()), OtpTokenCache(redis_pool))
     # Before challenge origin existed, the key held the bare hash of an emailed code.
     bare_hash = OtpChallenge.of("jay@example.com", "482913", OtpDeliveryMode.EMAIL).code_hash
-    await redis_client.set(f"{settings.APP_NAME}:otp:jay@example.com", bare_hash, ex=600)
+    await redis_client.set(f"{CacheKeys.NAMESPACE}:stg:otp:jay@example.com", bare_hash, ex=600)
 
     assert (await _verify(service, "jay@example.com", "482913")).member.email == "jay@example.com"
 
@@ -211,3 +212,25 @@ async def test_clear_removes_both_emailed_and_fixed_challenges(redis_pool: Redis
     assert await store.get(TESTER) is None
     assert await store.get("jay@example.com") is None
     assert await store.list_fixed() == []
+
+
+@pytest.mark.asyncio
+async def test_otp_verification_ignores_legacy_and_other_environment(redis_client, redis_pool, monkeypatch):
+    email = "shared@example.com"
+    monkeypatch.setattr(settings, "APP_NAME", CacheKeys.NAMESPACE)
+    legacy = f"{settings.APP_NAME}:otp:{email}"
+    challenge = OtpChallenge.of(email, "482913", OtpDeliveryMode.EMAIL)
+    await redis_client.set(legacy, challenge.code_hash, ex=60)
+    service, *_rest, mailer, _store = _build_service(StubOtpTestPolicySource(None), OtpTokenCache(redis_pool))
+    with pytest.raises(UnauthorizedException):
+        await _verify(service, email, "482913")
+    assert await redis_client.get(legacy) == challenge.code_hash
+    await _request(service, email)
+    code = mailer.sent[-1][1]
+    monkeypatch.setattr(settings, "ENV", "prod")
+    with pytest.raises(UnauthorizedException):
+        await _verify(service, email, code)
+    await _request(service, email)
+    assert (await _verify(service, email, mailer.sent[-1][1])).member.email == email
+    monkeypatch.setattr(settings, "ENV", "stg")
+    assert (await _verify(service, email, code)).member.email == email

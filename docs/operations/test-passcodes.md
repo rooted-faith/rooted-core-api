@@ -161,7 +161,7 @@ Run on the isolated beta deployment (`ENV=stg`). Automated tests use a fake Fire
 7. **Invalid list:** add `"*"` to the list. Within 60 seconds requests return `email`. Restore the list and confirm recovery.
 8. **Unavailable policy:** remove the service account's Remote Config permission. Within 60 seconds requests return `email` and the load warning is logged. Restore it and confirm recovery.
 9. **Multiple instances:** with at least two instances, repeat steps 2 and 6 and send several requests. Expect every instance to agree after 60 seconds.
-10. **Isolation:** confirm that beta and production use different databases and different Redis stores, and that production has `ENV=prod` and Firebase project `rooted-app-prod`. On production, request for an allowlisted email: expect `email`.
+10. **Isolation:** confirm that beta and production use separate PostgreSQL databases and [distinct Redis namespaces](redis-namespace.md), and that production has `ENV=prod` and Firebase project `rooted-app-prod`. On production, request for an allowlisted email: expect `email`.
 11. **Push:** send a test push on beta. Expect it to be delivered as before.
 
 ### Live verification record
