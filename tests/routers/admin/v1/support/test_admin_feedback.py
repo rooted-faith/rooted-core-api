@@ -6,7 +6,9 @@ from uuid import uuid4
 
 import pytest
 from dependency_injector import providers
+from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
+from starlette.routing import Mount
 
 from portal.apps import get_public_application
 from portal.container import Container
@@ -229,3 +231,16 @@ async def test_route_logs_omit_search_terms_notes_contact_details_and_signed_url
     assert QUEUE in logged
     for value in ("private search", "Private submission", "contact@example.com", "Private note", "X-Amz-Signature"):
         assert value not in logged
+
+
+def test_openapi_requires_at_least_one_change_and_a_non_null_status_when_present() -> None:
+    app = get_public_application(Container())
+    admin = next(route.app for route in app.routes if isinstance(route, Mount) and route.path == "/admin")
+    assert isinstance(admin, FastAPI)
+    schema = admin.openapi()
+    patch = schema["paths"]["/api/v1/support/feedback/{feedback_id}"]["patch"]
+    body = patch["requestBody"]["content"]["application/json"]["schema"]
+    changes = schema["components"]["schemas"][body["$ref"].rsplit("/", 1)[1]]
+    assert changes["minProperties"] == 1 and changes["additionalProperties"] is False
+    assert "status" not in changes.get("required", [])
+    assert changes["properties"]["status"]["$ref"].endswith("/FeedbackStatus")

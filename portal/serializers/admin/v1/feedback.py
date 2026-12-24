@@ -4,6 +4,7 @@ from datetime import datetime
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic.json_schema import SkipJsonSchema
 
 from portal.application.common.query_models import PaginationBaseResponseModel
 from portal.domain.app_support.constants import AppPlatform
@@ -52,9 +53,10 @@ class AdminFeedbackDetail(AdminFeedbackItem):
 
 
 class AdminFeedbackUpdate(BaseModel):
-    model_config = ConfigDict(extra="forbid")
+    model_config = ConfigDict(extra="forbid", json_schema_extra={"minProperties": 1})
 
-    status: FeedbackStatus | None = None
+    # None represents omission internally. Explicit null is only valid for the note.
+    status: FeedbackStatus | SkipJsonSchema[None] = Field(default_factory=lambda: None)
     internal_note: str | None = Field(default=None, description="Send null to clear the note. Omit to keep it.")
 
     @model_validator(mode="after")

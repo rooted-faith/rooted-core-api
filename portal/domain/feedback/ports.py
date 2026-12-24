@@ -1,12 +1,16 @@
 """App feedback domain ports."""
 
-from typing import Protocol
+from __future__ import annotations
+
+from typing import TYPE_CHECKING, Protocol
 from uuid import UUID
 
-from portal.application.content.commands import UploadFileCommand
-from portal.application.feedback.commands import FeedbackListQuery, UpdateFeedbackCommand
-from portal.application.feedback.results import FeedbackItemResult
 from portal.domain.feedback.entities import Feedback, FeedbackAttachment, FeedbackRecord
+
+if TYPE_CHECKING:
+    from portal.application.content.commands import UploadFileCommand
+    from portal.application.feedback.commands import FeedbackListQuery, UpdateFeedbackCommand
+    from portal.application.feedback.results import FeedbackItemResult
 
 
 class FeedbackRepositoryPort(Protocol):
