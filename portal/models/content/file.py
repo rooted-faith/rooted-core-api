@@ -6,7 +6,7 @@ import sqlalchemy as sa
 from sqlalchemy import Column, ForeignKey
 from sqlalchemy.dialects.postgresql import UUID
 
-from portal.domain.content.constants import FileStatus
+from portal.domain.content.constants import FilePurpose, FileStatus
 from portal.libs.database.orm import ModelBase
 from portal.models.mixins import AuditMixin, RemarkMixin, SortableMixin
 
@@ -14,7 +14,13 @@ from portal.models.mixins import AuditMixin, RemarkMixin, SortableMixin
 class ContentFile(ModelBase, AuditMixin, RemarkMixin):
     """Uploaded file metadata."""
 
-    __extra_table_args__ = (sa.UniqueConstraint("bucket", "key"),)
+    __extra_table_args__ = (
+        sa.UniqueConstraint("bucket", "key"),
+        sa.CheckConstraint("purpose IN ('general', 'feedback')", name="purpose"),
+        sa.CheckConstraint("purpose <> 'feedback' OR (source IS NOT DISTINCT FROM 1 AND NOT is_public)", name="feedback_private"),
+    )
+
+    purpose = Column(sa.String(16), nullable=False, default=FilePurpose.GENERAL, server_default=FilePurpose.GENERAL.value)
 
     original_name = Column(sa.String(255), nullable=False, comment="Original filename as uploaded")
     key = Column(sa.String(512), nullable=False, index=True, comment="Storage object key (path)")

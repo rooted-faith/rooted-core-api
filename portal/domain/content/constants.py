@@ -5,6 +5,7 @@ Content domain constants and enums.
 from enum import IntEnum, StrEnum
 
 CONTENT_FILE_TABLE = "file"
+FEEDBACK_RESOURCE_NAME = "feedback"
 CONTENT_LEGAL_DOCUMENT_TABLE = "legal_document"
 
 
@@ -13,6 +14,13 @@ class MediaCategory(StrEnum):
 
     IMAGES = "images"
     FILES = "files"
+
+
+class FilePurpose(StrEnum):
+    """Access boundary assigned when the file is created."""
+
+    GENERAL = "general"
+    FEEDBACK = "feedback"
 
 
 class FileStatus(IntEnum):
