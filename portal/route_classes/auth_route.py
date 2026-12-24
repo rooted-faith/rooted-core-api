@@ -32,3 +32,9 @@ class UnloggedBodyAuthRoute(AuthRoute):
     """AuthRoute whose request body carries a one-time secret and must never be logged."""
 
     log_request_body = False
+
+
+class PrivateAuthRoute(AuthRoute):
+    """Log route metadata without query values, request bodies or response bodies."""
+
+    log_metadata_only = True

@@ -27,6 +27,7 @@ class Resource(Enum):
     CONTENT_LEGAL_DOCUMENT = "content:legal_document"
     CONTENT_DEVOTION = "content:devotion"
     SUPPORT_END_USER = "support:end_user"
+    SUPPORT_FEEDBACK = "support:feedback"
     SUPPORT_FELLOWSHIP_REPORT = "support:fellowship_report"
 
 
@@ -70,4 +71,5 @@ class Permission:
     CONTENT_LEGAL_DOCUMENT = PermissionCode(Resource.CONTENT_LEGAL_DOCUMENT)
     CONTENT_DEVOTION = PermissionCode(Resource.CONTENT_DEVOTION)
     SUPPORT_END_USER = PermissionCode(Resource.SUPPORT_END_USER)
+    SUPPORT_FEEDBACK = PermissionCode(Resource.SUPPORT_FEEDBACK)
     SUPPORT_FELLOWSHIP_REPORT = PermissionCode(Resource.SUPPORT_FELLOWSHIP_REPORT)
