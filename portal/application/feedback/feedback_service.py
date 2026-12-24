@@ -36,16 +36,20 @@ class FeedbackService:
 
     @distributed_trace()
     async def submit(self, *, auth_user_id: UUID | None, command: SubmitFeedbackCommand, quota: FeedbackQuotaPort) -> FeedbackReceiptResult:
-        """Store one complete submission. Only a valid one uses the daily quota."""
+        """Store one complete submission. Only a valid one that does not fail on our side uses the daily quota."""
         uploads = await asyncio.to_thread(self._check_images, command.images)
         user_id, user_name = await self._identity(auth_user_id)
         if not await quota.take(user_id):
             raise TooManyRequestsException(detail="Daily feedback limit reached", error_code=FeedbackErrorCode.DAILY_LIMIT_REACHED.value)
         feedback = Feedback(**command.model_dump(exclude={"images"}), id=uuid7(), user_id=user_id, user_name=user_name, created_at=datetime.now(UTC))
-        await self._repository.insert(feedback)
-        # Files go last: storage does not roll back with the transaction, so nothing may fail after them.
-        if uploads:
-            await self._files.store_feedback_files(feedback.id, uploads)
+        try:
+            await self._repository.insert(feedback)
+            # Files go last: storage does not roll back with the transaction, so nothing may fail after them.
+            if uploads:
+                await self._files.store_feedback_files(feedback.id, uploads)
+        except Exception:
+            await quota.refund(user_id)
+            raise
         return FeedbackReceiptResult(id=feedback.id, created_at=feedback.created_at)
 
     async def _identity(self, auth_user_id: UUID | None) -> tuple[UUID | None, str | None]:

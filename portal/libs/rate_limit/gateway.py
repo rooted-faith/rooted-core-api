@@ -15,6 +15,8 @@ logger = logging.getLogger(__name__)
 class SlidingWindowLimiterPort(Protocol):
     async def try_acquire_async(self, name: str, blocking: bool = False) -> bool: ...
 
+    async def release_async(self, name: str) -> None: ...
+
 
 class RateLimiterGateway:
     """
@@ -63,6 +65,16 @@ class RateLimiterGateway:
                 logger.error("Redis rate limiter unavailable; using in-memory fallback: %s", error)
 
         return await self._acquire_from(self._memory_limiters, config_type, identifier)
+
+    async def release(self, config_type: str, identifier: str) -> None:
+        """Give back the newest acquired request. Never raises: a lost release only leaves the request counted."""
+        limiters = self._redis_limiters if self._should_use_redis() else self._memory_limiters
+        try:
+            async with asyncio.timeout(self._redis_timeout_seconds):
+                for limiter in limiters.get(config_type, []):
+                    await limiter.release_async(identifier)
+        except Exception as error:  # noqa: BLE001 — must not replace the failure that caused the release
+            logger.error("Rate limiter release failed; the request stays counted: %s", error)
 
     def _should_use_redis(self) -> bool:
         if not self._redis_limiters:

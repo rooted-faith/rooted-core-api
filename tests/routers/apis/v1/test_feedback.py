@@ -339,6 +339,18 @@ async def test_storage_failure_leaves_no_submission_and_no_objects(api, failing_
 
 
 @pytest.mark.asyncio
+async def test_failures_on_our_side_do_not_use_the_quota(api):
+    for _ in range(4):
+        assert (await api.submit()).status_code == 201
+    for _ in range(3):
+        api.bucket.fail_on_upload = api.bucket.uploads + 1
+        assert (await api.submit(images=[image()])).status_code == 503
+
+    assert (await api.submit()).status_code == 201
+    assert (await api.submit()).status_code == 429
+
+
+@pytest.mark.asyncio
 async def test_failure_to_link_images_leaves_no_submission_and_no_objects(api, mocker):
     before = await api.counts()
     mocker.patch(

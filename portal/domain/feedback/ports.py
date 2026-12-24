@@ -21,3 +21,7 @@ class FeedbackQuotaPort(Protocol):
     async def take(self, user_id: UUID | None) -> bool:
         """Use one daily submission of this End user, or of the calling guest when None. False when none is left."""
         ...
+
+    async def refund(self, user_id: UUID | None) -> None:
+        """Give back the submission that take() used. Must not raise, so the original failure is reported."""
+        ...

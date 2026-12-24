@@ -303,3 +303,15 @@ async def test_redis_script_covers_configured_windows(monkeypatch: pytest.Monkey
         config.long.seconds * 1000,
         config.long.times,
     ]
+
+
+@pytest.mark.asyncio
+async def test_a_failed_release_is_logged_and_never_raised(caplog: pytest.LogCaptureFixture):
+    class BrokenLimiter:
+        async def release_async(self, name: str) -> None:
+            raise ConnectionError("redis down")
+
+    gateway = RateLimiterGateway(memory_limiters={}, redis_limiters={"write": [BrokenLimiter()]})
+    with caplog.at_level(logging.ERROR):
+        await gateway.release("write", "a")
+    assert "release failed" in caplog.text

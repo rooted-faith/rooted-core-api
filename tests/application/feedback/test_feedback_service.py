@@ -22,6 +22,8 @@ class World:
         self.preferences: UserPreferences | None = None
         self.quota_left = True
         self.quota_taken = []
+        self.quota_refunded = []
+        self.fail_on: str | None = None
         self.inserted = []
         self.stored = []
         self.service = FeedbackService(feedback_repository=self, end_user_repository=self, preferences_repository=self, feedback_files=self)
@@ -36,10 +38,17 @@ class World:
         self.quota_taken.append(user_id)
         return self.quota_left
 
+    async def refund(self, user_id):
+        self.quota_refunded.append(user_id)
+
     async def insert(self, feedback):
+        if self.fail_on == "insert":
+            raise RuntimeError("insert failed")
         self.inserted.append(feedback)
 
     async def store_feedback_files(self, feedback_id, commands):
+        if self.fail_on == "store":
+            raise RuntimeError("store failed")
         self.stored.append((feedback_id, commands))
 
     async def submit(self, auth_user_id=None, **changes):
@@ -64,7 +73,7 @@ async def test_guest_submission_has_no_identity():
     assert (feedback.id, feedback.created_at) == (receipt.id, receipt.created_at)
     assert feedback.id.version == 7
     assert (feedback.user_id, feedback.user_name, feedback.email, feedback.status) == (None, None, None, FeedbackStatus.NEW)
-    assert world.quota_taken == [None]
+    assert (world.quota_taken, world.quota_refunded) == ([None], [])
     assert world.stored == []
 
 
@@ -130,4 +139,17 @@ async def test_nothing_is_stored_when_the_daily_quota_is_used_up():
     with pytest.raises(TooManyRequestsException) as raised:
         await world.submit(images=[image("PNG")])
     assert raised.value.error_code == "FEEDBACK_DAILY_LIMIT_REACHED"
-    assert (world.inserted, world.stored) == ([], [])
+    assert (world.inserted, world.stored, world.quota_refunded) == ([], [], [])
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("fail_on", ["insert", "store"])
+@pytest.mark.parametrize("signed_in", [True, False])
+async def test_a_submission_that_fails_on_our_side_gives_the_quota_back(fail_on, signed_in):
+    world = World()
+    world.fail_on = fail_on
+    if signed_in:
+        world.end_user = EndUser(id=uuid4(), auth_user_id=uuid4())
+    with pytest.raises(RuntimeError, match=f"{fail_on} failed"):
+        await world.submit(world.end_user.auth_user_id if signed_in else None, images=[image("PNG")])
+    assert world.quota_refunded == world.quota_taken == [world.end_user.id if signed_in else None]

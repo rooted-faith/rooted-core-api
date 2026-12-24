@@ -134,12 +134,18 @@ class DailyFeedbackQuota:
 
     async def take(self, user_id: UUID | None) -> bool:
         gateway: RateLimiterGateway | None = getattr(self._request.app.state, "rate_limiter_gateway", None)
-        if gateway is None:
-            return True
+        return gateway is None or await gateway.acquire(*self._key(user_id))
+
+    async def refund(self, user_id: UUID | None) -> None:
+        gateway: RateLimiterGateway | None = getattr(self._request.app.state, "rate_limiter_gateway", None)
+        if gateway is not None:
+            await gateway.release(*self._key(user_id))
+
+    def _key(self, user_id: UUID | None) -> tuple[str, str]:
         if user_id is not None:
-            return await gateway.acquire(FEEDBACK_ACCOUNT, str(user_id))
+            return FEEDBACK_ACCOUNT, str(user_id)
         client_ip = resolved_client_ip(self._request, trusted_header=settings.TRUSTED_CLIENT_IP_HEADER)
-        return await gateway.acquire(FEEDBACK_GUEST, client_ip or "unknown")
+        return FEEDBACK_GUEST, client_ip or "unknown"
 
 
 # Default rate limiter (for general endpoints)

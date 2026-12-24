@@ -44,6 +44,7 @@ class RedisSlidingWindowLimiter:
     """
 
     def __init__(self, redis: Redis, config_type: str, config: RateLimiterConfig):
+        self._redis = redis
         self._script = redis.register_script(SLIDING_WINDOW_SCRIPT)
         self._key_prefix = CacheKeys(resource="rate_limiter").add_attribute(config_type).build()
         self._windows = [value for window in (config.short, config.medium, config.long) for value in (window.seconds * 1000, window.times)]
@@ -52,6 +53,9 @@ class RedisSlidingWindowLimiter:
         now_ms = time_ns() // 1_000_000
         allowed = await self._script(keys=[f"{self._key_prefix}:{name}"], args=[now_ms, f"{now_ms}:{uuid4().hex}", *self._windows])
         return bool(allowed)
+
+    async def release_async(self, name: str) -> None:
+        await self._redis.zpopmax(f"{self._key_prefix}:{name}")
 
 
 class MemorySlidingWindowLimiter:
@@ -91,6 +95,14 @@ class MemorySlidingWindowLimiter:
                     return False
             timestamps.append(now_ms)
             return True
+
+    async def release_async(self, name: str) -> None:
+        with self._lock:
+            timestamps = self._events.get(name)
+            if timestamps:
+                timestamps.pop()
+                if not timestamps:
+                    self._events.pop(name)
 
     def _sweep_expired(self, now_ms: int) -> None:
         cutoff = now_ms - self._longest_ms

@@ -56,5 +56,5 @@ The shared App build gate can also answer `426` ([app-support-policy.md](app-sup
 
 - Signed in: 10 submissions per account. Guest: 5 per IP address. People behind one shared address share the guest limit.
 - The window is the last 24 hours, not a calendar day.
-- Requests refused with `400`, `401`, `403`, `413`, or `422` do not count. A valid submission that then fails with `500` or `503` does count.
+- Requests refused with `400`, `401`, `403`, `413`, or `422` do not count. A submission that fails with `500` or `503` does not count either, except in rare cases: the final database commit fails, or the limiter cannot be reached to give the submission back.
 - The limiter keeps the account ID or IP address in its own keys. Feedback records never hold an IP address.
