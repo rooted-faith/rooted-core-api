@@ -25,7 +25,12 @@ class ContentContainer(containers.DeclarativeContainer):
     file_storage = providers.Selector(lambda: settings.STORAGE_BACKEND, azure_blob=providers.Factory(AzureBlobStorage), r2=providers.Singleton(R2Storage))
     feedback_storage = providers.Singleton(R2Storage, feedback=True)
     file_service = providers.Factory(
-        FileService, file_repository=file_repository, file_storage=file_storage, file_cache=file_cache, rbac_audit_service=rbac_audit_service
+        FileService,
+        file_repository=file_repository,
+        file_storage=file_storage,
+        file_cache=file_cache,
+        rbac_audit_service=rbac_audit_service,
+        feedback_storage=feedback_storage.provider,
     )
 
     legal_document_repository = providers.Factory(LegalDocumentRepository, session=core.request_session)

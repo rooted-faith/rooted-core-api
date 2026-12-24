@@ -12,6 +12,7 @@ from portal.application.content.commands import UploadFileCommand
 from portal.application.content.file_service import FileService
 from portal.application.content.results import FileBaseResult
 from portal.config import settings
+from portal.domain.content.constants import FilePurpose
 from portal.domain.content.ports import FileStorageError
 from portal.exceptions.responses import ApiBaseException
 from tests.fixtures.r2_storage import ENDPOINT
@@ -32,6 +33,17 @@ async def test_private_upload(r2, requests):
     assert request.headers["x-amz-meta-file_id"] == b"123"
     assert request.headers["Cache-Control"] == b"private, no-store"
     assert "x-amz-acl" not in request.headers
+
+
+@pytest.mark.asyncio
+async def test_feedback_upload_uses_the_configured_private_prefix(r2, requests, mocker):
+    r2.file_repository.override(mocker.AsyncMock())
+    r2.file_cache.override(mocker.AsyncMock())
+    r2.rbac_audit_service.override(mocker.Mock())
+    result = await r2.file_service().upload_file(UploadFileCommand(filename="a.png", content=b"image", purpose=FilePurpose.FEEDBACK))
+    (request,) = requests
+    assert request.url == f"{ENDPOINT}/rooted-stg/reports/{result.id}.png"
+    assert request.headers["Cache-Control"] == b"private, no-store"
 
 
 @pytest.mark.asyncio
@@ -96,8 +108,10 @@ def test_invalid_or_overlapping_prefixes_fail_closed(r2, monkeypatch, prefix):
 async def test_file_service_does_not_reuse_or_cache_private_r2_urls(r2, mocker):
     cache = mocker.AsyncMock()
     cache.get_signed_url.return_value = "stale"
-    service = FileService(mocker.AsyncMock(), r2.file_storage(), cache, mocker.Mock())
+    repository = mocker.AsyncMock()
+    service = FileService(repository, r2.file_storage(), cache, mocker.Mock())
     file = FileBaseResult(id=uuid4(), original_name="a", key="media/a", storage="r2", bucket="rooted-stg", region="auto")
+    repository.get_by_id.return_value = file
     url = await service.get_signed_url(file=file, expiration=3600)
     assert url
     assert parse_qs(urlsplit(url).query)["X-Amz-Expires"] == ["300"]

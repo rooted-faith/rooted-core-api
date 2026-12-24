@@ -17,10 +17,12 @@ from portal.application.content.results import (
     FileSummaryResult,
     SignedUrlFileByResourceResult,
 )
-from portal.domain.content.constants import FileStatus, MediaCategory
+from portal.domain.content.constants import FEEDBACK_RESOURCE_NAME, FilePurpose, FileStatus, MediaCategory
 from portal.libs.database import Session
 from portal.libs.database.execute_result import affected_rows
 from portal.models import ContentFile, ContentFileAssociation
+
+_GENERAL_ASSOCIATION_JOIN = sa.and_(ContentFileAssociation.file_id == ContentFile.id, ContentFileAssociation.resource_name != FEEDBACK_RESOURCE_NAME)
 
 
 class FileRepository:
@@ -29,8 +31,12 @@ class FileRepository:
     def __init__(self, session: Session):
         self._session = session
 
-    def _base_select(self):
-        return self._session.select(
+    def _general_select(self, *columns):
+        return self._session.select(*columns).select_from(ContentFile).where(ContentFile.purpose == FilePurpose.GENERAL)
+
+    def _base_select(self, *extra_columns):
+        return self._general_select(
+            *extra_columns,
             ContentFile.id,
             ContentFile.original_name,
             ContentFile.key,
@@ -44,7 +50,7 @@ class FileRepository:
         )
 
     def _detail_select(self):
-        return self._session.select(
+        return self._general_select(
             ContentFile.id,
             ContentFile.original_name,
             ContentFile.key,
@@ -68,7 +74,6 @@ class FileRepository:
     async def fetch_pages(self, command: FilePagesQueryCommand) -> tuple[list[FileGridItemResult], int]:
         items, count = await (
             self._base_select()
-            .select_from(ContentFile)
             .where(ContentFile.status != FileStatus.DELETED)
             .where(command.keyword is not None, lambda: ContentFile.original_name.ilike(f"%{command.keyword}%"))
             .where(command.media_category == MediaCategory.IMAGES, lambda: ContentFile.content_type.ilike("image/%"))
@@ -87,15 +92,13 @@ class FileRepository:
         size_col = sa.func.coalesce(sa.func.sum(ContentFile.size_bytes), 0).label("size_bytes")
 
         images_row = await (
-            self._session.select(count_col, size_col)
-            .select_from(ContentFile)
+            self._general_select(count_col, size_col)
             .where(ContentFile.status != FileStatus.DELETED)
             .where(ContentFile.content_type.ilike("image/%"))
             .fetchrow()
         )
         files_row = await (
-            self._session.select(count_col, size_col)
-            .select_from(ContentFile)
+            self._general_select(count_col, size_col)
             .where(ContentFile.status != FileStatus.DELETED)
             .where(sa.or_(ContentFile.content_type.is_(None), ~ContentFile.content_type.ilike("image/%")))
             .fetchrow()
@@ -130,14 +133,26 @@ class FileRepository:
     async def insert_file(self, payload: dict[str, Any]) -> None:
         await self._session.insert(ContentFile).values(payload).on_conflict_do_nothing(index_elements=["bucket", "key"]).execute()
 
-    async def update_status(self, file_id: UUID, status: int) -> int:
-        result = await self._session.update(ContentFile).values(status=status).where(ContentFile.id == file_id).execute()
+    async def mark_uploaded(self, file_id: UUID, purpose: FilePurpose) -> int:
+        result = (
+            await self._session.update(ContentFile)
+            .values(status=FileStatus.UPLOADED)
+            .where(ContentFile.id == file_id)
+            .where(ContentFile.purpose == purpose)
+            .execute()
+        )
         return affected_rows(result)
 
-    async def mark_deleted_by_keys(self, keys: list[str]) -> int:
-        if not keys:
+    async def mark_deleted_by_ids(self, file_ids: list[UUID]) -> int:
+        if not file_ids:
             return 0
-        result = await self._session.update(ContentFile).values(status=FileStatus.DELETED).where(ContentFile.key.in_(keys)).execute()
+        result = (
+            await self._session.update(ContentFile)
+            .values(status=FileStatus.DELETED)
+            .where(ContentFile.id.in_(file_ids))
+            .where(ContentFile.purpose == FilePurpose.GENERAL)
+            .execute()
+        )
         return affected_rows(result)
 
     async def list_by_ids(self, file_ids: list[UUID]) -> list[FileBaseResult]:
@@ -149,32 +164,44 @@ class FileRepository:
         if not file_ids:
             return []
         return (
-            await self._base_select()
-            .select_from(ContentFile)
-            .where(ContentFile.id.in_(file_ids))
-            .where(ContentFile.status != FileStatus.DELETED)
-            .fetch(as_model=FileBaseResult)
-            or []
+            await self._base_select().where(ContentFile.id.in_(file_ids)).where(ContentFile.status != FileStatus.DELETED).fetch(as_model=FileBaseResult) or []
         )
 
-    async def replace_associations(self, resource_id: UUID, resource_name: Optional[str], file_ids: list[UUID]) -> None:
+    @staticmethod
+    def _general_association_scope():
+        return sa.and_(
+            ContentFileAssociation.resource_name != FEEDBACK_RESOURCE_NAME,
+            ContentFileAssociation.file_id.in_(sa.select(ContentFile.id).where(ContentFile.purpose == FilePurpose.GENERAL)),
+        )
+
+    async def replace_associations(self, resource_id: UUID, resource_name: Optional[str], file_ids: list[UUID]) -> bool:
         resource_kind = resource_name or ""
+        if resource_kind == FEEDBACK_RESOURCE_NAME:
+            return False
+        if file_ids:
+            available = (
+                await self._general_select(ContentFile.id).where(ContentFile.id.in_(file_ids)).where(ContentFile.status != FileStatus.DELETED).fetchvals()
+            )
+            if set(available) != set(file_ids):
+                return False
+
         await (
             self._session.delete(ContentFileAssociation)
+            .where(self._general_association_scope())
             .where(ContentFileAssociation.resource_id == resource_id)
             .where(ContentFileAssociation.resource_name == resource_kind)
             .execute()
         )
         if not file_ids:
-            return
+            return True
         rows = [{"file_id": file_id, "resource_id": resource_id, "resource_name": resource_kind, "sequence": index} for index, file_id in enumerate(file_ids)]
         await self._session.insert(ContentFileAssociation).values(rows).execute()
+        return True
 
     async def fetch_by_resource_id(self, resource_id: UUID, resource_name: Optional[str] = None) -> list[FileGridItemResult]:
         items = await (
             self._base_select()
-            .select_from(ContentFile)
-            .join(ContentFileAssociation, ContentFileAssociation.file_id == ContentFile.id)
+            .join(ContentFileAssociation, _GENERAL_ASSOCIATION_JOIN)
             .where(ContentFileAssociation.resource_id == resource_id)
             .where(resource_name is not None, lambda: ContentFileAssociation.resource_name == resource_name)
             .where(ContentFile.status != FileStatus.DELETED)
@@ -187,20 +214,8 @@ class FileRepository:
         if not resource_ids:
             return []
         items = await (
-            self._session.select(
-                ContentFileAssociation.resource_id,
-                ContentFile.id,
-                ContentFile.original_name,
-                ContentFile.key,
-                ContentFile.storage,
-                ContentFile.bucket,
-                ContentFile.region,
-                ContentFile.content_type,
-                ContentFile.extension,
-                ContentFile.size_bytes,
-            )
-            .select_from(ContentFile)
-            .join(ContentFileAssociation, ContentFileAssociation.file_id == ContentFile.id)
+            self._base_select(ContentFileAssociation.resource_id)
+            .join(ContentFileAssociation, _GENERAL_ASSOCIATION_JOIN)
             .where(ContentFileAssociation.resource_id.in_(resource_ids))
             .where(resource_name is not None, lambda: ContentFileAssociation.resource_name == resource_name)
             .where(ContentFile.status != FileStatus.DELETED)
@@ -214,14 +229,14 @@ class FileRepository:
             return []
         display_name = sa.cast(ContentFileAssociation.resource_id, sa.String)
         items = await (
-            self._session.select(
+            self._general_select(
                 ContentFileAssociation.file_id,
                 ContentFileAssociation.resource_name.label("resource_kind"),
                 ContentFileAssociation.resource_id,
                 display_name.label("display_name"),
-                sa.literal(False).label("is_deleted"),
+                sa.false().label("is_deleted"),
             )
-            .select_from(ContentFileAssociation)
+            .join(ContentFileAssociation, _GENERAL_ASSOCIATION_JOIN)
             .where(ContentFileAssociation.file_id.in_(file_ids))
             .order_by(ContentFileAssociation.file_id, ContentFileAssociation.sequence.asc())
             .fetch(as_model=FileAssociationBindingResult)
@@ -231,6 +246,7 @@ class FileRepository:
     async def delete_associations_by_file_ids(self, file_ids: list[UUID]) -> list[UUID]:
         if not file_ids:
             return []
-        resource_ids = await self._session.select(ContentFileAssociation.resource_id).where(ContentFileAssociation.file_id.in_(file_ids)).fetchvals()
-        await self._session.delete(ContentFileAssociation).where(ContentFileAssociation.file_id.in_(file_ids)).execute()
+        scope = sa.and_(self._general_association_scope(), ContentFileAssociation.file_id.in_(file_ids))
+        resource_ids = await self._session.select(ContentFileAssociation.resource_id).where(scope).fetchvals()
+        await self._session.delete(ContentFileAssociation).where(scope).execute()
         return resource_ids or []

@@ -9,6 +9,7 @@ import io
 import mimetypes
 import os
 import uuid
+from collections.abc import Callable
 from pathlib import Path
 from typing import Optional
 from uuid import UUID
@@ -39,7 +40,7 @@ from portal.application.content.results import (
 )
 from portal.config import settings
 from portal.domain.common.mixins import UUIDBaseModel
-from portal.domain.content.constants import CONTENT_FILE_TABLE, FileStatus
+from portal.domain.content.constants import CONTENT_FILE_TABLE, FilePurpose, FileStatus, FileUploadSource
 from portal.domain.content.ports import FileCachePort, FileRepositoryPort, FileStorageError, FileStoragePort
 from portal.domain.rbac.ports import RbacAuditPort
 from portal.exceptions.responses import ApiBaseException, BadRequestException, ConflictErrorException, ServiceUnavailableException
@@ -51,16 +52,25 @@ from portal.libs.decorators.sentry_tracer import distributed_trace
 class FileService:
     """Admin content file use cases."""
 
-    def __init__(self, file_repository: FileRepositoryPort, file_storage: FileStoragePort, file_cache: FileCachePort, rbac_audit_service: RbacAuditPort):
+    def __init__(
+        self,
+        file_repository: FileRepositoryPort,
+        file_storage: FileStoragePort,
+        file_cache: FileCachePort,
+        rbac_audit_service: RbacAuditPort,
+        *,
+        feedback_storage: Callable[[], FileStoragePort] | None = None,
+    ):
         self._repository = file_repository
         self._storage = file_storage
+        self._feedback_storage = feedback_storage
         self._cache = file_cache
         self._audit = rbac_audit_service
 
     @distributed_trace()
     async def get_file_pages(self, command: FilePagesQueryCommand) -> FilePageResult:
         items, count = await self._repository.fetch_pages(command)
-        urls = await asyncio.gather(*[self.get_signed_url(file=item) for item in items])
+        urls = await asyncio.gather(*[self._sign_general_file(item) for item in items])
         for item, url in zip(items, urls):
             item.url = url
         return FilePageResult(page=command.page, page_size=command.page_size, total=count, items=items)
@@ -92,7 +102,9 @@ class FileService:
                 except Exception:
                     pass
 
-            if command.check_duplicates:
+            feedback = command.purpose == FilePurpose.FEEDBACK
+            source = FileUploadSource.APP if feedback else command.upload_source
+            if not feedback and command.check_duplicates:
                 existing = await self._check_duplicate(file_content=file_content, content_type=content_type, file_size=file_size)
                 if existing:
                     return UploadFileResult(id=existing.id, duplicate=True)
@@ -102,15 +114,20 @@ class FileService:
             file_id = uuid.uuid4()
             file_extension = Path(original_filename).suffix.lower()
             unique_filename = f"{file_id}{file_extension}"
-            blob_key = os.path.join(self._storage.blob_prefix, unique_filename)
+            storage = self._storage
+            if feedback:
+                if self._feedback_storage is None:
+                    raise FileStorageError("Feedback storage unavailable")
+                storage = self._feedback_storage()
+            blob_key = os.path.join(storage.blob_prefix, unique_filename)
 
             file_data = {
                 "id": file_id,
                 "original_name": original_filename,
                 "key": blob_key,
-                "storage": self._storage.storage_name,
-                "bucket": self._storage.bucket,
-                "region": self._storage.region,
+                "storage": storage.storage_name,
+                "bucket": storage.bucket,
+                "region": storage.region,
                 "content_type": content_type,
                 "extension": file_extension.lstrip("."),
                 "size_bytes": file_size,
@@ -119,12 +136,13 @@ class FileService:
                 "width": width,
                 "height": height,
                 "status": FileStatus.UPLOADING,
-                "is_public": command.is_public,
-                "source": command.upload_source,
+                "purpose": command.purpose,
+                "is_public": False if feedback else command.is_public,
+                "source": source,
             }
             await self._repository.insert_file(file_data)
 
-            await self._storage.put_object(
+            await storage.put_object(
                 key=blob_key,
                 body=file_content,
                 content_type=content_type,
@@ -132,10 +150,10 @@ class FileService:
                     "original_name": base64.b64encode(original_filename.encode("utf-8")).decode("ascii"),
                     "original_name_encoding": "base64",
                     "file_id": file_id.hex,
-                    "upload_source": str(command.upload_source.value),
+                    "upload_source": str(source.value),
                 },
             )
-            await self._repository.update_status(file_id, FileStatus.UPLOADED)
+            await self._repository.mark_uploaded(file_id, command.purpose)
         except FileStorageError:
             raise ServiceUnavailableException(detail="File storage unavailable") from None
         except AzureError as exc:
@@ -151,6 +169,8 @@ class FileService:
         except Exception as exc:
             raise ApiBaseException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail="File upload failed", debug_detail=str(exc)) from exc
         else:
+            if feedback:
+                return UploadFileResult(id=file_id)
             self._audit.create_log(
                 OperationType.CREATE,
                 record_id=file_id,
@@ -184,10 +204,10 @@ class FileService:
         if not files:
             raise BadRequestException(detail="No files to delete")
 
-        file_key_mapping = {file.key: file for file in files}
-        keys = [file.key for file in files]
+        # delete_objects addresses only the configured bucket. The same key can exist in other buckets.
+        local_files = {file.key: file for file in files if file.bucket == self._storage.bucket and file.storage == self._storage.storage_name}
         try:
-            success_keys = await self._storage.delete_objects(keys)
+            success_keys = await self._storage.delete_objects(list(local_files)) if local_files else []
         except FileStorageError:
             raise ServiceUnavailableException(detail="File storage unavailable") from None
         except AzureError as exc:
@@ -195,17 +215,15 @@ class FileService:
                 status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail="Azure Blob Storage service unavailable", debug_detail=str(exc)
             ) from exc
 
-        failed_items = [file_key_mapping[key] for key in keys if key not in success_keys and key in file_key_mapping]
-        if success_keys:
-            await self._repository.mark_deleted_by_keys(success_keys)
-            success_file_ids = [file_key_mapping[key].id for key in success_keys if key in file_key_mapping]
+        success_file_ids = [local_files[key].id for key in success_keys]
+        failed_items = [file for file in files if file.id not in success_file_ids]
+        if success_file_ids:
+            await self._repository.mark_deleted_by_ids(success_file_ids)
             resource_ids = await self._repository.delete_associations_by_file_ids(success_file_ids)
             for resource_id in set(resource_ids):
                 await self._cache.invalidate_resource_association(resource_id)
-            for key in success_keys:
-                file_item = file_key_mapping.get(key)
-                if file_item:
-                    await self._cache.invalidate_signed_url(file_item.id)
+            for file_id in success_file_ids:
+                await self._cache.invalidate_signed_url(file_id)
             self._audit.create_log(
                 OperationType.DELETE, operation_code=CONTENT_FILE_TABLE, old_data={"file_keys": success_keys}, new_data={"status": FileStatus.DELETED.value}
             )
@@ -218,10 +236,10 @@ class FileService:
 
     @distributed_trace()
     async def update_file_association(self, command: UpdateFileAssociationCommand) -> None:
-        try:
-            await self._repository.replace_associations(resource_id=command.resource_id, resource_name=command.resource_name, file_ids=command.file_ids)
-        finally:
-            await self._cache.invalidate_resource_association(command.resource_id)
+        replaced = await self._repository.replace_associations(resource_id=command.resource_id, resource_name=command.resource_name, file_ids=command.file_ids)
+        if not replaced:
+            raise BadRequestException(detail="Invalid file association")
+        await self._cache.invalidate_resource_association(command.resource_id)
 
     @distributed_trace()
     async def list_active_files_by_ids(self, file_ids: list[UUID]) -> list[FileBaseResult]:
@@ -230,7 +248,7 @@ class FileService:
     @distributed_trace()
     async def get_files_by_resource_id(self, resource_id: UUID, resource_name: Optional[str] = None) -> list[FileGridItemResult]:
         files = await self._repository.fetch_by_resource_id(resource_id, resource_name)
-        urls = await asyncio.gather(*[self.get_signed_url(file=item) for item in files])
+        urls = await asyncio.gather(*[self._sign_general_file(item) for item in files])
         for item, url in zip(files, urls):
             item.url = url
         return files
@@ -243,7 +261,7 @@ class FileService:
         rows = await self._repository.fetch_associations_by_resource_ids(unique_ids, resource_name=resource_name)
         url_by_resource: dict[UUID, list[str]] = {}
         for row in rows:
-            signed_url = await self.get_signed_url(file=row)
+            signed_url = await self._sign_general_file(row)
             if not signed_url:
                 continue
             url_by_resource.setdefault(row.resource_id, []).append(signed_url)
@@ -251,14 +269,18 @@ class FileService:
 
     @distributed_trace()
     async def get_signed_url(self, file_id: Optional[UUID] = None, file: Optional[FileBaseResult] = None, expiration: Optional[int] = None) -> Optional[str]:
-        expiry = expiration if expiration is not None else settings.SIGNED_URL_EXPIRY_SECONDS
-        if file is None:
-            if file_id is None:
-                return None
-            file = await self._repository.get_by_id(file_id)
-        if file is None:
+        # Caller-supplied metadata is not proof of access, even on a cache hit.
+        if file is not None:
+            file_id = file.id
+        if file_id is None:
             return None
+        general = await self._repository.get_by_id(file_id)
+        if general is None:
+            return None
+        return await self._sign_general_file(general, expiration)
 
+    async def _sign_general_file(self, file: FileBaseResult, expiration: Optional[int] = None) -> str:
+        expiry = expiration if expiration is not None else settings.SIGNED_URL_EXPIRY_SECONDS
         if self._storage.cache_signed_urls:
             cached = await self._cache.get_signed_url(file.id)
             if cached:

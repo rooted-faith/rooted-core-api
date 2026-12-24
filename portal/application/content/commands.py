@@ -8,7 +8,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, Field
 
-from portal.domain.content.constants import FileUploadSource, MediaCategory
+from portal.domain.content.constants import FilePurpose, FileUploadSource, MediaCategory
 
 
 class FilePagesQueryCommand(BaseModel):
@@ -48,6 +48,7 @@ class UploadFileCommand(BaseModel):
     filename: str = Field(...)
     content: bytes = Field(...)
     content_type: Optional[str] = Field(default=None)
+    purpose: FilePurpose = FilePurpose.GENERAL
     upload_source: FileUploadSource = Field(default=FileUploadSource.ADMIN)
     is_public: bool = Field(default=False)
     check_duplicates: bool = Field(default=True)
