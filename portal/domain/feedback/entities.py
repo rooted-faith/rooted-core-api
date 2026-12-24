@@ -26,3 +26,14 @@ class Feedback(BaseModel):
     locale: str
     status: FeedbackStatus = FeedbackStatus.NEW
     created_at: datetime
+
+
+class FeedbackRecord(Feedback):
+    internal_note: str | None
+    updated_by: UUID | None
+    updated_at: datetime
+
+
+class FeedbackAttachment(BaseModel):
+    bucket: str
+    key: str

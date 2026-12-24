@@ -4,7 +4,9 @@ from typing import Protocol
 from uuid import UUID
 
 from portal.application.content.commands import UploadFileCommand
-from portal.domain.feedback.entities import Feedback
+from portal.application.feedback.commands import FeedbackListQuery, UpdateFeedbackCommand
+from portal.application.feedback.results import FeedbackItemResult
+from portal.domain.feedback.entities import Feedback, FeedbackAttachment, FeedbackRecord
 
 
 class FeedbackRepositoryPort(Protocol):
@@ -25,3 +27,13 @@ class FeedbackQuotaPort(Protocol):
     async def refund(self, user_id: UUID | None) -> None:
         """Give back the submission that take() used. Must not raise, so the original failure is reported."""
         ...
+
+
+class AdminFeedbackRepositoryPort(Protocol):
+    async def list_feedback(self, query: FeedbackListQuery) -> tuple[list[FeedbackItemResult], int]: ...
+
+    async def get_feedback(self, feedback_id: UUID) -> FeedbackRecord | None: ...
+
+    async def list_attachments(self, feedback_id: UUID) -> list[FeedbackAttachment]: ...
+
+    async def update_feedback(self, feedback_id: UUID, admin_user_id: UUID, command: UpdateFeedbackCommand) -> bool: ...

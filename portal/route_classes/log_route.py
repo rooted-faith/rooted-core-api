@@ -17,6 +17,7 @@ class LogRoute(APIRoute):
     """LogRouting"""
 
     log_request_body: ClassVar[bool] = True
+    log_metadata_only: ClassVar[bool] = False
 
     @staticmethod
     def _is_sensitive_key(key: str) -> bool:
@@ -99,9 +100,9 @@ class LogRoute(APIRoute):
             start = time.time()
             request_body = await request.body()
             # Filter sensitive parameters from query params
-            filtered_params = self.filter_sensitive_params(dict(request.query_params))
+            filtered_params = {} if self.log_metadata_only else self.filter_sensitive_params(dict(request.query_params))
             request_message = {"http.request.method": request.method, "http.request.path": request.url.path, "http.request.params": filtered_params}
-            if self.log_request_body and request.method in ("POST", "PUT", "PATCH"):
+            if not self.log_metadata_only and self.log_request_body and request.method in ("POST", "PUT", "PATCH"):
                 try:
                     body_str = request_body.decode()
                     # Filter sensitive information from request body
@@ -117,7 +118,7 @@ class LogRoute(APIRoute):
             try:
                 # After controller process, get response status, body
                 try:
-                    response_body = response.body.decode()
+                    response_body = "" if self.log_metadata_only else bytes(response.body).decode()
                 except Exception as exc:  # noqa
                     logger.warning(exc)
                     response_body = ""

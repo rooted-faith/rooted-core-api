@@ -29,7 +29,7 @@ The server reads each image's type from its bytes. It ignores and does not store
 {"id": "019dd0c8-0000-7000-8000-000000000001", "createdAt": "2026-12-24T12:00:00Z"}
 ```
 
-There is no route to read a submission back.
+The App has no read route. Authorized staff can use the [Support Feedback Admin API](admin-feedback.md).
 
 ## Errors
 

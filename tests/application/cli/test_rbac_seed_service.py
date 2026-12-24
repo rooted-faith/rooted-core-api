@@ -4,6 +4,7 @@ import pytest
 
 from portal.application.cli.rbac_seed_service import sync_rbac_catalog
 from portal.cli.datas.rbac_seed_data import SUPPORTED_LOCALES, seed_verbs
+from portal.libs.consts.permission import Permission
 from portal.libs.database import Session
 from tests.fixtures.rolled_back_db import rolled_back_db_session  # noqa: F401 - pytest fixture
 
@@ -114,3 +115,13 @@ async def test_sync_rbac_catalog_adds_missing_rows_and_keeps_other_roles(rolled_
 
     repeat = await sync_rbac_catalog(rolled_back_db_session)
     assert repeat.total == 0
+
+
+@pytest.mark.asyncio
+async def test_sync_grants_all_feedback_verbs_to_admin(rolled_back_db_session: Session) -> None:
+    await _sync_or_skip(rolled_back_db_session)
+    codes = await _role_permission_codes(rolled_back_db_session, "admin")
+    feedback = Permission.SUPPORT_FEEDBACK
+    expected = {"support:feedback:read", "support:feedback:create", "support:feedback:update", "support:feedback:delete"}
+    assert {feedback.read, feedback.create, feedback.modify, feedback.delete} == expected
+    assert expected <= codes

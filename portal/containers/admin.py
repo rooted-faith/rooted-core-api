@@ -10,6 +10,7 @@ from portal.application.auth.admin_user_service import AdminUserService
 from portal.application.auth.login_service import LoginService
 from portal.application.auth.refresh_token_service import RefreshTokenService
 from portal.application.auth.user_read_service import UserReadService
+from portal.application.feedback.admin_feedback_service import AdminFeedbackService
 from portal.application.locale.locale_service import LocaleService
 from portal.application.rbac.permission_service import PermissionService
 from portal.application.rbac.resource_service import ResourceService
@@ -25,6 +26,7 @@ from portal.infrastructure.cache.role_cache import RoleCache
 from portal.infrastructure.cache.setting_cache import SettingCache
 from portal.infrastructure.cache.verb_list_cache import VerbListCache
 from portal.infrastructure.persistence.repositories.app.end_user_repository import EndUserRepository
+from portal.infrastructure.persistence.repositories.feedback.feedback_repository import FeedbackRepository
 from portal.infrastructure.persistence.repositories.locale_repository import LocaleRepository
 from portal.infrastructure.persistence.repositories.permission_repository import PermissionRepository
 from portal.infrastructure.persistence.repositories.resource_repository import ResourceRepository
@@ -109,3 +111,6 @@ class AdminContainer(containers.DeclarativeContainer):
     permission_checker = providers.Factory(PermissionChecker, redis_client=core.redis_client)
 
     content = providers.Container(ContentContainer, core=core, rbac_audit_service=rbac_audit_service)
+
+    feedback_repository = providers.Factory(FeedbackRepository, session=core.request_session)
+    admin_feedback_service = providers.Factory(AdminFeedbackService, repository=feedback_repository, storage=content.feedback_storage.provider)
