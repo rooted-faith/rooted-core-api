@@ -4,7 +4,7 @@ Agents must **not** add, modify, or delete files under `alembic/versions/`.
 
 ## Status
 
-**Pending human revision.** Base it on the current head, `e2138bfa40b7` (ROO-373).
+**Revision created:** `2026_12_24_1426-86c9b9883f92.py`, on top of `e2138bfa40b7` (ROO-373).
 
 ## Schema change (ORM in `portal/models/app/feedback.py`)
 
