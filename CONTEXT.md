@@ -345,6 +345,10 @@ _Avoid_: OAuth session, social account, third-party login (as the noun for the r
 A Member's confidential flag on one Fellowship publication they can read, with a reason code, sent to the platform moderation queue (ROO-145). The author and Fellowship managers never learn who reported or that a report exists. A report alone never hides, deletes, or suspends anything; a platform Admin User reviews it and either dismisses it or hides the whole publication.
 _Avoid_: a Fellowship-App review queue, automatic action after N reports, reporting your own publication (withdraw it; after rejoining, earlier publications are no longer your own), Fellowship roles granting platform review
 
+**App feedback (意見回饋)**:
+A private message about the product itself, sent from the App by a guest or an **End user**, with a category, optional contact email, App and device details, and up to three images (ROO-374). The sender's ID and display name are snapshots taken at submission, and the record is kept indefinitely, even after account deletion. Only the platform support queue shows it.
+_Avoid_: **Report** (that flags a Fellowship publication for moderation), Contact Us (general correspondence by email), filling a cleared contact email from the account, reusing its images as general media
+
 **Sync**:
 Client ↔ server reconciliation for v1 accounts — not a second product surface; respects journal privacy rules on server.
 

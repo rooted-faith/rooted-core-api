@@ -166,6 +166,7 @@ Rooted v1 domains (from PRD and `rooted-docs`). Use these folder names when addi
 | **users**   | Profile, preferences, account deletion                                                                          |
 | **sync**    | Client ↔ server sync for v1                                                                                     |
 | **reports** | User reports + moderation queue                                                                                 |
+| **feedback** | App feedback from guests and End users, with private images (`/api/v1/feedback`)                               |
 | **rbac**    | Admin roles/permissions/resources                                                                               |
 | **audit**   | Admin User audit trail where required                                                                           |
 

@@ -194,9 +194,15 @@ class FileRepository:
         )
         if not file_ids:
             return True
-        rows = [{"file_id": file_id, "resource_id": resource_id, "resource_name": resource_kind, "sequence": index} for index, file_id in enumerate(file_ids)]
-        await self._session.insert(ContentFileAssociation).values(rows).execute()
+        await self._insert_associations(resource_id, resource_kind, file_ids)
         return True
+
+    async def _insert_associations(self, resource_id: UUID, resource_name: str, file_ids: list[UUID]) -> None:
+        rows = [{"file_id": file_id, "resource_id": resource_id, "resource_name": resource_name, "sequence": index} for index, file_id in enumerate(file_ids)]
+        await self._session.insert(ContentFileAssociation).values(rows).execute()
+
+    async def link_feedback_files(self, feedback_id: UUID, file_ids: list[UUID]) -> None:
+        await self._insert_associations(feedback_id, FEEDBACK_RESOURCE_NAME, file_ids)
 
     async def fetch_by_resource_id(self, resource_id: UUID, resource_name: Optional[str] = None) -> list[FileGridItemResult]:
         items = await (

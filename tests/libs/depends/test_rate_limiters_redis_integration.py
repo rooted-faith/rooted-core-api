@@ -160,3 +160,22 @@ async def test_shared_db_limits_same_client_per_environment(redis_url, monkeypat
                 assert (await client.get("/api/v1/probe")).status_code == 429
         async with redis_from_url(redis_url) as redis:
             assert await redis.keys(f"rooted:{env}:rate_limiter:write:*")
+
+
+@pytest.mark.asyncio
+async def test_release_gives_back_one_request_of_that_client_only(redis_url: str, monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setattr(CacheKeys, "NAMESPACE", f"rooted-rl-release-{uuid.uuid4().hex}")
+    monkeypatch.setattr(settings, "RATE_LIMITERS_CONFIG", _tight_config())
+    redis = redis_from_url(redis_url)
+    try:
+        gateway = RateLimiterGateway(memory_limiters={}, redis_limiters=await create_redis_rate_limiters(redis))
+        assert await gateway.acquire("write", "a")
+        assert await gateway.acquire("write", "b")
+
+        await gateway.release("write", "a")
+
+        assert await gateway.acquire("write", "a")
+        assert not await gateway.acquire("write", "a")
+        assert not await gateway.acquire("write", "b")
+    finally:
+        await redis.aclose()

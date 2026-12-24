@@ -18,6 +18,7 @@ from portal.application.bible.bible_service import BibleService
 from portal.application.bible.chapter_fill_gate import ChapterFillGate
 from portal.application.bible.verse_mark_service import VerseMarkService
 from portal.application.devotion.devotion_service import DevotionService
+from portal.application.feedback.feedback_service import FeedbackService
 from portal.application.fellowship.fellowship_admission_service import FellowshipAdmissionService
 from portal.application.fellowship.fellowship_care_service import FellowshipCareService
 from portal.application.fellowship.fellowship_departure_service import FellowshipDepartureService
@@ -46,6 +47,7 @@ from portal.infrastructure.persistence.repositories.app.end_user_repository impo
 from portal.infrastructure.persistence.repositories.bible.bible_repository import BibleRepository
 from portal.infrastructure.persistence.repositories.bible.verse_mark_repository import VerseMarkRepository
 from portal.infrastructure.persistence.repositories.devotion.devotion_repository import DevotionRepository
+from portal.infrastructure.persistence.repositories.feedback.feedback_repository import FeedbackRepository
 from portal.infrastructure.persistence.repositories.fellowship.fellowship_admission_repository import FellowshipAdmissionRepository
 from portal.infrastructure.persistence.repositories.fellowship.fellowship_care_repository import FellowshipCareRepository
 from portal.infrastructure.persistence.repositories.fellowship.fellowship_group_repository import FellowshipGroupRepository
@@ -67,6 +69,7 @@ class AppContainer(containers.DeclarativeContainer):
     """Member-facing API services."""
 
     core = providers.DependenciesContainer()
+    file_service = providers.Dependency()
 
     # Singleton: the source keeps this process's last-known-good policy and mode for Redis/database outages.
     app_support_policy_source = providers.Singleton(
@@ -226,6 +229,15 @@ class AppContainer(containers.DeclarativeContainer):
         fellowship_repository=fellowship_repository,
         group_repository=fellowship_group_repository,
         preference_repository=fellowship_notification_preference_repository,
+    )
+
+    feedback_repository = providers.Factory(FeedbackRepository, session=core.request_session)
+    feedback_service = providers.Factory(
+        FeedbackService,
+        feedback_repository=feedback_repository,
+        end_user_repository=end_user_repository,
+        preferences_repository=preferences_repository,
+        feedback_files=file_service,
     )
 
     member_web_app_registry = providers.Singleton(lambda: MemberWebAppRegistry(parse_member_web_apps(app_settings.MEMBER_WEB_APPS)))

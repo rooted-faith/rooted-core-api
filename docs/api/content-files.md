@@ -13,6 +13,6 @@ All routes under `/admin/api/v1/content/file` operate on `general` files. Existi
 The file's stored purpose controls access even before linking or after unlinking.
 General association replacement rejects the entire request for unavailable IDs or the reserved
 `feedback` resource. General signing resolves the stored file before reading the URL cache.
-Feedback submission and authorized attachment access belong to ROO-374 and ROO-376.
+Feedback submission is in [app-feedback.md](app-feedback.md). Authorized attachment access belongs to ROO-376.
 
 See the [migration and rollout checklist](../migrations/roo-373-file-purpose-checklist.md).

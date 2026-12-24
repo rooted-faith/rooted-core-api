@@ -51,8 +51,8 @@ _HEADERS_KEPT = frozenset({"host", "user-agent", "accept-language", "content-typ
 
 # Their messages quote bound parameters, rejected input, or row values.
 _VALUE_QUOTING_MODULES = ("sqlalchemy", "asyncpg", "pydantic", "pydantic_core", "fastapi.exceptions", "portal.exceptions.validation_errors")
-# Code that handles content behind the Privacy wall or shared inside a Fellowship.
-_PRIVATE_CONTENT_MODULE = re.compile(r"^portal\..*(?:journal|devotion|fellowship)")
+# Code that handles content behind the Privacy wall, shared inside a Fellowship, or sent as private App feedback.
+_PRIVATE_CONTENT_MODULE = re.compile(r"^portal\..*(?:journal|devotion|fellowship|feedback)")
 # Where `sentry_tracer` records the text of an error raised inside a span.
 _SPAN_ERROR_KEY = "Exception"
 
