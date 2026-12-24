@@ -1,7 +1,5 @@
 """Admin media requests against the real file repository and isolated storage."""
 
-from unittest.mock import Mock
-
 import pytest
 import pytest_asyncio
 from dependency_injector import providers
@@ -40,15 +38,15 @@ class MemoryStorage:
 
 
 @pytest_asyncio.fixture
-async def media(container, rolled_back_db_session):
+async def media(container, rolled_back_db_session, mocker):
     db = rolled_back_db_session
     if not await db.fetchval("SELECT 1 FROM information_schema.columns WHERE table_schema='content' AND table_name='file' AND column_name='purpose'"):
         pytest.skip("ROO-373 file purpose migration required")
     storage = MemoryStorage({}, "uploads")
     feedback = MemoryStorage(storage.objects, "feedback")
-    cache = Mock(spec=FileCachePort)
+    cache = mocker.Mock(spec=FileCachePort)
     cache.get_signed_url.return_value = None
-    service = FileService(FileRepository(db), storage, cache, Mock(), feedback_storage=lambda: feedback)
+    service = FileService(FileRepository(db), storage, cache, mocker.Mock(), feedback_storage=lambda: feedback)
     permissions = _StubPermissionChecker()
     permissions.granted.update({"content:file:read", "content:file:create", "content:file:delete"})
     container.db_session.override(providers.Callable(_RecordingDb()))

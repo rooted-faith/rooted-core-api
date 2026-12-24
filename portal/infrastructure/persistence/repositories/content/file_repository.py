@@ -22,6 +22,8 @@ from portal.libs.database import Session
 from portal.libs.database.execute_result import affected_rows
 from portal.models import ContentFile, ContentFileAssociation
 
+_GENERAL_ASSOCIATION_JOIN = sa.and_(ContentFileAssociation.file_id == ContentFile.id, ContentFileAssociation.resource_name != FEEDBACK_RESOURCE_NAME)
+
 
 class FileRepository:
     """SQLAlchemy-backed content file repository."""
@@ -199,8 +201,7 @@ class FileRepository:
     async def fetch_by_resource_id(self, resource_id: UUID, resource_name: Optional[str] = None) -> list[FileGridItemResult]:
         items = await (
             self._base_select()
-            .join(ContentFileAssociation, ContentFileAssociation.file_id == ContentFile.id)
-            .where(ContentFileAssociation.resource_name != FEEDBACK_RESOURCE_NAME)
+            .join(ContentFileAssociation, _GENERAL_ASSOCIATION_JOIN)
             .where(ContentFileAssociation.resource_id == resource_id)
             .where(resource_name is not None, lambda: ContentFileAssociation.resource_name == resource_name)
             .where(ContentFile.status != FileStatus.DELETED)
@@ -214,8 +215,7 @@ class FileRepository:
             return []
         items = await (
             self._base_select(ContentFileAssociation.resource_id)
-            .join(ContentFileAssociation, ContentFileAssociation.file_id == ContentFile.id)
-            .where(ContentFileAssociation.resource_name != FEEDBACK_RESOURCE_NAME)
+            .join(ContentFileAssociation, _GENERAL_ASSOCIATION_JOIN)
             .where(ContentFileAssociation.resource_id.in_(resource_ids))
             .where(resource_name is not None, lambda: ContentFileAssociation.resource_name == resource_name)
             .where(ContentFile.status != FileStatus.DELETED)
@@ -236,8 +236,7 @@ class FileRepository:
                 display_name.label("display_name"),
                 sa.false().label("is_deleted"),
             )
-            .join(ContentFileAssociation, ContentFileAssociation.file_id == ContentFile.id)
-            .where(ContentFileAssociation.resource_name != FEEDBACK_RESOURCE_NAME)
+            .join(ContentFileAssociation, _GENERAL_ASSOCIATION_JOIN)
             .where(ContentFileAssociation.file_id.in_(file_ids))
             .order_by(ContentFileAssociation.file_id, ContentFileAssociation.sequence.asc())
             .fetch(as_model=FileAssociationBindingResult)
