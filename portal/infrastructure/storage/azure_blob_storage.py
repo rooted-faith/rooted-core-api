@@ -17,6 +17,8 @@ from portal.libs.logger import logger
 class AzureBlobStorage:
     """Azure Blob object storage."""
 
+    cache_signed_urls = True
+
     def __init__(self, config: Optional[Configuration] = None):
         self._config = config or settings
         self._connection_string = self._config.AZURE_STORAGE_CONNECTION_STRING

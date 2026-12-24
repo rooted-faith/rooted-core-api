@@ -54,8 +54,15 @@ class FileRepositoryPort(Protocol):
     async def delete_associations_by_file_ids(self, file_ids: list[UUID]) -> list[UUID]: ...
 
 
+class FileStorageError(Exception):
+    """Storage operation failed. Safe to report without provider details."""
+
+
 class FileStoragePort(Protocol):
     """Object storage backend for file blobs."""
+
+    @property
+    def cache_signed_urls(self) -> bool: ...
 
     @property
     def storage_name(self) -> str: ...

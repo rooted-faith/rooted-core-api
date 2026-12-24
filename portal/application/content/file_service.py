@@ -40,9 +40,9 @@ from portal.application.content.results import (
 from portal.config import settings
 from portal.domain.common.mixins import UUIDBaseModel
 from portal.domain.content.constants import CONTENT_FILE_TABLE, FileStatus
-from portal.domain.content.ports import FileCachePort, FileRepositoryPort, FileStoragePort
+from portal.domain.content.ports import FileCachePort, FileRepositoryPort, FileStorageError, FileStoragePort
 from portal.domain.rbac.ports import RbacAuditPort
-from portal.exceptions.responses import ApiBaseException, BadRequestException, ConflictErrorException
+from portal.exceptions.responses import ApiBaseException, BadRequestException, ConflictErrorException, ServiceUnavailableException
 from portal.libs.consts.enums import OperationType
 from portal.libs.contexts.request_context import get_resolved_locale_id
 from portal.libs.decorators.sentry_tracer import distributed_trace
@@ -134,9 +134,10 @@ class FileService:
                     "file_id": file_id.hex,
                     "upload_source": str(command.upload_source.value),
                 },
-                cache_control=settings.AZURE_BLOB_CACHE_CONTROL,
             )
             await self._repository.update_status(file_id, FileStatus.UPLOADED)
+        except FileStorageError:
+            raise ServiceUnavailableException(detail="File storage unavailable") from None
         except AzureError as exc:
             raise ApiBaseException(
                 status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail="Azure Blob Storage service unavailable", debug_detail=str(exc)
@@ -187,6 +188,8 @@ class FileService:
         keys = [file.key for file in files]
         try:
             success_keys = await self._storage.delete_objects(keys)
+        except FileStorageError:
+            raise ServiceUnavailableException(detail="File storage unavailable") from None
         except AzureError as exc:
             raise ApiBaseException(
                 status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail="Azure Blob Storage service unavailable", debug_detail=str(exc)
@@ -256,12 +259,17 @@ class FileService:
         if file is None:
             return None
 
-        cached = await self._cache.get_signed_url(file.id)
-        if cached:
-            return cached
+        if self._storage.cache_signed_urls:
+            cached = await self._cache.get_signed_url(file.id)
+            if cached:
+                return cached
 
-        url = await self._storage.generate_signed_read_url(key=file.key, bucket=file.bucket, expiry_seconds=expiry)
-        await self._cache.set_signed_url(file.id, url, expiry)
+        try:
+            url = await self._storage.generate_signed_read_url(key=file.key, bucket=file.bucket, expiry_seconds=expiry)
+        except FileStorageError:
+            raise ServiceUnavailableException(detail="File storage unavailable") from None
+        if self._storage.cache_signed_urls:
+            await self._cache.set_signed_url(file.id, url, expiry)
         return url
 
     async def _check_duplicate(self, file_content: bytes, content_type: str, file_size: int) -> Optional[FileDetailResult]:

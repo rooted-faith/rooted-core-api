@@ -95,6 +95,12 @@ class Configuration(BaseSettings):
 
     # [STORAGE]
     STORAGE_BACKEND: str = os.getenv(key="STORAGE_BACKEND", default="azure_blob")
+    R2_ENDPOINT_URL: str = ""
+    R2_ACCESS_KEY_ID: SecretStr = SecretStr("")
+    R2_SECRET_ACCESS_KEY: SecretStr = SecretStr("")
+    R2_BUCKET: str = ""
+    R2_FILES_PREFIX: str = "files"
+    R2_FEEDBACK_PREFIX: str = "feedback"
     AZURE_STORAGE_ACCOUNT_NAME: str | None = os.getenv(key="AZURE_STORAGE_ACCOUNT_NAME", default=None)
     AZURE_STORAGE_CONNECTION_STRING: str | None = os.getenv(key="AZURE_STORAGE_CONNECTION_STRING", default=None)
     AZURE_STORAGE_CONTAINER_NAME: str = os.getenv(key="AZURE_STORAGE_CONTAINER_NAME", default="files")
