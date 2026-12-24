@@ -47,6 +47,7 @@ from portal.exceptions.responses import ApiBaseException, BadRequestException, C
 from portal.libs.consts.enums import OperationType
 from portal.libs.contexts.request_context import get_resolved_locale_id
 from portal.libs.decorators.sentry_tracer import distributed_trace
+from portal.libs.logger import logger
 
 
 class FileService:
@@ -81,6 +82,23 @@ class FileService:
 
     @distributed_trace()
     async def upload_file(self, command: UploadFileCommand) -> UploadFileResult:
+        return await self._upload(command, attempted_keys=[])
+
+    @distributed_trace()
+    async def store_feedback_files(self, feedback_id: UUID, commands: list[UploadFileCommand]) -> None:
+        """Upload and link private images in order. On any failure, delete the objects this call created."""
+        attempted_keys: list[str] = []
+        try:
+            uploaded = [await self._upload(command, attempted_keys) for command in commands]
+            await self._repository.link_feedback_files(feedback_id, [file.id for file in uploaded])
+        except BaseException:  # Cancellation must not leave private objects behind either.
+            if attempted_keys:
+                deleted = await self._feedback_storage().delete_objects(attempted_keys)
+                if left := set(attempted_keys) - set(deleted):
+                    logger.error("Feedback upload cleanup left objects in storage: %s", sorted(left))
+            raise
+
+    async def _upload(self, command: UploadFileCommand, attempted_keys: list[str]) -> UploadFileResult:
         try:
             file_content = command.content
             original_filename = command.filename or "unknown_file"
@@ -140,8 +158,13 @@ class FileService:
                 "is_public": False if feedback else command.is_public,
                 "source": source,
             }
+            if feedback:
+                # The audit default is the local part of the account email, which the sender may have withheld.
+                file_data |= {"created_by": "app", "updated_by": "app"}
             await self._repository.insert_file(file_data)
 
+            # Recorded before the call: a failed upload may still have stored the object.
+            attempted_keys.append(blob_key)
             await storage.put_object(
                 key=blob_key,
                 body=file_content,

@@ -2,7 +2,7 @@
 Top-level package for models.
 """
 
-from .app import AppUser, AppUserPreferences
+from .app import AppFeedback, AppUser, AppUserPreferences
 from .audit import AuditLog
 from .auth import (
     AuthDevice,
@@ -61,6 +61,8 @@ __all__ = [
     # app end user (product FKs target AppUser.id, not AuthUser.id)
     "AppUser",
     "AppUserPreferences",
+    # app feedback (snapshots, no identity FKs)
+    "AppFeedback",
     # fellowship
     "FellowshipApplication",
     "FellowshipCareRequest",

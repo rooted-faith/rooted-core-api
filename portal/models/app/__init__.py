@@ -6,6 +6,7 @@ never auth.user.id. auth.user is the shared credential only; auth.user_profile
 stays Admin-oriented and is not Rooted Preferences.
 """
 
+from .feedback import AppFeedback
 from .user import AppUser, AppUserPreferences
 
-__all__ = ["AppUser", "AppUserPreferences"]
+__all__ = ["AppFeedback", "AppUser", "AppUserPreferences"]

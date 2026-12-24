@@ -18,7 +18,7 @@ class RootContainer(containers.DeclarativeContainer):
 
     core = providers.Container(CoreContainer)
     admin: AdminContainer = providers.Container(AdminContainer, core=core)
-    app: AppContainer = providers.Container(AppContainer, core=core)
+    app: AppContainer = providers.Container(AppContainer, core=core, file_service=admin.content.file_service)
     events = providers.Container(EventsContainer, core=core)
 
     config = core.config
@@ -71,6 +71,7 @@ class RootContainer(containers.DeclarativeContainer):
     fellowship_care_service = app.fellowship_care_service
     fellowship_notification_preference_service = app.fellowship_notification_preference_service
     fellowship_report_service = app.fellowship_report_service
+    feedback_service = app.feedback_service
     app_auth_service = app.app_auth_service
     app_apple_auth_service = app.app_apple_auth_service
     app_google_auth_service = app.app_google_auth_service

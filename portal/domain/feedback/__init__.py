@@ -1,0 +1,1 @@
+"""App feedback domain package."""
