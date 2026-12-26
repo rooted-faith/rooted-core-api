@@ -17,6 +17,7 @@ from portal.application.auth.review_passcode_service import ReviewPasscodeServic
 from portal.application.bible.bible_service import BibleService
 from portal.application.bible.chapter_fill_gate import ChapterFillGate
 from portal.application.bible.verse_mark_service import VerseMarkService
+from portal.application.devotion.daily_lesson_start_service import DailyLessonStartService
 from portal.application.devotion.devotion_service import DevotionService
 from portal.application.feedback.feedback_service import FeedbackService
 from portal.application.fellowship.fellowship_admission_service import FellowshipAdmissionService
@@ -38,6 +39,7 @@ from portal.domain.auth.member_web_app import MemberWebAppRegistry, parse_member
 from portal.infrastructure.app_support.setting_policy_source import SessionSettingLoader, SettingAppSupportPolicySource
 from portal.infrastructure.cache.otp_token_cache import OtpTokenCache
 from portal.infrastructure.cache.setting_cache import SettingCache
+from portal.infrastructure.cache.start_evidence_cache import StartEvidenceCache
 from portal.infrastructure.events.post_commit_notification_publisher import PostCommitFellowshipNotificationPublisher
 from portal.infrastructure.fellowship.capacity_settings import FellowshipCapacitySettings
 from portal.infrastructure.fellowship.primary_fellowship_store import PrimaryFellowshipStore
@@ -96,6 +98,8 @@ class AppContainer(containers.DeclarativeContainer):
     devotion_service = providers.Factory(
         DevotionService, devotion_repository=devotion_repository, end_user_repository=end_user_repository, bible_service=bible_service
     )
+    start_evidence_store = providers.Factory(StartEvidenceCache, redis_client=core.redis_client)
+    daily_lesson_start_service = providers.Factory(DailyLessonStartService, start_evidence_store=start_evidence_store, end_user_repository=end_user_repository)
     diary_repository = providers.Factory(DiaryRepository, session=core.request_session)
     diary_service = providers.Factory(DiaryService, diary_repository=diary_repository, end_user_repository=end_user_repository)
     personal_prayer_repository = providers.Factory(PersonalPrayerRepository, session=core.request_session)

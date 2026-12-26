@@ -71,6 +71,18 @@ class EncounterResponse(BaseModel):
     message: str
 
 
+class LessonStartResponse(BaseModel):
+    date: date
+    time_zone: str = Field(serialization_alias="timeZone")
+    expires_at: datetime = Field(serialization_alias="expiresAt")
+
+
+class CompletionEligibilityResponse(BaseModel):
+    date: date
+    eligible: bool
+    expires_at: datetime | None = Field(default=None, serialization_alias="expiresAt")
+
+
 class RhythmResponse(BaseModel):
     current_streak: int = Field(serialization_alias="currentStreak")
     longest_streak: int = Field(serialization_alias="longestStreak")

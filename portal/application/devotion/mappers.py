@@ -8,6 +8,7 @@ from portal.application.devotion.commands import (
     UpsertLessonNoteCommand,
 )
 from portal.application.devotion.results import (
+    CompletionEligibilityResult,
     DailyLessonScheduleRangeResult,
     DailyLessonScheduleResult,
     DevotionDetailResult,
@@ -17,7 +18,7 @@ from portal.application.devotion.results import (
     EncounterResult,
     RhythmResult,
 )
-from portal.domain.devotion.entities import AnonymousDailyLesson, DailyLesson, LessonNote
+from portal.domain.devotion.entities import AnonymousDailyLesson, DailyLesson, LessonNote, StartEvidence
 from portal.serializers.admin.v1.devotion import (
     AdminDailyLessonScheduleItem,
     AdminDailyLessonScheduleQuery,
@@ -34,10 +35,12 @@ from portal.serializers.admin.v1.devotion import (
 )
 from portal.serializers.apis.v1.devotion import (
     AnonymousDailyLessonResponse,
+    CompletionEligibilityResponse,
     DailyLessonResponse,
     EncounterResponse,
     LessonNoteResponse,
     LessonNoteUpsertRequest,
+    LessonStartResponse,
     PassageResponse,
     ReflectionQuestionResponse,
     RhythmResponse,
@@ -65,6 +68,14 @@ def daily_lesson_to_api(result: AnonymousDailyLesson | DailyLesson) -> Anonymous
 
 def encounter_result_to_api(result: EncounterResult) -> EncounterResponse:
     return EncounterResponse.model_validate(result, from_attributes=True)
+
+
+def start_evidence_to_api(result: StartEvidence) -> LessonStartResponse:
+    return LessonStartResponse.model_validate(result, from_attributes=True)
+
+
+def completion_eligibility_to_api(result: CompletionEligibilityResult) -> CompletionEligibilityResponse:
+    return CompletionEligibilityResponse.model_validate(result, from_attributes=True)
 
 
 def lesson_note_to_api(result: LessonNote) -> LessonNoteResponse:

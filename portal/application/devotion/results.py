@@ -1,4 +1,4 @@
-from datetime import date
+from datetime import date, datetime
 from uuid import UUID
 
 from pydantic import BaseModel, Field
@@ -18,6 +18,14 @@ class RhythmResult(BaseModel):
     current_streak: int
     longest_streak: int
     completed_dates: list[date] = Field(default_factory=list)
+
+
+class CompletionEligibilityResult(BaseModel):
+    """`expires_at` is set only when start evidence decided the answer."""
+
+    date: date
+    eligible: bool
+    expires_at: datetime | None = None
 
 
 class DevotionTranslationResult(BaseModel):

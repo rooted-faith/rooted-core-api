@@ -4,12 +4,15 @@ from dependency_injector.wiring import Provide, inject
 from fastapi import Depends, Path, Query
 from starlette import status
 
+from portal.application.devotion.daily_lesson_start_service import DailyLessonStartService
 from portal.application.devotion.devotion_service import DevotionService
 from portal.application.devotion.mappers import (
+    completion_eligibility_to_api,
     daily_lesson_to_api,
     encounter_result_to_api,
     lesson_note_to_api,
     rhythm_result_to_api,
+    start_evidence_to_api,
     upsert_lesson_note_to_command,
 )
 from portal.container import Container
@@ -20,11 +23,13 @@ from portal.route_classes.auth_route import PrivateAuthRoute
 from portal.routers.auth_router import AuthRouter
 from portal.serializers.apis.v1.devotion import (
     AnonymousDailyLessonResponse,
+    CompletionEligibilityResponse,
     DailyLessonResponse,
     EncounterRequest,
     EncounterResponse,
     LessonNoteResponse,
     LessonNoteUpsertRequest,
+    LessonStartResponse,
     RhythmResponse,
 )
 
@@ -37,6 +42,11 @@ def _auth_user_id():
     if user_context is None or user_context.user_id is None:
         raise UnauthorizedException()
     return user_context.user_id
+
+
+def _time_zone() -> str | None:
+    request_context = get_request_context()
+    return request_context.headers.time_zone if request_context else None
 
 
 async def _read_daily_lesson(lesson_date: date, devotion_service: DevotionService) -> AnonymousDailyLessonResponse | DailyLessonResponse:
@@ -88,6 +98,42 @@ async def get_daily_lesson(
 
 
 @router.post(
+    path="/lessons/{date}/start",
+    require_auth=True,
+    optional_auth=False,
+    response_model=LessonStartResponse,
+    response_model_by_alias=True,
+    status_code=status.HTTP_200_OK,
+    operation_id="start_daily_lesson",
+    summary="Record that the End user began today's Daily devotion",
+)
+@inject
+async def start_daily_lesson(
+    date_: date = Path(alias="date"), daily_lesson_start_service: DailyLessonStartService = Depends(Provide[Container.daily_lesson_start_service])
+) -> LessonStartResponse:
+    result = await daily_lesson_start_service.start(auth_user_id=_auth_user_id(), lesson_date=date_, time_zone=_time_zone())
+    return start_evidence_to_api(result)
+
+
+@router.get(
+    path="/lessons/{date}/completion-eligibility",
+    require_auth=True,
+    optional_auth=False,
+    response_model=CompletionEligibilityResponse,
+    response_model_by_alias=True,
+    status_code=status.HTTP_200_OK,
+    operation_id="get_completion_eligibility",
+    summary="Whether the End user can still complete the Daily devotion for a date",
+)
+@inject
+async def get_completion_eligibility(
+    date_: date = Path(alias="date"), daily_lesson_start_service: DailyLessonStartService = Depends(Provide[Container.daily_lesson_start_service])
+) -> CompletionEligibilityResponse:
+    result = await daily_lesson_start_service.get_completion_eligibility(auth_user_id=_auth_user_id(), lesson_date=date_, time_zone=_time_zone())
+    return completion_eligibility_to_api(result)
+
+
+@router.post(
     path="/encounters",
     require_auth=True,
     optional_auth=False,
@@ -99,10 +145,7 @@ async def get_daily_lesson(
 )
 @inject
 async def record_encounter(request: EncounterRequest, devotion_service: DevotionService = Depends(Provide[Container.devotion_service])) -> EncounterResponse:
-    request_context = get_request_context()
-    result = await devotion_service.record_encounter(
-        auth_user_id=_auth_user_id(), encounter_date=request.date, time_zone=request_context.headers.time_zone if request_context else None
-    )
+    result = await devotion_service.record_encounter(auth_user_id=_auth_user_id(), encounter_date=request.date, time_zone=_time_zone())
     return encounter_result_to_api(result)
 
 
@@ -138,12 +181,8 @@ async def get_lesson_note(
 async def upsert_lesson_note(
     request: LessonNoteUpsertRequest, devotion_service: DevotionService = Depends(Provide[Container.devotion_service])
 ) -> LessonNoteResponse:
-    request_context = get_request_context()
     result = await devotion_service.upsert_lesson_note(
-        auth_user_id=_auth_user_id(),
-        command=upsert_lesson_note_to_command(request),
-        time_zone=request_context.headers.time_zone if request_context else None,
-        locale_id=get_resolved_locale_id(),
+        auth_user_id=_auth_user_id(), command=upsert_lesson_note_to_command(request), time_zone=_time_zone(), locale_id=get_resolved_locale_id()
     )
     return lesson_note_to_api(result)
 
