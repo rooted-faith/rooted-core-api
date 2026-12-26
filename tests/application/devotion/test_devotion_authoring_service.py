@@ -39,10 +39,11 @@ class StubAuthoringDevotionRepository:
 
 
 class StubDeletableDevotionRepository:
-    def __init__(self, *, scheduled: bool = False):
+    def __init__(self, *, scheduled: bool = False, answered: bool = False):
         self.devotion_id = uuid4()
         self.deleted = False
         self.scheduled = scheduled
+        self.answered = answered
 
     async def get_devotion(self, devotion_id: UUID):
         if self.deleted:
@@ -51,6 +52,9 @@ class StubDeletableDevotionRepository:
 
     async def is_devotion_scheduled(self, devotion_id: UUID):
         return self.scheduled
+
+    async def has_reflection_answers(self, devotion_id: UUID):
+        return self.answered
 
     async def delete_devotion(self, devotion_id: UUID):
         self.deleted = True
@@ -158,6 +162,17 @@ async def test_delete_devotion_rejects_a_scheduled_devotion():
         await service.delete_devotion(repository.devotion_id)
 
     assert error.value.error_code == DevotionErrorCode.DEVOTION_SCHEDULED
+
+
+@pytest.mark.asyncio
+async def test_delete_devotion_rejects_a_devotion_with_saved_answers():
+    repository = StubDeletableDevotionRepository(answered=True)
+
+    with pytest.raises(ConflictErrorException) as error:
+        await DevotionService(repository, None).delete_devotion(repository.devotion_id)
+
+    assert error.value.error_code == DevotionErrorCode.DEVOTION_HAS_RESPONSES
+    assert repository.deleted is False
 
 
 @pytest.mark.asyncio

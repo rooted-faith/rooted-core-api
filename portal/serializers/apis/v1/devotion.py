@@ -27,19 +27,32 @@ class LessonNoteUpsertRequest(BaseModel):
     reflects: list[str | None] = Field(default_factory=list)
 
 
+class ReflectionAnswerResponse(BaseModel):
+    question_id: UUID = Field(serialization_alias="questionId")
+    answer: str
+
+
 class LessonNoteResponse(BaseModel):
     id: UUID
     date: date
     body: str | None = None
     reflects: list[str] = Field(default_factory=list)
+    answers: list[ReflectionAnswerResponse] = Field(default_factory=list)
     created_at: datetime = Field(serialization_alias="createdAt")
     updated_at: datetime = Field(serialization_alias="updatedAt")
+
+
+class ReflectionQuestionResponse(BaseModel):
+    id: UUID
+    position: int
+    prompt: str
 
 
 class DailyLessonResponse(BaseModel):
     date: date
     passage: PassageResponse
     reflect: list[str] = Field(default_factory=list)
+    questions: list[ReflectionQuestionResponse] = Field(default_factory=list)
     apply: str
     pray: str
     note: LessonNoteResponse | None = None

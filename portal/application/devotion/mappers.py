@@ -39,6 +39,7 @@ from portal.serializers.apis.v1.devotion import (
     LessonNoteResponse,
     LessonNoteUpsertRequest,
     PassageResponse,
+    ReflectionQuestionResponse,
     RhythmResponse,
 )
 
@@ -53,6 +54,7 @@ def daily_lesson_to_api(result: AnonymousDailyLesson | DailyLesson) -> Anonymous
             date=result.date,
             passage=PassageResponse(**result.passage.model_dump()),
             reflect=result.reflect,
+            questions=[ReflectionQuestionResponse(**question.model_dump()) for question in result.questions],
             apply=result.apply,
             pray=result.pray,
             note=lesson_note_to_api(result.note) if result.note else None,

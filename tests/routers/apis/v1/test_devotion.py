@@ -219,6 +219,7 @@ async def test_upsert_lesson_note_uses_the_timezone_header_and_returns_the_singl
         "date": "2026-09-08",
         "body": "My note",
         "reflects": ["My answer"],
+        "answers": [],
         "createdAt": "2026-09-08T12:00:00Z",
         "updatedAt": "2026-09-08T12:00:00Z",
     }
@@ -235,6 +236,7 @@ async def test_get_lesson_note_returns_camel_case_response(monkeypatch):
         "date": "2026-09-08",
         "body": "Saved note",
         "reflects": ["Saved answer"],
+        "answers": [],
         "createdAt": "2026-09-08T12:00:00Z",
         "updatedAt": "2026-09-08T12:00:00Z",
     }

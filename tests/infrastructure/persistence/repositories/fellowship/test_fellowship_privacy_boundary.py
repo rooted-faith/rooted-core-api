@@ -22,8 +22,8 @@ FELLOWSHIP_MODULES = sorted(
     ]
 )
 PRIVATE_MODULE_PREFIXES = ("portal.models.devotion", "portal.models.journal", "portal.application.journal", "portal.application.devotion")
-PRIVATE_NAMES = ("LessonNote", "Journal", "PersonalPrayer")
-PRIVATE_TABLES = ("lesson_notes", "journal_entries", "personal_prayers", "personal_prayer_events")
+PRIVATE_NAMES = ("LessonNote", "Journal", "PersonalPrayer", "ReflectionAnswer")
+PRIVATE_TABLES = ("lesson_notes", "journal_entries", "personal_prayers", "personal_prayer_events", "reflection_answers")
 
 
 def test_the_scan_covers_the_publication_slice() -> None:

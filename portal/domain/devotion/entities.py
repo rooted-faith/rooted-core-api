@@ -15,6 +15,14 @@ class Passage(BaseModel):
     verses: list[BibleVerse] = Field(default_factory=list)
 
 
+class ReflectionQuestion(BaseModel):
+    """One ordered prompt of a Devotion, in one locale. The id is the same in every locale."""
+
+    id: UUID
+    position: int
+    prompt: str
+
+
 class ScheduledDailyLesson(BaseModel):
     """Daily lesson address and authored text, without Scripture bodies."""
 
@@ -23,6 +31,7 @@ class ScheduledDailyLesson(BaseModel):
     passage_end: str
     book_id: UUID | None
     reflect: list[str] | None = None
+    questions: list[ReflectionQuestion] = Field(default_factory=list)
     apply: str | None = None
     pray: str | None = None
 
@@ -33,11 +42,17 @@ class AnonymousDailyLesson(BaseModel):
     locked: list[str] = Field(default_factory=lambda: ["reflect", "apply", "pray", "note"])
 
 
+class ReflectionAnswer(BaseModel):
+    question_id: UUID
+    answer: str
+
+
 class LessonNote(BaseModel):
     id: UUID
     date: date
     body: str | None = None
     reflects: list[str] = Field(default_factory=list)
+    answers: list[ReflectionAnswer] = Field(default_factory=list)
     created_at: datetime
     updated_at: datetime
 
@@ -46,6 +61,7 @@ class DailyLesson(BaseModel):
     date: date
     passage: Passage
     reflect: list[str] = Field(default_factory=list)
+    questions: list[ReflectionQuestion] = Field(default_factory=list)
     apply: str
     pray: str
     note: LessonNote | None = None

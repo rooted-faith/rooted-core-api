@@ -1,18 +1,31 @@
+from collections.abc import Sequence
 from datetime import date, timedelta
-from uuid import UUID
+from uuid import UUID, uuid7
 
 import sqlalchemy as sa
 
 from portal.domain.devotion.constants import DevotionStatus
-from portal.domain.devotion.entities import DailyLessonSchedule, EncounterStreak, LessonNote, ScheduledDailyLesson
+from portal.domain.devotion.entities import DailyLessonSchedule, EncounterStreak, LessonNote, ReflectionAnswer, ReflectionQuestion, ScheduledDailyLesson
 from portal.domain.devotion.entities import Devotion as DevotionEntity
 from portal.domain.devotion.entities import DevotionTranslation as DevotionTranslationEntity
 from portal.domain.locale.entities import Locale
+from portal.infrastructure.persistence.repositories.devotion.reflection_expressions import ordered_answers, ordered_prompts
 from portal.libs.database import Session
 from portal.libs.database.execute_result import affected_rows
-from portal.models import BibleBook, BibleVersion, Devotion, DevotionDailyLessonSchedule, DevotionTranslation, EncounterDay, SystemLocale
+from portal.models import (
+    BibleBook,
+    BibleVersion,
+    Devotion,
+    DevotionDailyLessonSchedule,
+    DevotionTranslation,
+    EncounterDay,
+    ReflectionQuestionTranslation,
+    SystemLocale,
+)
 from portal.models import EncounterStreak as EncounterStreakModel
 from portal.models import LessonNote as LessonNoteModel
+from portal.models import ReflectionAnswer as ReflectionAnswerModel
+from portal.models import ReflectionQuestion as ReflectionQuestionModel
 
 
 class DevotionRepository:
@@ -100,18 +113,42 @@ class DevotionRepository:
         )
 
     async def get_lesson_note(self, user_id: UUID, note_date: date) -> LessonNote | None:
-        return await (
+        note = await (
             self._session.select(
                 LessonNoteModel.id,
                 LessonNoteModel.date,
                 LessonNoteModel.body,
-                LessonNoteModel.reflect_answers.label("reflects"),
+                ordered_answers().label("reflects"),
                 LessonNoteModel.created_at,
                 LessonNoteModel.updated_at,
             )
             .where(LessonNoteModel.user_id == user_id)
             .where(LessonNoteModel.date == note_date)
             .fetchrow(as_model=LessonNote)
+        )
+        if note is None:
+            return None
+        answers = await (
+            self._session.select(ReflectionAnswerModel.question_id, ReflectionAnswerModel.answer)
+            .join(ReflectionQuestionModel, ReflectionQuestionModel.id == ReflectionAnswerModel.question_id)
+            .where(ReflectionAnswerModel.lesson_note_id == note.id)
+            .order_by(ReflectionQuestionModel.position)
+            .fetch(as_model=ReflectionAnswer)
+        )
+        return note.model_copy(update={"answers": answers or []})
+
+    async def list_scheduled_question_ids(self, lesson_date: date) -> list[UUID]:
+        """Ordered questions of the date's ready lesson that carry a prompt in at least one locale."""
+        has_prompt = sa.exists().where(ReflectionQuestionTranslation.question_id == ReflectionQuestionModel.id)
+        return await (
+            self._session.select(ReflectionQuestionModel.id)
+            .join(DevotionDailyLessonSchedule, DevotionDailyLessonSchedule.devotion_id == ReflectionQuestionModel.devotion_id)
+            .join(Devotion, Devotion.id == ReflectionQuestionModel.devotion_id)
+            .where(DevotionDailyLessonSchedule.date == lesson_date)
+            .where(Devotion.status == DevotionStatus.READY.value)
+            .where(has_prompt)
+            .order_by(ReflectionQuestionModel.position)
+            .fetchvals()
         )
 
     async def get_scheduled_reflect_count(self, lesson_date: date) -> int | None:
@@ -125,7 +162,8 @@ class DevotionRepository:
             .fetchval()
         )
 
-    async def upsert_lesson_note(self, user_id: UUID, note_date: date, body: str | None, reflects: list[str]) -> LessonNote:
+    async def upsert_lesson_note(self, user_id: UUID, note_date: date, body: str | None, reflects: list[str], question_ids: Sequence[UUID] = ()) -> LessonNote:
+        """Replace the whole response; `reflects[n]` answers `question_ids[n]`. Pass no ids when the date has no questions."""
         await (
             self._session.insert(LessonNoteModel)
             .values(user_id=user_id, date=note_date, body=body, reflect_answers=reflects)
@@ -139,10 +177,28 @@ class DevotionRepository:
             )
             .execute()
         )
+        # The upsert holds the row lock, so concurrent saves replace answers one after the other.
+        await self._replace_answers(user_id, note_date, dict(zip(question_ids, reflects, strict=True)) if question_ids else {})
         saved = await self.get_lesson_note(user_id, note_date)
         if saved is None:
             raise RuntimeError(f"Upserted lesson_note for user={user_id} date={note_date} could not be read back")
         return saved
+
+    async def _replace_answers(self, user_id: UUID, note_date: date, answers: dict[UUID, str]) -> None:
+        note_id = await self._session.select(LessonNoteModel.id).where(LessonNoteModel.user_id == user_id).where(LessonNoteModel.date == note_date).fetchval()
+        await (
+            self._session.delete(ReflectionAnswerModel)
+            .where(ReflectionAnswerModel.lesson_note_id == note_id)
+            .where(ReflectionAnswerModel.question_id.not_in(list(answers)))
+            .execute()
+        )
+        for question_id, answer in answers.items():
+            await (
+                self._session.insert(ReflectionAnswerModel)
+                .values(lesson_note_id=note_id, question_id=question_id, answer=answer)
+                .on_conflict_do_update(index_elements=["lesson_note_id", "question_id"], set_={"answer": answer, "updated_at": sa.func.now()})
+                .execute()
+            )
 
     async def get_devotion(self, devotion_id: UUID) -> DevotionEntity | None:
         devotion = await (
@@ -156,7 +212,7 @@ class DevotionRepository:
             self._session.select(
                 DevotionTranslation.locale_id,
                 sa.func.concat_ws("-", SystemLocale.language_code, SystemLocale.script_code, SystemLocale.region_code).label("locale_code"),
-                DevotionTranslation.reflect,
+                ordered_prompts().label("reflect"),
                 DevotionTranslation.apply,
                 DevotionTranslation.pray,
             )
@@ -185,6 +241,16 @@ class DevotionRepository:
     async def is_devotion_scheduled(self, devotion_id: UUID) -> bool:
         schedule_id = await self._session.select(DevotionDailyLessonSchedule.id).where(DevotionDailyLessonSchedule.devotion_id == devotion_id).fetchval()
         return schedule_id is not None
+
+    async def has_reflection_answers(self, devotion_id: UUID) -> bool:
+        answer_id = await (
+            self._session.select(ReflectionAnswerModel.id)
+            .join(ReflectionQuestionModel, ReflectionQuestionModel.id == ReflectionAnswerModel.question_id)
+            .where(ReflectionQuestionModel.devotion_id == devotion_id)
+            .limit(1)
+            .fetchval()
+        )
+        return answer_id is not None
 
     async def delete_devotion(self, devotion_id: UUID) -> int:
         result = await self._session.delete(Devotion).where(Devotion.id == devotion_id).execute()
@@ -231,6 +297,9 @@ class DevotionRepository:
         return set(locale_ids)
 
     async def upsert_translation(self, devotion_id: UUID, locale_id: UUID, reflect: list[str], apply: str, pray: str) -> None:
+        """Save one locale's text; `reflect` is the legacy prompt list, also stored as normalized Reflection questions."""
+        # Locales saved at the same time share the Devotion's questions, so take turns.
+        await self._session.execute(sa.select(Devotion.id).where(Devotion.id == devotion_id).with_for_update())
         await (
             self._session.insert(DevotionTranslation)
             .values(devotion_id=devotion_id, locale_id=locale_id, reflect=reflect, apply=apply, pray=pray)
@@ -245,6 +314,61 @@ class DevotionRepository:
             )
             .execute()
         )
+
+        await self._save_prompts_by_order(devotion_id, locale_id, reflect)
+
+    async def _save_prompts_by_order(self, devotion_id: UUID, locale_id: UUID, prompts: list[str]) -> None:
+        """Legacy adapter: the nth prompt is this locale's text for the Devotion's nth question."""
+        existing = await (
+            self._session.select(ReflectionQuestionModel.id, ReflectionQuestionModel.position)
+            .where(ReflectionQuestionModel.devotion_id == devotion_id)
+            .order_by(ReflectionQuestionModel.position)
+            .fetch()
+        )
+        question_ids = [row["id"] for row in existing]
+        last_position = existing[-1]["position"] if existing else 0
+        for position in range(last_position + 1, last_position + 1 + len(prompts) - len(question_ids)):
+            question_id = uuid7()
+            await self._session.insert(ReflectionQuestionModel).values(id=question_id, devotion_id=devotion_id, position=position).execute()
+            question_ids.append(question_id)
+        for question_id, prompt in zip(question_ids, prompts):
+            await (
+                self._session.insert(ReflectionQuestionTranslation)
+                .values(question_id=question_id, locale_id=locale_id, prompt=prompt)
+                .on_conflict_do_update(index_elements=["question_id", "locale_id"], set_={"prompt": prompt, "updated_at": sa.func.now()})
+                .execute()
+            )
+
+        await self._remove_prompts(question_ids[len(prompts) :], locale_id)
+
+    async def _remove_prompts(self, question_ids: list[UUID], locale_id: UUID) -> None:
+        """Drop this locale's text, then each question left with neither a prompt nor a reader's answer."""
+        if not question_ids:
+            return
+        await (
+            self._session.delete(ReflectionQuestionTranslation)
+            .where(ReflectionQuestionTranslation.question_id.in_(question_ids))
+            .where(ReflectionQuestionTranslation.locale_id == locale_id)
+            .execute()
+        )
+        await (
+            self._session.delete(ReflectionQuestionModel)
+            .where(ReflectionQuestionModel.id.in_(question_ids))
+            .where(~sa.exists().where(ReflectionQuestionTranslation.question_id == ReflectionQuestionModel.id))
+            .where(~sa.exists().where(ReflectionAnswerModel.question_id == ReflectionQuestionModel.id))
+            .execute()
+        )
+
+    async def _list_questions(self, devotion_id: UUID, locale_id: UUID) -> list[ReflectionQuestion]:
+        questions = await (
+            self._session.select(ReflectionQuestionModel.id, ReflectionQuestionModel.position, ReflectionQuestionTranslation.prompt)
+            .join(ReflectionQuestionTranslation, ReflectionQuestionTranslation.question_id == ReflectionQuestionModel.id)
+            .where(ReflectionQuestionModel.devotion_id == devotion_id)
+            .where(ReflectionQuestionTranslation.locale_id == locale_id)
+            .order_by(ReflectionQuestionModel.position)
+            .fetch(as_model=ReflectionQuestion)
+        )
+        return questions or []
 
     async def fetch_devotion_pages(
         self, page: int, page_size: int, status: DevotionStatus | None, missing_locale_id: UUID | None
@@ -268,9 +392,9 @@ class DevotionRepository:
             return None
 
         language = locale_code.split("-", maxsplit=1)[0]
-        selected_columns = [Devotion.passage_start, Devotion.passage_end]
+        selected_columns = [Devotion.id, Devotion.passage_start, Devotion.passage_end]
         if include_authored_sections:
-            selected_columns.extend([DevotionTranslation.reflect, DevotionTranslation.apply, DevotionTranslation.pray])
+            selected_columns.extend([ordered_prompts().label("reflect"), DevotionTranslation.apply, DevotionTranslation.pray])
         scheduled_passage = await (
             self._session.select(*selected_columns)
             .join(DevotionDailyLessonSchedule, DevotionDailyLessonSchedule.devotion_id == Devotion.id)
@@ -293,12 +417,14 @@ class DevotionRepository:
             .order_by(BibleVersion.youversion_bible_id)
             .fetchval()
         )
+        questions = await self._list_questions(scheduled_passage["id"], locale_id) if include_authored_sections else []
         return ScheduledDailyLesson(
             date=lesson_date,
             passage_start=scheduled_passage["passage_start"],
             passage_end=scheduled_passage["passage_end"],
             book_id=book_id,
             reflect=scheduled_passage["reflect"] if include_authored_sections else None,
+            questions=questions,
             apply=scheduled_passage["apply"] if include_authored_sections else None,
             pray=scheduled_passage["pray"] if include_authored_sections else None,
         )

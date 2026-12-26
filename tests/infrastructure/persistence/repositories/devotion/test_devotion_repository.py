@@ -4,6 +4,7 @@ from datetime import date
 from uuid import UUID, uuid4
 
 import pytest
+import pytest_asyncio
 
 from portal.application.devotion.devotion_service import DevotionService
 from portal.domain.bible.entities import BibleChapter, BibleVerse
@@ -13,9 +14,15 @@ from portal.domain.locale.entities import Locale
 from portal.infrastructure.persistence.repositories.app.end_user_repository import EndUserRepository
 from portal.infrastructure.persistence.repositories.devotion.devotion_repository import DevotionRepository
 from portal.libs.database import Session
+from tests.infrastructure.persistence.db import skip_unless_reflection_questions
 
 LESSON_DATE = date(2199, 1, 1)
 REFLECT = ["Where do you see God's love today?", "Who can you love practically?"]
+
+
+@pytest_asyncio.fixture(autouse=True)
+async def _require_reflection_tables(db_session) -> None:
+    await skip_unless_reflection_questions(db_session)
 
 
 async def _insert_end_user(session: Session) -> tuple[UUID, UUID]:

@@ -30,6 +30,29 @@ class DevotionTranslation(ModelBase, AuditCreatedAtMixin, AuditUpdatedAtMixin):
     pray = Column(sa.Text, nullable=False, comment="Prayer")
 
 
+class ReflectionQuestion(ModelBase, AuditCreatedAtMixin, AuditUpdatedAtMixin):
+    __tablename__ = "reflection_questions"
+    __extra_table_args__ = (
+        # Checked at the end of each statement, so one UPDATE can swap positions.
+        sa.UniqueConstraint("devotion_id", "position", deferrable=True, initially="IMMEDIATE"),
+        sa.CheckConstraint("position >= 1", name="position"),
+        {"comment": "Ordered Reflection questions owned by one Devotion (ADR 0019)"},
+    )
+
+    devotion_id = Column(UUID, sa.ForeignKey(Devotion.id, ondelete="CASCADE"), nullable=False)
+    position = Column(sa.Integer, nullable=False, comment="1-based display order within the Devotion")
+
+
+class ReflectionQuestionTranslation(ModelBase, AuditCreatedAtMixin, AuditUpdatedAtMixin):
+    __tablename__ = "reflection_question_translations"
+    __extra_table_args__ = (sa.UniqueConstraint("question_id", "locale_id"), {"comment": "Reflection question prompt in one locale"})
+
+    # Named explicitly: the convention name exceeds PostgreSQL's 63-character limit.
+    question_id = Column(UUID, sa.ForeignKey(ReflectionQuestion.id, ondelete="CASCADE", name="fk_reflection_question_translations_question_id"), nullable=False)
+    locale_id = Column(UUID, sa.ForeignKey(SystemLocale.id), nullable=False, index=True)
+    prompt = Column(sa.Text, nullable=False)
+
+
 class DevotionDailyLessonSchedule(ModelBase, AuditCreatedAtMixin, AuditUpdatedAtMixin):
     __tablename__ = "daily_lesson_schedule"
     __extra_table_args__ = ({"comment": "One scheduled Devotion per calendar date"},)
@@ -54,6 +77,16 @@ class LessonNote(ModelBase, AuditCreatedAtMixin, AuditUpdatedAtMixin):
     date = Column(sa.Date, nullable=False, index=True)
     body = Column(sa.Text, nullable=True)
     reflect_answers = Column(JSONB, nullable=False, server_default=sa.text("'[]'::jsonb"), comment="Ordered optional reflection answers")
+
+
+class ReflectionAnswer(ModelBase, AuditCreatedAtMixin, AuditUpdatedAtMixin):
+    __tablename__ = "reflection_answers"
+    __extra_table_args__ = (sa.UniqueConstraint("lesson_note_id", "question_id"), {"comment": "Private answer to one Reflection question in one lesson note"})
+
+    lesson_note_id = Column(UUID, sa.ForeignKey(LessonNote.id, ondelete="CASCADE"), nullable=False)
+    # No cascade: removing authored content must never erase a reader's private answer.
+    question_id = Column(UUID, sa.ForeignKey(ReflectionQuestion.id), nullable=False, index=True)
+    answer = Column(sa.Text, nullable=False)
 
 
 class EncounterStreak(ModelBase, AuditUpdatedAtMixin):

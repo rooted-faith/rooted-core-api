@@ -1,6 +1,14 @@
 import sqlalchemy as sa
 
-from portal.models import Devotion, DevotionDailyLessonSchedule, DevotionTranslation, LessonNote
+from portal.models import (
+    Devotion,
+    DevotionDailyLessonSchedule,
+    DevotionTranslation,
+    LessonNote,
+    ReflectionAnswer,
+    ReflectionQuestion,
+    ReflectionQuestionTranslation,
+)
 
 
 def test_devotion_maps_passage_and_two_state_status_to_devotion_schema():
@@ -44,3 +52,19 @@ def test_lesson_note_is_unique_per_user_and_date_with_optional_body_and_reflect_
     user_fks = [fk for fk in table.foreign_keys if fk.parent.name == "user_id"]
     assert len(user_fks) == 1
     assert user_fks[0].ondelete == "CASCADE"
+
+
+def _unique_columns(model) -> list[set[str]]:
+    return [{column.name for column in item.columns} for item in model.__table__.constraints if isinstance(item, sa.UniqueConstraint)]
+
+
+def test_reflection_tables_keep_one_position_prompt_and_answer_per_owner():
+    assert (ReflectionQuestion.__table__.fullname, ReflectionAnswer.__table__.fullname) == ("devotion.reflection_questions", "devotion.reflection_answers")
+    assert _unique_columns(ReflectionQuestion) == [{"devotion_id", "position"}]
+    assert _unique_columns(ReflectionQuestionTranslation) == [{"question_id", "locale_id"}]
+    assert _unique_columns(ReflectionAnswer) == [{"lesson_note_id", "question_id"}]
+
+
+def test_answers_go_with_their_response_but_block_removal_of_their_question():
+    on_delete = {key.parent.name: key.ondelete for key in ReflectionAnswer.__table__.foreign_keys}
+    assert on_delete == {"lesson_note_id": "CASCADE", "question_id": None}

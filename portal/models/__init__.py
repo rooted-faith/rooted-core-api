@@ -24,7 +24,17 @@ from .auth import (
 )
 from .bible import BibleBook, BibleVerse, BibleVerseMark, BibleVersion
 from .content import ContentFile, ContentFileAssociation, ContentLegalDocument, ContentLegalDocumentTranslation
-from .devotion import Devotion, DevotionDailyLessonSchedule, DevotionTranslation, EncounterDay, EncounterStreak, LessonNote
+from .devotion import (
+    Devotion,
+    DevotionDailyLessonSchedule,
+    DevotionTranslation,
+    EncounterDay,
+    EncounterStreak,
+    LessonNote,
+    ReflectionAnswer,
+    ReflectionQuestion,
+    ReflectionQuestionTranslation,
+)
 from .fellowship import (
     FellowshipApplication,
     FellowshipCareRequest,
@@ -117,6 +127,9 @@ __all__ = [
     "EncounterDay",
     "EncounterStreak",
     "LessonNote",
+    "ReflectionQuestion",
+    "ReflectionQuestionTranslation",
+    "ReflectionAnswer",
     # journal
     "Diary",
     "PersonalPrayer",
