@@ -1,9 +1,10 @@
 """Admin Devotion authoring and scheduling serializers."""
 
 from datetime import date
+from typing import Annotated
 from uuid import UUID
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StringConstraints
 
 from portal.domain.devotion.constants import DevotionStatus
 from portal.serializers.mixins import PaginationBaseResponseModel
@@ -20,9 +21,22 @@ class AdminDevotionUpdate(AdminDevotionCreate):
 
 
 class AdminDevotionTranslationUpsert(BaseModel):
-    reflect: list[str] = Field(default_factory=list)
+    reflect: list[str] | None = Field(default=None, description="Legacy ordered prompts. Omit to leave the Reflection questions unchanged.")
     apply: str = Field(min_length=1)
     pray: str = Field(min_length=1)
+
+
+class AdminReflectionPromptInput(BaseModel):
+    locale_code: str = Field(min_length=1, max_length=64, serialization_alias="localeCode")
+    prompt: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
+
+
+class AdminReflectionQuestionSave(BaseModel):
+    translations: list[AdminReflectionPromptInput] = Field(default_factory=list, description="The question's full wording; locales left out lose their prompt.")
+
+
+class AdminReflectionQuestionOrder(BaseModel):
+    question_ids: list[UUID] = Field(min_length=1, serialization_alias="questionIds")
 
 
 class AdminDevotionQuery(BaseModel):
@@ -46,8 +60,21 @@ class AdminDevotionItem(UUIDBaseModel):
     status: DevotionStatus
 
 
+class AdminReflectionPrompt(BaseModel):
+    locale_id: UUID = Field(serialization_alias="localeId")
+    locale_code: str = Field(serialization_alias="localeCode")
+    prompt: str
+
+
+class AdminReflectionQuestion(BaseModel):
+    id: UUID
+    position: int
+    translations: list[AdminReflectionPrompt] = Field(default_factory=list)
+
+
 class AdminDevotionDetail(AdminDevotionItem):
     translations: list[AdminDevotionTranslation] = Field(default_factory=list)
+    questions: list[AdminReflectionQuestion] = Field(default_factory=list)
 
 
 class AdminDevotionPages(PaginationBaseResponseModel):

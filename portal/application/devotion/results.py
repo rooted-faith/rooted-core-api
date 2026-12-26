@@ -43,8 +43,21 @@ class DevotionListItemResult(BaseModel):
     status: DevotionStatus
 
 
+class ReflectionPromptResult(BaseModel):
+    locale_id: UUID
+    locale_code: str
+    prompt: str
+
+
+class AuthoredReflectionQuestionResult(BaseModel):
+    id: UUID
+    position: int
+    translations: list[ReflectionPromptResult] = Field(default_factory=list)
+
+
 class DevotionDetailResult(DevotionListItemResult):
     translations: list[DevotionTranslationResult] = Field(default_factory=list)
+    questions: list[AuthoredReflectionQuestionResult] = Field(default_factory=list)
 
 
 class DevotionPageResult(BaseModel):

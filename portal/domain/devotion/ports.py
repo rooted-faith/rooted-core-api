@@ -4,7 +4,7 @@ from typing import Protocol
 from uuid import UUID
 
 from portal.domain.devotion.constants import DevotionStatus
-from portal.domain.devotion.entities import DailyLessonSchedule, Devotion, EncounterStreak, LessonNote, ScheduledDailyLesson, StartEvidence
+from portal.domain.devotion.entities import DailyLessonSchedule, Devotion, EncounterStreak, LessonNote, ReflectionPrompt, ScheduledDailyLesson, StartEvidence
 from portal.domain.locale.entities import Locale
 
 
@@ -51,7 +51,25 @@ class DevotionRepositoryPort(Protocol):
 
     async def list_translation_locale_ids(self, devotion_id: UUID) -> set[UUID]: ...
 
-    async def upsert_translation(self, devotion_id: UUID, locale_id: UUID, reflect: list[str], apply: str, pray: str) -> None: ...
+    async def upsert_translation(self, devotion_id: UUID, locale_id: UUID, reflect: list[str] | None, apply: str, pray: str) -> None: ...
+
+    async def copy_translations(self, source_devotion_id: UUID, target_devotion_id: UUID) -> None: ...
+
+    async def lock_devotion(self, devotion_id: UUID) -> None:
+        """Hold the Devotion row until the transaction ends, so question edits take turns."""
+        ...
+
+    async def append_reflection_question(self, devotion_id: UUID, question_id: UUID, prompts: Sequence[ReflectionPrompt]) -> None: ...
+
+    async def replace_reflection_prompts(self, question_id: UUID, prompts: Sequence[ReflectionPrompt]) -> None: ...
+
+    async def reorder_reflection_questions(self, devotion_id: UUID, question_ids: Sequence[UUID]) -> None:
+        """Give the listed questions positions 1..n in that order; questions kept only for readers' answers follow."""
+        ...
+
+    async def question_has_answers(self, question_id: UUID) -> bool: ...
+
+    async def delete_reflection_question(self, devotion_id: UUID, question_id: UUID) -> None: ...
 
     async def fetch_devotion_pages(
         self, page: int, page_size: int, status: DevotionStatus | None, missing_locale_id: UUID | None

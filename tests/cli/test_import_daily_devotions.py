@@ -67,8 +67,8 @@ class StubSelect(StubQuery):
         if self._model is SystemLocale:
             return list(self._session.locales)
         if self._model is ReflectionQuestion:
-            with_prompts = {prompt["question_id"] for prompt in self._session.prompts}
-            return [{**row, "has_prompt": row["id"] in with_prompts} for row in self._session.questions if self.matches(row)]
+            # No reader answers exist in memory, so every question is authored content.
+            return [{**row, "is_authored": True} for row in self._session.questions if self.matches(row)]
         rows = [{c.key: row[c.key] for c in self._columns} for row in self._session.schedules_rows() if self.matches(row)]
         rows.sort(key=lambda row: row["date"])
         return [as_model(**row) for row in rows] if as_model else rows

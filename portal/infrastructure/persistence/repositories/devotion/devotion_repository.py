@@ -5,7 +5,16 @@ from uuid import UUID, uuid7
 import sqlalchemy as sa
 
 from portal.domain.devotion.constants import DevotionStatus
-from portal.domain.devotion.entities import DailyLessonSchedule, EncounterStreak, LessonNote, ReflectionAnswer, ReflectionQuestion, ScheduledDailyLesson
+from portal.domain.devotion.entities import (
+    AuthoredReflectionQuestion,
+    DailyLessonSchedule,
+    EncounterStreak,
+    LessonNote,
+    ReflectionAnswer,
+    ReflectionPrompt,
+    ReflectionQuestion,
+    ScheduledDailyLesson,
+)
 from portal.domain.devotion.entities import Devotion as DevotionEntity
 from portal.domain.devotion.entities import DevotionTranslation as DevotionTranslationEntity
 from portal.domain.locale.entities import Locale
@@ -30,6 +39,15 @@ from portal.models import ReflectionQuestion as ReflectionQuestionModel
 
 def _has_prompt(*conditions: sa.ColumnElement[bool]) -> sa.Exists:
     return sa.exists().where(ReflectionQuestionTranslation.question_id == ReflectionQuestionModel.id, *conditions)
+
+
+def _is_authored() -> sa.ColumnElement[bool]:
+    """A question left with no prompt but a reader's answer only keeps that answer; every other question is the Devotion's content."""
+    return sa.or_(_has_prompt(), ~sa.exists().where(ReflectionAnswerModel.question_id == ReflectionQuestionModel.id))
+
+
+def _locale_code() -> sa.ColumnElement[str]:
+    return sa.func.concat_ws("-", SystemLocale.language_code, SystemLocale.script_code, SystemLocale.region_code)
 
 
 class DevotionRepository:
@@ -217,7 +235,7 @@ class DevotionRepository:
         translations = await (
             self._session.select(
                 DevotionTranslation.locale_id,
-                sa.func.concat_ws("-", SystemLocale.language_code, SystemLocale.script_code, SystemLocale.region_code).label("locale_code"),
+                _locale_code().label("locale_code"),
                 ordered_prompts().label("reflect"),
                 DevotionTranslation.apply,
                 DevotionTranslation.pray,
@@ -227,7 +245,118 @@ class DevotionRepository:
             .order_by(SystemLocale.sequence)
             .fetch(as_model=DevotionTranslationEntity)
         )
-        return devotion.model_copy(update={"translations": translations or []})
+        return devotion.model_copy(update={"translations": translations or [], "questions": await self._list_authored_questions(devotion_id)})
+
+    async def _list_authored_questions(self, devotion_id: UUID) -> list[AuthoredReflectionQuestion]:
+        rows = await (
+            self._session.select(ReflectionQuestionModel.id, ReflectionQuestionModel.position)
+            .where(ReflectionQuestionModel.devotion_id == devotion_id)
+            .where(_is_authored())
+            .order_by(ReflectionQuestionModel.position)
+            .fetch()
+        )
+        questions = [AuthoredReflectionQuestion(id=row["id"], position=row["position"]) for row in rows or []]
+        if not questions:
+            return []
+        prompts = await (
+            self._session.select(
+                ReflectionQuestionTranslation.question_id,
+                ReflectionQuestionTranslation.locale_id,
+                _locale_code().label("locale_code"),
+                ReflectionQuestionTranslation.prompt,
+            )
+            .join(SystemLocale, SystemLocale.id == ReflectionQuestionTranslation.locale_id)
+            .where(ReflectionQuestionTranslation.question_id.in_([question.id for question in questions]))
+            .order_by(SystemLocale.sequence)
+            .fetch()
+        )
+        by_question = {question.id: question for question in questions}
+        for row in prompts or []:
+            by_question[row["question_id"]].translations.append(
+                ReflectionPrompt(locale_id=row["locale_id"], locale_code=row["locale_code"], prompt=row["prompt"])
+            )
+        return questions
+
+    async def lock_devotion(self, devotion_id: UUID) -> None:
+        await self._session.execute(sa.select(Devotion.id).where(Devotion.id == devotion_id).with_for_update())
+
+    async def append_reflection_question(self, devotion_id: UUID, question_id: UUID, prompts: Sequence[ReflectionPrompt]) -> None:
+        last_position = await (
+            self._session.select(sa.func.coalesce(sa.func.max(ReflectionQuestionModel.position), 0))
+            .where(ReflectionQuestionModel.devotion_id == devotion_id)
+            .fetchval()
+        )
+        await self._session.insert(ReflectionQuestionModel).values(id=question_id, devotion_id=devotion_id, position=last_position + 1).execute()
+        await self.replace_reflection_prompts(question_id, prompts)
+
+    async def replace_reflection_prompts(self, question_id: UUID, prompts: Sequence[ReflectionPrompt]) -> None:
+        await (
+            self._session.delete(ReflectionQuestionTranslation)
+            .where(ReflectionQuestionTranslation.question_id == question_id)
+            .where(ReflectionQuestionTranslation.locale_id.not_in([prompt.locale_id for prompt in prompts]))
+            .execute()
+        )
+        for prompt in prompts:
+            await (
+                self._session.insert(ReflectionQuestionTranslation)
+                .values(question_id=question_id, locale_id=prompt.locale_id, prompt=prompt.prompt)
+                .on_conflict_do_update(index_elements=["question_id", "locale_id"], set_={"prompt": prompt.prompt, "updated_at": sa.func.now()})
+                .execute()
+            )
+
+    async def reorder_reflection_questions(self, devotion_id: UUID, question_ids: Sequence[UUID]) -> None:
+        existing = await (
+            self._session.select(ReflectionQuestionModel.id)
+            .where(ReflectionQuestionModel.devotion_id == devotion_id)
+            .order_by(ReflectionQuestionModel.position)
+            .fetchvals()
+        )
+        listed = set(question_ids)
+        order = [*question_ids, *(question_id for question_id in existing or [] if question_id not in listed)]
+        if not order:
+            return
+        # One statement, so the deferrable unique position constraint sees only the final order.
+        await (
+            self._session.update(ReflectionQuestionModel)
+            .values(
+                position=sa.case(
+                    {question_id: sa.cast(sa.literal(position), sa.Integer) for position, question_id in enumerate(order, start=1)},
+                    value=ReflectionQuestionModel.id,
+                ),
+                updated_at=sa.func.now(),
+            )
+            .where(ReflectionQuestionModel.devotion_id == devotion_id)
+            .execute()
+        )
+
+    async def question_has_answers(self, question_id: UUID) -> bool:
+        answer_id = await self._session.select(ReflectionAnswerModel.id).where(ReflectionAnswerModel.question_id == question_id).limit(1).fetchval()
+        return answer_id is not None
+
+    async def delete_reflection_question(self, devotion_id: UUID, question_id: UUID) -> None:
+        await (
+            self._session.delete(ReflectionQuestionModel)
+            .where(ReflectionQuestionModel.id == question_id)
+            .where(ReflectionQuestionModel.devotion_id == devotion_id)
+            .execute()
+        )
+        # Listing no question keeps the current order and renumbers it from 1.
+        await self.reorder_reflection_questions(devotion_id, [])
+
+    async def copy_translations(self, source_devotion_id: UUID, target_devotion_id: UUID) -> None:
+        """Copy Apply and Pray per locale; the legacy prompt list is taken from the source's current questions."""
+        await self._session.execute(
+            sa.insert(DevotionTranslation).from_select(
+                ["devotion_id", "locale_id", "reflect", "apply", "pray"],
+                sa.select(
+                    sa.literal(target_devotion_id, type_=DevotionTranslation.devotion_id.type),
+                    DevotionTranslation.locale_id,
+                    ordered_prompts(),
+                    DevotionTranslation.apply,
+                    DevotionTranslation.pray,
+                ).where(DevotionTranslation.devotion_id == source_devotion_id),
+            )
+        )
 
     async def insert_devotion(self, devotion_id: UUID, passage_start: str, passage_end: str) -> None:
         await (
@@ -302,37 +431,32 @@ class DevotionRepository:
         locale_ids = await self._session.select(DevotionTranslation.locale_id).where(DevotionTranslation.devotion_id == devotion_id).fetchvals()
         return set(locale_ids)
 
-    async def upsert_translation(self, devotion_id: UUID, locale_id: UUID, reflect: list[str], apply: str, pray: str) -> None:
-        """Save one locale's text; `reflect` is the legacy prompt list, also stored as normalized Reflection questions."""
+    async def upsert_translation(self, devotion_id: UUID, locale_id: UUID, reflect: list[str] | None, apply: str, pray: str) -> None:
+        """Save one locale's text. `reflect` is the legacy prompt list, also stored as normalized Reflection questions; None leaves the questions alone."""
         # Locales saved at the same time share the Devotion's questions, so take turns.
-        await self._session.execute(sa.select(Devotion.id).where(Devotion.id == devotion_id).with_for_update())
+        await self.lock_devotion(devotion_id)
+        updates = {"apply": sa.literal_column("excluded.apply"), "pray": sa.literal_column("excluded.pray"), "updated_at": sa.func.now()}
+        if reflect is not None:
+            updates["reflect"] = sa.literal_column("excluded.reflect")
         await (
             self._session.insert(DevotionTranslation)
-            .values(devotion_id=devotion_id, locale_id=locale_id, reflect=reflect, apply=apply, pray=pray)
-            .on_conflict_do_update(
-                index_elements=["devotion_id", "locale_id"],
-                set_={
-                    "reflect": sa.literal_column("excluded.reflect"),
-                    "apply": sa.literal_column("excluded.apply"),
-                    "pray": sa.literal_column("excluded.pray"),
-                    "updated_at": sa.func.now(),
-                },
-            )
+            .values(devotion_id=devotion_id, locale_id=locale_id, reflect=reflect or [], apply=apply, pray=pray)
+            .on_conflict_do_update(index_elements=["devotion_id", "locale_id"], set_=updates)
             .execute()
         )
-
-        await self._save_prompts_by_order(devotion_id, locale_id, reflect)
+        if reflect is not None:
+            await self._save_prompts_by_order(devotion_id, locale_id, reflect)
 
     async def _save_prompts_by_order(self, devotion_id: UUID, locale_id: UUID, prompts: list[str]) -> None:
         """Legacy adapter: the nth prompt is this locale's text for the Devotion's nth question."""
         existing = await (
-            self._session.select(ReflectionQuestionModel.id, ReflectionQuestionModel.position, _has_prompt().label("has_prompt"))
+            self._session.select(ReflectionQuestionModel.id, ReflectionQuestionModel.position, _is_authored().label("is_authored"))
             .where(ReflectionQuestionModel.devotion_id == devotion_id)
             .order_by(ReflectionQuestionModel.position)
             .fetch()
         )
-        # A question without prompts only keeps a reader's answer; new wording must not take over its id.
-        question_ids = [row["id"] for row in existing if row["has_prompt"]]
+        # A question that only keeps a reader's answer must not take new wording; a blank new question may.
+        question_ids = [row["id"] for row in existing if row["is_authored"]]
         last_position = existing[-1]["position"] if existing else 0
         for position in range(last_position + 1, last_position + 1 + len(prompts) - len(question_ids)):
             question_id = uuid7()

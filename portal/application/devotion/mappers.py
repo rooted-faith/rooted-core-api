@@ -2,6 +2,9 @@ from portal.application.devotion.commands import (
     CreateDevotionCommand,
     DailyLessonScheduleQuery,
     DevotionPagesQuery,
+    ReflectionPromptCommand,
+    ReorderReflectionQuestionsCommand,
+    SaveReflectionQuestionCommand,
     ScheduleDailyLessonCommand,
     UpdateDevotionCommand,
     UpsertDevotionTranslationCommand,
@@ -32,6 +35,9 @@ from portal.serializers.admin.v1.devotion import (
     AdminDevotionTranslation,
     AdminDevotionTranslationUpsert,
     AdminDevotionUpdate,
+    AdminReflectionQuestion,
+    AdminReflectionQuestionOrder,
+    AdminReflectionQuestionSave,
 )
 from portal.serializers.apis.v1.devotion import (
     AnonymousDailyLessonResponse,
@@ -102,6 +108,16 @@ def upsert_devotion_translation_to_command(model: AdminDevotionTranslationUpsert
     return UpsertDevotionTranslationCommand(reflect=model.reflect, apply=model.apply, pray=model.pray)
 
 
+def save_reflection_question_to_command(model: AdminReflectionQuestionSave) -> SaveReflectionQuestionCommand:
+    return SaveReflectionQuestionCommand(
+        translations=[ReflectionPromptCommand(locale_code=item.locale_code, prompt=item.prompt) for item in model.translations]
+    )
+
+
+def reorder_reflection_questions_to_command(model: AdminReflectionQuestionOrder) -> ReorderReflectionQuestionsCommand:
+    return ReorderReflectionQuestionsCommand(question_ids=model.question_ids)
+
+
 def devotion_pages_query_to_command(model: AdminDevotionQuery) -> DevotionPagesQuery:
     return DevotionPagesQuery(page=model.page, page_size=model.page_size, status=model.status, missing_locale=model.missing_locale)
 
@@ -121,6 +137,7 @@ def devotion_detail_to_api(result: DevotionDetailResult) -> AdminDevotionDetail:
         passage_end=result.passage_end,
         status=result.status,
         translations=[devotion_translation_to_api(item) for item in result.translations],
+        questions=[AdminReflectionQuestion.model_validate(item, from_attributes=True) for item in result.questions],
     )
 
 

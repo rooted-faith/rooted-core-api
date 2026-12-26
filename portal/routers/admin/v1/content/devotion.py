@@ -13,6 +13,8 @@ from portal.application.devotion.mappers import (
     devotion_page_to_api,
     devotion_pages_query_to_command,
     devotion_translation_to_api,
+    reorder_reflection_questions_to_command,
+    save_reflection_question_to_command,
     update_devotion_to_command,
     upsert_devotion_translation_to_command,
 )
@@ -27,6 +29,8 @@ from portal.serializers.admin.v1.devotion import (
     AdminDevotionTranslation,
     AdminDevotionTranslationUpsert,
     AdminDevotionUpdate,
+    AdminReflectionQuestionOrder,
+    AdminReflectionQuestionSave,
 )
 
 router: AuthRouter = AuthRouter(is_admin=True)
@@ -90,3 +94,61 @@ async def upsert_devotion_translation(
 @inject
 async def publish_devotion(devotion_id: UUID, devotion_service: DevotionService = Depends(Provide[Container.devotion_service])) -> AdminDevotionDetail:
     return devotion_detail_to_api(await devotion_service.publish_devotion(devotion_id))
+
+
+@router.post(
+    path="/{devotion_id}/duplicate",
+    status_code=status.HTTP_201_CREATED,
+    response_model=AdminDevotionDetail,
+    response_model_by_alias=True,
+    permissions=[Permission.CONTENT_DEVOTION.create],
+)
+@inject
+async def duplicate_devotion(devotion_id: UUID, devotion_service: DevotionService = Depends(Provide[Container.devotion_service])) -> AdminDevotionDetail:
+    return devotion_detail_to_api(await devotion_service.duplicate_devotion(devotion_id))
+
+
+@router.post(
+    path="/{devotion_id}/questions",
+    status_code=status.HTTP_201_CREATED,
+    response_model=AdminDevotionDetail,
+    response_model_by_alias=True,
+    permissions=[Permission.CONTENT_DEVOTION.modify],
+)
+@inject
+async def add_reflection_question(
+    devotion_id: UUID, body: AdminReflectionQuestionSave, devotion_service: DevotionService = Depends(Provide[Container.devotion_service])
+) -> AdminDevotionDetail:
+    return devotion_detail_to_api(await devotion_service.add_reflection_question(devotion_id, save_reflection_question_to_command(body)))
+
+
+# Declared before "/questions/{question_id}" so "order" is not read as a question id.
+@router.put(
+    path="/{devotion_id}/questions/order", response_model=AdminDevotionDetail, response_model_by_alias=True, permissions=[Permission.CONTENT_DEVOTION.modify]
+)
+@inject
+async def reorder_reflection_questions(
+    devotion_id: UUID, body: AdminReflectionQuestionOrder, devotion_service: DevotionService = Depends(Provide[Container.devotion_service])
+) -> AdminDevotionDetail:
+    return devotion_detail_to_api(await devotion_service.reorder_reflection_questions(devotion_id, reorder_reflection_questions_to_command(body)))
+
+
+@router.put(
+    path="/{devotion_id}/questions/{question_id}",
+    response_model=AdminDevotionDetail,
+    response_model_by_alias=True,
+    permissions=[Permission.CONTENT_DEVOTION.modify],
+)
+@inject
+async def update_reflection_question(
+    devotion_id: UUID, question_id: UUID, body: AdminReflectionQuestionSave, devotion_service: DevotionService = Depends(Provide[Container.devotion_service])
+) -> AdminDevotionDetail:
+    return devotion_detail_to_api(await devotion_service.update_reflection_question(devotion_id, question_id, save_reflection_question_to_command(body)))
+
+
+@router.delete(path="/{devotion_id}/questions/{question_id}", status_code=status.HTTP_204_NO_CONTENT, permissions=[Permission.CONTENT_DEVOTION.modify])
+@inject
+async def delete_reflection_question(
+    devotion_id: UUID, question_id: UUID, devotion_service: DevotionService = Depends(Provide[Container.devotion_service])
+) -> None:
+    await devotion_service.delete_reflection_question(devotion_id, question_id)

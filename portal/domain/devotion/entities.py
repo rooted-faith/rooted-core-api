@@ -91,11 +91,28 @@ class DevotionTranslation(BaseModel):
     pray: str
 
 
+class ReflectionPrompt(BaseModel):
+    """The wording of one Reflection question in one locale."""
+
+    locale_id: UUID
+    locale_code: str
+    prompt: str
+
+
+class AuthoredReflectionQuestion(BaseModel):
+    """A Reflection question as editors manage it: one id and position, with its wording in every translated locale."""
+
+    id: UUID
+    position: int
+    translations: list[ReflectionPrompt] = Field(default_factory=list)
+
+
 class Devotion(UUIDModel):
     passage_start: str
     passage_end: str
     status: DevotionStatus
     translations: list[DevotionTranslation] = Field(default_factory=list)
+    questions: list[AuthoredReflectionQuestion] = Field(default_factory=list)
 
 
 class DailyLessonSchedule(BaseModel):

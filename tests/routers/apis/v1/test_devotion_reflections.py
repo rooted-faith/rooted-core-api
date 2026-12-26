@@ -395,7 +395,9 @@ async def test_a_prompt_added_after_an_answered_one_was_removed_is_a_new_questio
 
 @pytest.mark.asyncio
 async def test_a_reader_answers_the_questions_shown_in_their_own_locale(world: World) -> None:
-    await world.publish_devotion(DAY, prompts={**PROMPTS, "zh-Hant-TW": ["一", "二", "三"]})
+    devotion_id = await world.publish_devotion(DAY)
+    # The legacy write is not held to publication rules, so a locale can still gain a question the others lack.
+    await world.translate(devotion_id, {"zh-Hant-TW": ["一", "二", "三"]})
     questions = _ids(await world.lesson(locale_code="en"))
 
     english = await world.save(["One", "Two"])
