@@ -11,7 +11,7 @@ All daily-response routes require a signed-in End user (`Authorization: Bearer â
 - **One canonical record per End user and date.** Writing is bound to `(user_id, date)`, not to a pooled `devotions` content row. Repeated saves on the same day update `body`, the answers, and `updatedAt` in place while keeping the same `id` and `createdAt`. Today (`GET /api/v1/devotion/today`, `GET /api/v1/devotion/lessons/{date}`), direct response reads (`GET /api/v1/devotion/notes/{date}`), Journal detail (rendered similarly to Today's saved devotion result), and Journey review all read this same canonical record.
 - **Current local date only for writes.** `PUT /api/v1/devotion/notes` requires `X-Timezone` containing a valid IANA time zone name (for example `America/Toronto` or `Asia/Taipei`). The server converts its current UTC instant into `X-Timezone` and accepts the write only when `date` equals that local calendar date. Missing or invalid `X-Timezone` returns `400 INVALID_TIME_ZONE`. Past dates, future dates, and saves that cross midnight return `400 LESSON_NOTE_DATE_NOT_TODAY` without mutating stored data.
 - **Historical responses are read-only; no individual deletion.** Past responses remain readable via `GET /api/v1/devotion/notes/{date}` and `GET /api/v1/devotion/lessons/{date}`. No `DELETE` route is exposed for daily responses (including today's): `DELETE /api/v1/devotion/notes` and `DELETE /api/v1/devotion/notes/{date}` return `405 Method Not Allowed`. Because all reflection answers are required on every save, blank replacement cannot act as an undocumented deletion path. Whole-account deletion (`DELETE /api/v1/users/me`) removes all rows in `devotion.lesson_notes` via `ON DELETE CASCADE`.
-- **Independent of Encounter day.** Writing a daily response is optional and never gates `POST /api/v1/devotion/encounters`. Saving a response does not record an Encounter day.
+- **Independent of Encounter day.** Writing a daily response is optional and never gates `POST /api/v1/devotion/encounters`. Saving a response does not record an Encounter day. This describes the two existing write APIs, which stay as they are until the atomic completion of [ADR 0020](../adr/0020-atomic-daily-devotion-completion.md) replaces them.
 - **Private to the author.** Every read and write is scoped to the authenticated caller's End user. `devotion.lesson_notes` and `devotion.reflection_answers` are never exposed in Fellowship queries, group analytics, or exports. The devotion routes log only route metadata, never bodies.
 
 ## Routes
@@ -110,7 +110,7 @@ Response `200`:
 | Current local date in `X-Timezone` | `eligible: true`, `expiresAt: null`. Redis is not read. |
 | Any other date, with a recorded start before its deadline | `eligible: true` with the deadline |
 | Any other date, without a recorded start or from the deadline on | `eligible: false`, `expiresAt: null` |
-| Any other date, while Redis is unavailable | `503 START_EVIDENCE_UNAVAILABLE`: undecided, retry |
+| Any other date that may still be before its deadline in some time zone, while Redis is unavailable | `503 START_EVIDENCE_UNAVAILABLE`: undecided, retry |
 
 This answers only whether time allows a first completion. It does not check that a lesson is scheduled or that a response already exists, and it never makes a saved response from an earlier date editable. `PUT /api/v1/devotion/notes` and `POST /api/v1/devotion/encounters` are unchanged: they accept the current local date only.
 

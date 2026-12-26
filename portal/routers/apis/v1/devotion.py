@@ -44,6 +44,11 @@ def _auth_user_id():
     return user_context.user_id
 
 
+def _time_zone() -> str | None:
+    request_context = get_request_context()
+    return request_context.headers.time_zone if request_context else None
+
+
 async def _read_daily_lesson(lesson_date: date, devotion_service: DevotionService) -> AnonymousDailyLessonResponse | DailyLessonResponse:
     locale_id = get_resolved_locale_id()
     locale_code = get_resolved_locale_code()
@@ -106,10 +111,7 @@ async def get_daily_lesson(
 async def start_daily_lesson(
     date_: date = Path(alias="date"), daily_lesson_start_service: DailyLessonStartService = Depends(Provide[Container.daily_lesson_start_service])
 ) -> LessonStartResponse:
-    request_context = get_request_context()
-    result = await daily_lesson_start_service.start(
-        auth_user_id=_auth_user_id(), lesson_date=date_, time_zone=request_context.headers.time_zone if request_context else None
-    )
+    result = await daily_lesson_start_service.start(auth_user_id=_auth_user_id(), lesson_date=date_, time_zone=_time_zone())
     return start_evidence_to_api(result)
 
 
@@ -127,10 +129,7 @@ async def start_daily_lesson(
 async def get_completion_eligibility(
     date_: date = Path(alias="date"), daily_lesson_start_service: DailyLessonStartService = Depends(Provide[Container.daily_lesson_start_service])
 ) -> CompletionEligibilityResponse:
-    request_context = get_request_context()
-    result = await daily_lesson_start_service.get_completion_eligibility(
-        auth_user_id=_auth_user_id(), lesson_date=date_, time_zone=request_context.headers.time_zone if request_context else None
-    )
+    result = await daily_lesson_start_service.get_completion_eligibility(auth_user_id=_auth_user_id(), lesson_date=date_, time_zone=_time_zone())
     return completion_eligibility_to_api(result)
 
 
@@ -146,10 +145,7 @@ async def get_completion_eligibility(
 )
 @inject
 async def record_encounter(request: EncounterRequest, devotion_service: DevotionService = Depends(Provide[Container.devotion_service])) -> EncounterResponse:
-    request_context = get_request_context()
-    result = await devotion_service.record_encounter(
-        auth_user_id=_auth_user_id(), encounter_date=request.date, time_zone=request_context.headers.time_zone if request_context else None
-    )
+    result = await devotion_service.record_encounter(auth_user_id=_auth_user_id(), encounter_date=request.date, time_zone=_time_zone())
     return encounter_result_to_api(result)
 
 
@@ -185,12 +181,8 @@ async def get_lesson_note(
 async def upsert_lesson_note(
     request: LessonNoteUpsertRequest, devotion_service: DevotionService = Depends(Provide[Container.devotion_service])
 ) -> LessonNoteResponse:
-    request_context = get_request_context()
     result = await devotion_service.upsert_lesson_note(
-        auth_user_id=_auth_user_id(),
-        command=upsert_lesson_note_to_command(request),
-        time_zone=request_context.headers.time_zone if request_context else None,
-        locale_id=get_resolved_locale_id(),
+        auth_user_id=_auth_user_id(), command=upsert_lesson_note_to_command(request), time_zone=_time_zone(), locale_id=get_resolved_locale_id()
     )
     return lesson_note_to_api(result)
 

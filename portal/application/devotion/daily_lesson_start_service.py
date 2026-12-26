@@ -11,7 +11,7 @@ from portal.application.devotion.results import CompletionEligibilityResult
 from portal.domain.app.ports import EndUserRepositoryPort
 from portal.domain.devotion.constants import DevotionErrorCode
 from portal.domain.devotion.entities import StartEvidence
-from portal.domain.devotion.grace_period import grace_period_end, resolve_time_zone
+from portal.domain.devotion.grace_period import grace_period_end, has_ended_in_every_zone, parse_time_zone
 from portal.domain.devotion.ports import StartEvidenceStorePort, StartEvidenceUnavailableError
 from portal.exceptions.responses import BadRequestException, ServiceUnavailableException, UnauthorizedException
 from portal.libs.decorators.sentry_tracer import distributed_trace
@@ -55,6 +55,8 @@ class DailyLessonStartService:
         now = self._now_provider()
         if lesson_date == now.astimezone(zone).date():
             return CompletionEligibilityResult(date=lesson_date, eligible=True)
+        if has_ended_in_every_zone(lesson_date, now):
+            return CompletionEligibilityResult(date=lesson_date, eligible=False)
         try:
             evidence = await self._store.get(user_id, lesson_date)
         except StartEvidenceUnavailableError as exc:
@@ -65,7 +67,7 @@ class DailyLessonStartService:
 
     @staticmethod
     def _zone_or_raise(time_zone: str | None) -> ZoneInfo:
-        zone = resolve_time_zone(time_zone)
+        zone = parse_time_zone(time_zone)
         if zone is None:
             raise BadRequestException(detail="X-Timezone must be a valid IANA time zone", error_code=DevotionErrorCode.INVALID_TIME_ZONE)
         return zone

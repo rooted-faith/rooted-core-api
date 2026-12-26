@@ -192,6 +192,16 @@ async def test_changing_the_device_time_zone_keeps_the_starting_deadline(api):
 
 
 @pytest.mark.asyncio
+async def test_a_zone_where_it_is_still_the_lesson_date_needs_no_evidence(api):
+    await api.at("2026-09-10T03:58:00Z").start(time_zone=TORONTO)
+
+    # The Toronto deadline has passed, and it is 21:31 on September 9 in Los Angeles.
+    eligibility = await api.at("2026-09-10T04:31:00Z").eligibility(time_zone="America/Los_Angeles")
+
+    assert eligibility.json() == {"date": LESSON, "eligible": True, "expiresAt": None}
+
+
+@pytest.mark.asyncio
 async def test_evidence_belongs_to_one_reader_and_one_date(api):
     await api.at("2026-09-10T03:58:00Z").start()
     api.at("2026-09-10T04:08:00Z")
@@ -263,7 +273,17 @@ async def test_a_start_that_failed_during_an_outage_can_be_retried_before_midnig
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("time_zone", [None, "", "Mars/Phobos", "America", "../etc/passwd", "A" * 300])
+async def test_an_outage_does_not_ask_for_a_retry_once_the_deadline_has_passed_everywhere(api):
+    async with _refusing_redis() as broken_url:
+        api.connect_redis(broken_url)
+
+        # 00:30 on September 10 comes last at UTC-12.
+        assert (await api.at("2026-09-10T12:29:59Z").eligibility()).status_code == 503
+        assert await api.at("2026-09-10T12:30:00Z").is_eligible() is False
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("time_zone", [None, "", "Mars/Phobos", "America", "../etc/passwd", "localtime", "A" * 300])
 async def test_start_and_eligibility_require_an_iana_time_zone(api, time_zone):
     for response in (await api.start(time_zone=time_zone), await api.eligibility(time_zone=time_zone)):
         assert response.status_code == 400
