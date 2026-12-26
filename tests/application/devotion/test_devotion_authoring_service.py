@@ -13,26 +13,35 @@ from portal.application.devotion.commands import (
 from portal.application.devotion.devotion_service import DevotionService
 from portal.application.devotion.mappers import daily_lesson_schedule_range_to_api, devotion_detail_to_api, devotion_page_to_api, devotion_translation_to_api
 from portal.domain.devotion.constants import DevotionErrorCode, DevotionStatus
-from portal.domain.devotion.entities import DailyLessonSchedule, Devotion, DevotionTranslation
+from portal.domain.devotion.entities import AuthoredReflectionQuestion, DailyLessonSchedule, Devotion, DevotionTranslation, ReflectionPrompt
 from portal.domain.locale.entities import Locale
 from portal.exceptions.responses import ConflictErrorException, NotFoundException
 
 
 class StubAuthoringDevotionRepository:
+    """Every question is worded in every active locale; only the translations named are present."""
+
     def __init__(self, *, active_locales: list[Locale], translation_locale_ids: set[UUID]):
         self.active_locales = active_locales
         self.translation_locale_ids = translation_locale_ids
         self.devotion_id = uuid4()
         self.status = DevotionStatus.DRAFT
 
+    async def lock_devotion(self, devotion_id: UUID):
+        pass
+
     async def get_devotion(self, devotion_id: UUID):
-        return Devotion(id=devotion_id, passage_start="JHN.3.16", passage_end="JHN.3.16", status=self.status)
+        translations = [
+            DevotionTranslation(locale_id=locale.id, locale_code=locale.code, apply="Apply", pray="Pray")
+            for locale in self.active_locales
+            if locale.id in self.translation_locale_ids
+        ]
+        prompts = [ReflectionPrompt(locale_id=locale.id, locale_code=locale.code, prompt="Who is God?") for locale in self.active_locales]
+        question = AuthoredReflectionQuestion(id=UUID(int=1), position=1, translations=prompts)
+        return Devotion(id=devotion_id, passage_start="JHN.3.16", passage_end="JHN.3.16", status=self.status, translations=translations, questions=[question])
 
     async def list_active_locales(self):
         return self.active_locales
-
-    async def list_translation_locale_ids(self, devotion_id: UUID):
-        return self.translation_locale_ids
 
     async def update_devotion_status(self, devotion_id: UUID, status: str):
         self.status = status
@@ -72,6 +81,11 @@ class InMemoryDevotionRepository:
     async def insert_devotion(self, devotion_id: UUID, passage_start: str, passage_end: str):
         self.devotions[devotion_id] = Devotion(id=devotion_id, passage_start=passage_start, passage_end=passage_end, status=DevotionStatus.DRAFT)
 
+    async def append_reflection_question(self, devotion_id: UUID, question_id: UUID, prompts: list[ReflectionPrompt]):
+        devotion = self.devotions[devotion_id]
+        question = AuthoredReflectionQuestion(id=question_id, position=len(devotion.questions) + 1, translations=list(prompts))
+        self.devotions[devotion_id] = devotion.model_copy(update={"questions": [*devotion.questions, question]})
+
     async def update_devotion(self, devotion_id: UUID, passage_start: str, passage_end: str):
         self.devotions[devotion_id] = self.devotions[devotion_id].model_copy(update={"passage_start": passage_start, "passage_end": passage_end})
         return 1
@@ -109,9 +123,11 @@ async def test_publish_devotion_rejects_when_an_active_locale_has_no_translation
 
     assert error.value.error_code == DevotionErrorCode.TRANSLATIONS_INCOMPLETE
     assert error.value.detail == {
-        "message": "Devotion cannot be marked ready until every active locale has a translation",
+        "message": "Devotion cannot be marked ready until it has one to three questions and every active locale is complete",
         "errorCode": "TRANSLATIONS_INCOMPLETE",
+        "questionCount": 1,
         "missingLocales": ["ja"],
+        "missingPrompts": [],
     }
 
 

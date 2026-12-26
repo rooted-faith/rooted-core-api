@@ -133,7 +133,7 @@ This answers only whether time allows a first completion. It does not check that
 ```
 
 - Match answers to questions by `id`, never by `position`. Positions ascend, can change, and can have gaps after a question is removed, so number questions by their place in the list.
-- The Admin translation write (`PUT …/translations/{locale}`) still takes prompts without IDs: the nth prompt replaces the text of the nth question. Swapping two texts there rewords both questions, it does not reorder them. Real reordering by `id` comes with ROO-449.
+- The legacy Admin translation write (`PUT …/translations/{locale}` with `reflect`) takes prompts without IDs: the nth prompt replaces the text of the nth question. Swapping two texts there rewords both questions, it does not reorder them. Editors reorder and reword by `id` through the [Admin question routes](admin-devotion-questions.md).
 - `questions` is `[]` for content saved before normalized questions (ROO-447) and not saved or imported again.
 
 ## Errors

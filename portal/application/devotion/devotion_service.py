@@ -1,6 +1,7 @@
 from collections.abc import Callable
 from datetime import date, datetime, timedelta, timezone
-from uuid import UUID, uuid4
+from typing import NoReturn
+from uuid import UUID, uuid4, uuid7
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from portal.application.bible.bible_service import BibleService
@@ -8,6 +9,9 @@ from portal.application.devotion.commands import (
     CreateDevotionCommand,
     DailyLessonScheduleQuery,
     DevotionPagesQuery,
+    ReflectionPromptCommand,
+    ReorderReflectionQuestionsCommand,
+    SaveReflectionQuestionCommand,
     ScheduleDailyLessonCommand,
     UpdateDevotionCommand,
     UpsertDevotionTranslationCommand,
@@ -24,9 +28,20 @@ from portal.application.devotion.results import (
 )
 from portal.domain.app.ports import EndUserRepositoryPort
 from portal.domain.bible.entities import BibleVerse
-from portal.domain.devotion.constants import DevotionErrorCode, DevotionStatus
-from portal.domain.devotion.entities import AnonymousDailyLesson, DailyLesson, Devotion, EncounterStreak, LessonNote, Passage, ScheduledDailyLesson
+from portal.domain.devotion.constants import DEFAULT_REFLECTION_QUESTIONS, MAX_REFLECTION_QUESTIONS, MIN_REFLECTION_QUESTIONS, DevotionErrorCode, DevotionStatus
+from portal.domain.devotion.entities import (
+    AnonymousDailyLesson,
+    AuthoredReflectionQuestion,
+    DailyLesson,
+    Devotion,
+    EncounterStreak,
+    LessonNote,
+    Passage,
+    ReflectionPrompt,
+    ScheduledDailyLesson,
+)
 from portal.domain.devotion.ports import DevotionRepositoryPort
+from portal.domain.devotion.publication import PublicationGaps, find_publication_gaps
 from portal.exceptions.responses import BadRequestException, ConflictErrorException, NotFoundException, UnauthorizedException
 from portal.libs.decorators.sentry_tracer import distributed_trace
 
@@ -109,6 +124,8 @@ class DevotionService:
     async def create_devotion(self, command: CreateDevotionCommand) -> DevotionDetailResult:
         devotion_id = uuid4()
         await self._repository.insert_devotion(devotion_id, command.passage_start.strip(), command.passage_end.strip())
+        for _ in range(DEFAULT_REFLECTION_QUESTIONS):
+            await self._repository.append_reflection_question(devotion_id, uuid7(), [])
         return self._to_detail_result(await self._get_devotion_or_raise(devotion_id))
 
     @distributed_trace()
@@ -152,21 +169,138 @@ class DevotionService:
 
     @distributed_trace()
     async def publish_devotion(self, devotion_id: UUID) -> DevotionDetailResult:
-        await self._get_devotion_or_raise(devotion_id)
-        active_locales = await self._repository.list_active_locales()
-        translation_locale_ids = await self._repository.list_translation_locale_ids(devotion_id)
-        missing_locales = [locale.code for locale in active_locales if locale.id not in translation_locale_ids]
-        if missing_locales:
-            raise ConflictErrorException(
-                detail={
-                    "message": "Devotion cannot be marked ready until every active locale has a translation",
-                    "errorCode": DevotionErrorCode.TRANSLATIONS_INCOMPLETE,
-                    "missingLocales": missing_locales,
-                },
-                error_code=DevotionErrorCode.TRANSLATIONS_INCOMPLETE,
-            )
+        # Locked like question edits, so none can open a gap between this check and the status change.
+        devotion = await self._lock_devotion_or_raise(devotion_id)
+        gaps = find_publication_gaps(devotion, await self._repository.list_active_locales())
+        self._raise_if_incomplete(gaps, "Devotion cannot be marked ready until it has one to three questions and every active locale is complete")
         await self._repository.update_devotion_status(devotion_id, DevotionStatus.READY)
         return self._to_detail_result(await self._get_devotion_or_raise(devotion_id))
+
+    @staticmethod
+    def _raise_if_incomplete(gaps: PublicationGaps, message: str) -> None:
+        if gaps.is_complete:
+            return
+        error_code = DevotionErrorCode.TRANSLATIONS_INCOMPLETE if gaps.question_count_in_range else DevotionErrorCode.QUESTION_COUNT_OUT_OF_RANGE
+        raise ConflictErrorException(
+            detail={
+                "message": message,
+                "errorCode": error_code,
+                "questionCount": gaps.question_count,
+                "missingLocales": gaps.missing_locales,
+                "missingPrompts": [
+                    {"questionId": str(item.question_id), "position": item.position, "missingLocales": item.missing_locales} for item in gaps.missing_prompts
+                ],
+            },
+            error_code=error_code,
+        )
+
+    async def _raise_if_ready_and_incomplete(self, devotion: Devotion) -> None:
+        if devotion.status != DevotionStatus.READY:
+            return
+        gaps = find_publication_gaps(devotion, await self._repository.list_active_locales())
+        self._raise_if_incomplete(gaps, "A ready Devotion must keep one to three questions worded in every active locale")
+
+    async def _lock_devotion_or_raise(self, devotion_id: UUID) -> Devotion:
+        await self._repository.lock_devotion(devotion_id)
+        return await self._get_devotion_or_raise(devotion_id)
+
+    @staticmethod
+    def _find_question_or_raise(devotion: Devotion, question_id: UUID) -> AuthoredReflectionQuestion:
+        for question in devotion.questions:
+            if question.id == question_id:
+                return question
+        raise NotFoundException(
+            detail="Reflection question not found in this Devotion",
+            error_code=DevotionErrorCode.QUESTION_NOT_FOUND,
+            context={"devotion_id": str(devotion.id), "question_id": str(question_id)},
+        )
+
+    @staticmethod
+    def _raise_question_count(detail: str, devotion: Devotion) -> NoReturn:
+        raise ConflictErrorException(
+            detail=detail,
+            error_code=DevotionErrorCode.QUESTION_COUNT_OUT_OF_RANGE,
+            context={"question_count": len(devotion.questions), "min": MIN_REFLECTION_QUESTIONS, "max": MAX_REFLECTION_QUESTIONS},
+        )
+
+    async def _resolve_prompts(self, translations: list[ReflectionPromptCommand]) -> list[ReflectionPrompt]:
+        prompts: list[ReflectionPrompt] = []
+        for item in translations:
+            locale = await self._repository.resolve_locale(item.locale_code)
+            if locale is None:
+                raise NotFoundException(
+                    detail="System locale not found", error_code=DevotionErrorCode.LOCALE_NOT_FOUND, context={"locale_code": item.locale_code}
+                )
+            if any(prompt.locale_id == locale.id for prompt in prompts):
+                raise BadRequestException(
+                    detail="Each locale may word a question only once",
+                    error_code=DevotionErrorCode.DUPLICATE_PROMPT_LOCALE,
+                    context={"locale_code": locale.code},
+                )
+            prompts.append(ReflectionPrompt(locale_id=locale.id, locale_code=locale.code, prompt=item.prompt.strip()))
+        return prompts
+
+    @distributed_trace()
+    async def add_reflection_question(self, devotion_id: UUID, command: SaveReflectionQuestionCommand) -> DevotionDetailResult:
+        devotion = await self._lock_devotion_or_raise(devotion_id)
+        prompts = await self._resolve_prompts(command.translations)
+        if len(devotion.questions) >= MAX_REFLECTION_QUESTIONS:
+            self._raise_question_count("A Devotion has at most three Reflection questions", devotion)
+        question = AuthoredReflectionQuestion(id=uuid7(), position=len(devotion.questions) + 1, translations=prompts)
+        await self._raise_if_ready_and_incomplete(devotion.model_copy(update={"questions": [*devotion.questions, question]}))
+        await self._repository.append_reflection_question(devotion_id, question.id, prompts)
+        return self._to_detail_result(await self._get_devotion_or_raise(devotion_id))
+
+    @distributed_trace()
+    async def update_reflection_question(self, devotion_id: UUID, question_id: UUID, command: SaveReflectionQuestionCommand) -> DevotionDetailResult:
+        devotion = await self._lock_devotion_or_raise(devotion_id)
+        self._find_question_or_raise(devotion, question_id)
+        prompts = await self._resolve_prompts(command.translations)
+        questions = [question.model_copy(update={"translations": prompts}) if question.id == question_id else question for question in devotion.questions]
+        await self._raise_if_ready_and_incomplete(devotion.model_copy(update={"questions": questions}))
+        await self._repository.replace_reflection_prompts(question_id, prompts)
+        return self._to_detail_result(await self._get_devotion_or_raise(devotion_id))
+
+    @distributed_trace()
+    async def reorder_reflection_questions(self, devotion_id: UUID, command: ReorderReflectionQuestionsCommand) -> DevotionDetailResult:
+        devotion = await self._lock_devotion_or_raise(devotion_id)
+        current = [question.id for question in devotion.questions]
+        if len(command.question_ids) != len(current) or set(command.question_ids) != set(current):
+            raise BadRequestException(
+                detail="The order must list every question of the Devotion exactly once",
+                error_code=DevotionErrorCode.QUESTION_ORDER_MISMATCH,
+                context={"question_ids": [str(question_id) for question_id in current]},
+            )
+        await self._repository.reorder_reflection_questions(devotion_id, command.question_ids)
+        return self._to_detail_result(await self._get_devotion_or_raise(devotion_id))
+
+    @distributed_trace()
+    async def delete_reflection_question(self, devotion_id: UUID, question_id: UUID) -> None:
+        devotion = await self._lock_devotion_or_raise(devotion_id)
+        self._find_question_or_raise(devotion, question_id)
+        if len(devotion.questions) <= MIN_REFLECTION_QUESTIONS:
+            self._raise_question_count("A Devotion keeps at least one Reflection question", devotion)
+        if await self._repository.question_has_answers(question_id):
+            raise ConflictErrorException(
+                detail="A Reflection question with saved answers cannot be removed",
+                error_code=DevotionErrorCode.QUESTION_HAS_ANSWERS,
+                context={"question_id": str(question_id)},
+            )
+        await self._raise_if_ready_and_incomplete(
+            devotion.model_copy(update={"questions": [question for question in devotion.questions if question.id != question_id]})
+        )
+        await self._repository.delete_reflection_question(devotion_id, question_id)
+
+    @distributed_trace()
+    async def duplicate_devotion(self, devotion_id: UUID) -> DevotionDetailResult:
+        """Copy authored content into a new unscheduled draft with new ids; schedules and readers' responses stay with the source."""
+        source = await self._lock_devotion_or_raise(devotion_id)
+        copy_id = uuid4()
+        await self._repository.insert_devotion(copy_id, source.passage_start, source.passage_end)
+        await self._repository.copy_translations(source.id, copy_id)
+        for question in source.questions:
+            await self._repository.append_reflection_question(copy_id, uuid7(), question.translations)
+        return self._to_detail_result(await self._get_devotion_or_raise(copy_id))
 
     @distributed_trace()
     async def get_devotion_pages(self, query: DevotionPagesQuery) -> DevotionPageResult:

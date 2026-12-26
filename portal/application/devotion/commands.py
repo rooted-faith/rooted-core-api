@@ -19,9 +19,22 @@ class UpdateDevotionCommand(CreateDevotionCommand):
 
 
 class UpsertDevotionTranslationCommand(BaseModel):
-    reflect: list[str] = Field(default_factory=list)
+    reflect: list[str] | None = None
     apply: str = Field(min_length=1)
     pray: str = Field(min_length=1)
+
+
+class ReflectionPromptCommand(BaseModel):
+    locale_code: str = Field(min_length=1, max_length=64)
+    prompt: str = Field(min_length=1)
+
+
+class SaveReflectionQuestionCommand(BaseModel):
+    translations: list[ReflectionPromptCommand] = Field(default_factory=list)
+
+
+class ReorderReflectionQuestionsCommand(BaseModel):
+    question_ids: list[UUID] = Field(min_length=1)
 
 
 class UpsertLessonNoteCommand(BaseModel):
