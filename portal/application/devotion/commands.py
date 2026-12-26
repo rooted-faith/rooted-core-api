@@ -43,6 +43,17 @@ class UpsertLessonNoteCommand(BaseModel):
     reflects: list[str | None] = Field(default_factory=list)
 
 
+class ReflectionAnswerCommand(BaseModel):
+    question_id: UUID
+    answer: str | None = None
+
+
+class CompleteDailyDevotionCommand(BaseModel):
+    date: date
+    body: str | None = None
+    answers: list[ReflectionAnswerCommand] = Field(default_factory=list)
+
+
 class DevotionPagesQuery(BaseModel):
     page: int = Field(default=0, ge=0)
     page_size: int = Field(default=10, ge=1, le=100)

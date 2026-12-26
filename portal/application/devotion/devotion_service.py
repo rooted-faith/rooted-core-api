@@ -509,6 +509,8 @@ class DevotionService:
                 detail="Encounter day must be recorded for the caller's current local date", error_code=DevotionErrorCode.ENCOUNTER_DATE_NOT_TODAY
             )
         end_user_id = await self._get_end_user_id(auth_user_id)
+        # Takes turns with Daily devotion completion, which can credit an earlier day after this one.
+        await self._repository.lock_encounter_writes(end_user_id)
         inserted = await self._repository.insert_encounter_day(end_user_id, encounter_date)
         streak = await self._repository.get_encounter_streak(end_user_id)
         welcome_back = bool(streak and streak.last_encounter_date and streak.last_encounter_date < encounter_date - timedelta(days=1))

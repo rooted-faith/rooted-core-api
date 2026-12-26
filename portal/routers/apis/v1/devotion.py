@@ -5,10 +5,13 @@ from dependency_injector.wiring import Provide, inject
 from fastapi import Depends, Path, Query
 from starlette import status
 
+from portal.application.devotion.daily_devotion_completion_service import DailyDevotionCompletionService
 from portal.application.devotion.daily_lesson_start_service import DailyLessonStartService
 from portal.application.devotion.devotion_service import DevotionService
 from portal.application.devotion.mappers import (
+    complete_daily_devotion_to_command,
     completion_eligibility_to_api,
+    daily_devotion_completion_to_api,
     daily_lesson_to_api,
     encounter_result_to_api,
     lesson_note_to_api,
@@ -25,6 +28,8 @@ from portal.routers.auth_router import AuthRouter
 from portal.serializers.apis.v1.devotion import (
     AnonymousDailyLessonResponse,
     CompletionEligibilityResponse,
+    DailyDevotionCompletionRequest,
+    DailyDevotionCompletionResponse,
     DailyLessonResponse,
     EncounterRequest,
     EncounterResponse,
@@ -134,6 +139,28 @@ async def get_completion_eligibility(
 ) -> CompletionEligibilityResponse:
     result = await daily_lesson_start_service.get_completion_eligibility(auth_user_id=_auth_user_id(), lesson_date=date_, time_zone=_time_zone())
     return completion_eligibility_to_api(result)
+
+
+@router.post(
+    path="/lessons/{date}/complete",
+    require_auth=True,
+    optional_auth=False,
+    response_model=DailyDevotionCompletionResponse,
+    response_model_by_alias=True,
+    status_code=status.HTTP_200_OK,
+    operation_id="complete_daily_lesson",
+    summary="Save the End user's Daily devotion response and credit its Encounter day together",
+)
+@inject
+async def complete_daily_lesson(
+    request: DailyDevotionCompletionRequest,
+    date_: date = Path(alias="date"),
+    completion_service: DailyDevotionCompletionService = Depends(Provide[Container.daily_devotion_completion_service]),
+) -> DailyDevotionCompletionResponse:
+    result = await completion_service.complete(
+        auth_user_id=_auth_user_id(), command=complete_daily_devotion_to_command(date_, request), time_zone=_time_zone(), locale_id=get_resolved_locale_id()
+    )
+    return daily_devotion_completion_to_api(result)
 
 
 @router.post(

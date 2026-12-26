@@ -17,6 +17,7 @@ from portal.application.auth.review_passcode_service import ReviewPasscodeServic
 from portal.application.bible.bible_service import BibleService
 from portal.application.bible.chapter_fill_gate import ChapterFillGate
 from portal.application.bible.verse_mark_service import VerseMarkService
+from portal.application.devotion.daily_devotion_completion_service import DailyDevotionCompletionService
 from portal.application.devotion.daily_lesson_start_service import DailyLessonStartService
 from portal.application.devotion.devotion_service import DevotionService
 from portal.application.feedback.feedback_service import FeedbackService
@@ -100,6 +101,12 @@ class AppContainer(containers.DeclarativeContainer):
     )
     start_evidence_store = providers.Factory(StartEvidenceCache, redis_client=core.redis_client)
     daily_lesson_start_service = providers.Factory(DailyLessonStartService, start_evidence_store=start_evidence_store, end_user_repository=end_user_repository)
+    daily_devotion_completion_service = providers.Factory(
+        DailyDevotionCompletionService,
+        devotion_repository=devotion_repository,
+        end_user_repository=end_user_repository,
+        daily_lesson_start_service=daily_lesson_start_service,
+    )
     diary_repository = providers.Factory(DiaryRepository, session=core.request_session)
     diary_service = providers.Factory(DiaryService, diary_repository=diary_repository, end_user_repository=end_user_repository)
     personal_prayer_repository = providers.Factory(PersonalPrayerRepository, session=core.request_session)
