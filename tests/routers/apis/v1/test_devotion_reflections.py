@@ -375,3 +375,33 @@ async def test_private_answers_never_reach_the_request_log(world: World, caplog:
 
     assert "/devotion/notes" in caplog.text
     assert "secret" not in caplog.text.lower()
+
+
+@pytest.mark.asyncio
+async def test_a_prompt_added_after_an_answered_one_was_removed_is_a_new_question(world: World) -> None:
+    devotion_id = await world.publish_devotion(DAY)
+    _, removed_question = _ids(await world.lesson())
+    await world.save(["He is near", "I will call my sister"])
+    await world.translate(devotion_id, {code: ["Only"] for code in LOCALES})
+
+    await world.translate(devotion_id, {code: ["Only", "Unrelated"] for code in LOCALES})
+
+    english, chinese = await world.lesson(), await world.lesson(locale_code="zh-Hant-TW")
+    assert [question["prompt"] for question in english["questions"]] == ["Only", "Unrelated"]
+    assert _ids(english) == _ids(chinese)
+    assert removed_question not in _ids(english)
+    assert removed_question in [answer["questionId"] for answer in english["note"]["answers"]]
+
+
+@pytest.mark.asyncio
+async def test_a_reader_answers_the_questions_shown_in_their_own_locale(world: World) -> None:
+    await world.publish_devotion(DAY, prompts={**PROMPTS, "zh-Hant-TW": ["一", "二", "三"]})
+    questions = _ids(await world.lesson(locale_code="en"))
+
+    english = await world.save(["One", "Two"])
+    assert english.status_code == 200, english.text
+    assert [answer["questionId"] for answer in english.json()["answers"]] == questions
+
+    world.locale_code = "zh-Hant-TW"
+    assert (await world.save(["一", "二"])).status_code == 400
+    assert (await world.save(["一", "二", "三"])).status_code == 200

@@ -307,13 +307,15 @@ class DevotionService:
         return note
 
     @distributed_trace()
-    async def upsert_lesson_note(self, *, auth_user_id: UUID, command: UpsertLessonNoteCommand, time_zone: str | None) -> LessonNote:
+    async def upsert_lesson_note(
+        self, *, auth_user_id: UUID, command: UpsertLessonNoteCommand, time_zone: str | None, locale_id: UUID | None = None
+    ) -> LessonNote:
         current_local_date = self._current_local_date(time_zone)
         if command.date != current_local_date:
             raise BadRequestException(
                 detail="Daily devotion response must be written for the caller's current local date", error_code=DevotionErrorCode.LESSON_NOTE_DATE_NOT_TODAY
             )
-        question_ids = await self._repository.list_scheduled_question_ids(command.date)
+        question_ids = await self._repository.list_scheduled_question_ids(command.date, locale_id)
         expected_count = len(question_ids) or await self._repository.get_scheduled_reflect_count(command.date)
         cleaned_reflects = self._clean_required_reflects(command.reflects, expected_count)
         cleaned_body = self._clean_optional_body(command.body)

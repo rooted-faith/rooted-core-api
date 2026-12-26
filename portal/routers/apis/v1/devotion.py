@@ -140,7 +140,10 @@ async def upsert_lesson_note(
 ) -> LessonNoteResponse:
     request_context = get_request_context()
     result = await devotion_service.upsert_lesson_note(
-        auth_user_id=_auth_user_id(), command=upsert_lesson_note_to_command(request), time_zone=request_context.headers.time_zone if request_context else None
+        auth_user_id=_auth_user_id(),
+        command=upsert_lesson_note_to_command(request),
+        time_zone=request_context.headers.time_zone if request_context else None,
+        locale_id=get_resolved_locale_id(),
     )
     return lesson_note_to_api(result)
 

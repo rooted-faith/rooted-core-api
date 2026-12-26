@@ -49,7 +49,7 @@ class StubDevotionService:
     async def get_lesson_note(self, *, auth_user_id, note_date):
         return LessonNote(id=NOTE_ID, date=note_date, body="Saved note", reflects=["Saved answer"], created_at=NOTE_TIMESTAMP, updated_at=NOTE_TIMESTAMP)
 
-    async def upsert_lesson_note(self, *, auth_user_id, command, time_zone):
+    async def upsert_lesson_note(self, *, auth_user_id, command, time_zone, locale_id):
         assert time_zone == "America/Toronto"
         return LessonNote(
             id=NOTE_ID,

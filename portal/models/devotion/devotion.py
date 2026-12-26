@@ -47,8 +47,7 @@ class ReflectionQuestionTranslation(ModelBase, AuditCreatedAtMixin, AuditUpdated
     __tablename__ = "reflection_question_translations"
     __extra_table_args__ = (sa.UniqueConstraint("question_id", "locale_id"), {"comment": "Reflection question prompt in one locale"})
 
-    # Named explicitly: the convention name exceeds PostgreSQL's 63-character limit.
-    question_id = Column(UUID, sa.ForeignKey(ReflectionQuestion.id, ondelete="CASCADE", name="fk_reflection_question_translations_question_id"), nullable=False)
+    question_id = Column(UUID, sa.ForeignKey(ReflectionQuestion.id, ondelete="CASCADE"), nullable=False)
     locale_id = Column(UUID, sa.ForeignKey(SystemLocale.id), nullable=False, index=True)
     prompt = Column(sa.Text, nullable=False)
 

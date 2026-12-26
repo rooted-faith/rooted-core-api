@@ -312,8 +312,8 @@ async def test_response_saved_through_today_appears_in_timeline_as_the_same_reco
     repository = JournalTimelineRepository(db_session)
     devotion_repository = DevotionRepository(db_session)
 
-    saved = await devotion_repository.upsert_lesson_note(seed.bob, DAY_3, "First save", ["Answer"])
-    resaved = await devotion_repository.upsert_lesson_note(seed.bob, DAY_3, "Second save", ["Answer"])
+    saved = await devotion_repository.upsert_lesson_note(seed.bob, DAY_3, "First save", ["Answer"], [])
+    resaved = await devotion_repository.upsert_lesson_note(seed.bob, DAY_3, "Second save", ["Answer"], [])
 
     records, _ = await _list(repository, seed, user_id=seed.bob, record_date=DAY_3)
     assert [record.id for record in records] == [saved.id] == [resaved.id]

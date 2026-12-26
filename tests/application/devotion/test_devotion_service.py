@@ -52,7 +52,7 @@ class StubDevotionRepository:
     async def get_lesson_note(self, user_id, note_date):
         return self.notes.get((user_id, note_date))
 
-    async def list_scheduled_question_ids(self, lesson_date):
+    async def list_scheduled_question_ids(self, lesson_date, locale_id):
         return self.question_ids
 
     async def get_scheduled_reflect_count(self, lesson_date):
@@ -62,7 +62,7 @@ class StubDevotionRepository:
             return len(self.lesson.reflect)
         return None
 
-    async def upsert_lesson_note(self, user_id, note_date, body, reflects, question_ids=()):
+    async def upsert_lesson_note(self, user_id, note_date, body, reflects, question_ids):
         answers = [ReflectionAnswer(question_id=question_id, answer=answer) for question_id, answer in zip(question_ids, reflects)]
         existing = self.notes.get((user_id, note_date))
         now = datetime(2026, 9, 10, 2, 30, tzinfo=timezone.utc)

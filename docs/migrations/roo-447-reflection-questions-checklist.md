@@ -32,7 +32,7 @@ CREATE TABLE devotion.reflection_question_translations (
     updated_at TIMESTAMPTZ DEFAULT now() NOT NULL,
     CONSTRAINT pk_reflection_question_translations PRIMARY KEY (id),
     CONSTRAINT uq_reflection_question_translations_question_id_locale_id UNIQUE (question_id, locale_id),
-    CONSTRAINT fk_reflection_question_translations_question_id FOREIGN KEY (question_id) REFERENCES devotion.reflection_questions (id) ON DELETE CASCADE,
+    CONSTRAINT fk_reflection_question_translations_question_id_reflect_1a96 FOREIGN KEY (question_id) REFERENCES devotion.reflection_questions (id) ON DELETE CASCADE,
     CONSTRAINT fk_reflection_question_translations_locale_id_system_locale FOREIGN KEY (locale_id) REFERENCES public.system_locale (id)
 );
 CREATE INDEX ix_reflection_question_translations_locale_id ON devotion.reflection_question_translations (locale_id);
@@ -56,6 +56,7 @@ Column and table comments come from the ORM.
 
 - **`DEFERRABLE INITIALLY IMMEDIATE` is required.** It lets one `UPDATE` swap positions (ROO-449). It also means `ON CONFLICT (devotion_id, position)` cannot be used.
 - **`reflection_answers.question_id` has no `ON DELETE` on purpose.** Removing authored content must never erase a reader's private answer.
+- **`…_reflect_1a96` is not a typo.** Alembic writes the full convention name. SQLAlchemy shortens it to PostgreSQL's 63-character limit.
 - **No upper limit on `position`.** The legacy translation write accepts any number of prompts. ROO-449 enforces one to three.
 - **No table links an answer to the scheduled Devotion.** The database rejects an unknown question and a second answer to the same question. The API must check that a question belongs to the date's lesson.
 
