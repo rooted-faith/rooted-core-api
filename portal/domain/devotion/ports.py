@@ -1,10 +1,10 @@
 from collections.abc import Sequence
-from datetime import date
+from datetime import date, datetime
 from typing import Protocol
 from uuid import UUID
 
 from portal.domain.devotion.constants import DevotionStatus
-from portal.domain.devotion.entities import DailyLessonSchedule, Devotion, EncounterStreak, LessonNote, ScheduledDailyLesson
+from portal.domain.devotion.entities import DailyLessonSchedule, Devotion, EncounterStreak, LessonNote, ScheduledDailyLesson, StartEvidence
 from portal.domain.locale.entities import Locale
 
 
@@ -64,3 +64,15 @@ class DevotionRepositoryPort(Protocol):
     async def delete_daily_lesson_schedule(self, lesson_date: date) -> int: ...
 
     async def list_daily_lesson_schedules(self, from_date: date, to_date: date) -> list[DailyLessonSchedule]: ...
+
+
+class StartEvidenceUnavailableError(Exception):
+    """Raised when the store cannot answer. It never means that evidence is missing."""
+
+
+class StartEvidenceStorePort(Protocol):
+    async def get(self, user_id: UUID, lesson_date: date) -> StartEvidence | None: ...
+
+    async def keep_live_or_save(self, user_id: UUID, evidence: StartEvidence, now: datetime) -> StartEvidence:
+        """Return the evidence already stored for the reader and date if it is live at `now`; otherwise save and return the given one."""
+        ...

@@ -72,6 +72,48 @@ GET /api/v1/devotion/notes/{date}
 - Works for today and historical dates, even if no Daily lesson is scheduled on that date.
 - Returns `200` with the same `LessonNoteResponse` shape (`id`, `date`, `body`, `reflects`, `answers`, `createdAt`, `updatedAt`), or `404 LESSON_NOTE_NOT_FOUND` if the caller has no response for that date.
 
+### Start today's Daily devotion
+
+```
+POST /api/v1/devotion/lessons/{date}/start
+X-Timezone: America/Toronto
+```
+
+Records that the reader began before midnight, so that they may finish during the **Grace period** ([ADR 0020](../adr/0020-atomic-daily-devotion-completion.md)). No request body. `date` must be the current local date in `X-Timezone` by the server's clock.
+
+Response `200`:
+
+```json
+{ "date": "2026-09-09", "timeZone": "America/Toronto", "expiresAt": "2026-09-10T04:30:00Z" }
+```
+
+- `expiresAt` is 00:30 on the next day in the starting time zone. Completion must happen before that instant.
+- Repeating the call returns the original `timeZone` and `expiresAt`, even from another time zone. Once that deadline has passed, a start from a zone where it is still `date` records a new one.
+- The evidence lives in Redis per reader and date, holds only the zone and the deadline, and is removed at the deadline.
+- Call it in the background. Writing and same-day completion do not depend on it. On `503`, retry while it is still `date`.
+
+### Ask whether a date can still be completed
+
+```
+GET /api/v1/devotion/lessons/{date}/completion-eligibility
+X-Timezone: America/Toronto
+```
+
+Response `200`:
+
+```json
+{ "date": "2026-09-09", "eligible": true, "expiresAt": "2026-09-10T04:30:00Z" }
+```
+
+| `date` | Result |
+| ------ | ------ |
+| Current local date in `X-Timezone` | `eligible: true`, `expiresAt: null`. Redis is not read. |
+| Any other date, with a recorded start before its deadline | `eligible: true` with the deadline |
+| Any other date, without a recorded start or from the deadline on | `eligible: false`, `expiresAt: null` |
+| Any other date, while Redis is unavailable | `503 START_EVIDENCE_UNAVAILABLE`: undecided, retry |
+
+This answers only whether time allows a first completion. It does not check that a lesson is scheduled or that a response already exists, and it never makes a saved response from an earlier date editable. `PUT /api/v1/devotion/notes` and `POST /api/v1/devotion/encounters` are unchanged: they accept the current local date only.
+
 ### Embedded response on Daily lesson reads
 
 `GET /api/v1/devotion/today?date=YYYY-MM-DD` and `GET /api/v1/devotion/lessons/{date}` return:
@@ -100,13 +142,15 @@ The standard error envelope: `{"detail": "…", "error_code": "…"}`.
 
 | Status | `error_code` | When |
 | --- | --- | --- |
-| 400 | `INVALID_TIME_ZONE` | Missing or invalid IANA `X-Timezone` header on `PUT /api/v1/devotion/notes` |
+| 400 | `INVALID_TIME_ZONE` | Missing or invalid IANA `X-Timezone` header on any route above that requires it |
 | 400 | `LESSON_NOTE_DATE_NOT_TODAY` | Request `date` does not equal the server's current date in `X-Timezone` (past, future, or after midnight) |
 | 400 | `LESSON_NOTE_REFLECTS_INCOMPLETE` | `reflects` is empty, contains any null/blank answer, or does not match the scheduled Daily lesson's reflection prompt count |
+| 400 | `LESSON_START_DATE_NOT_TODAY` | `date` on `POST /api/v1/devotion/lessons/{date}/start` is not the current local date in `X-Timezone` |
 | 401 | — | Missing/invalid bearer token or credential has no End user |
 | 404 | `LESSON_NOTE_NOT_FOUND` | Caller has no saved response for `{date}` on `GET /api/v1/devotion/notes/{date}` |
 | 405 | — | Unsupported method such as `DELETE /api/v1/devotion/notes` or `DELETE /api/v1/devotion/notes/{date}` |
 | 422 | — | Invalid JSON shape, missing `date`, or forbidden extra fields |
+| 503 | `START_EVIDENCE_UNAVAILABLE` | Redis cannot record or read start evidence; retry |
 
 ## Schema and migration notes
 

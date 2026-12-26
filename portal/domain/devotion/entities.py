@@ -75,6 +75,14 @@ class EncounterStreak(BaseModel):
     last_encounter_date: date | None
 
 
+class StartEvidence(BaseModel):
+    """Server-verified proof that a reader started a Daily lesson on its local date. Carries no private writing."""
+
+    date: date
+    time_zone: str
+    expires_at: datetime
+
+
 class DevotionTranslation(BaseModel):
     locale_id: UUID
     locale_code: str

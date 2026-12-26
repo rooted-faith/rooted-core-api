@@ -4,12 +4,15 @@ from dependency_injector.wiring import Provide, inject
 from fastapi import Depends, Path, Query
 from starlette import status
 
+from portal.application.devotion.daily_lesson_start_service import DailyLessonStartService
 from portal.application.devotion.devotion_service import DevotionService
 from portal.application.devotion.mappers import (
+    completion_eligibility_to_api,
     daily_lesson_to_api,
     encounter_result_to_api,
     lesson_note_to_api,
     rhythm_result_to_api,
+    start_evidence_to_api,
     upsert_lesson_note_to_command,
 )
 from portal.container import Container
@@ -20,11 +23,13 @@ from portal.route_classes.auth_route import PrivateAuthRoute
 from portal.routers.auth_router import AuthRouter
 from portal.serializers.apis.v1.devotion import (
     AnonymousDailyLessonResponse,
+    CompletionEligibilityResponse,
     DailyLessonResponse,
     EncounterRequest,
     EncounterResponse,
     LessonNoteResponse,
     LessonNoteUpsertRequest,
+    LessonStartResponse,
     RhythmResponse,
 )
 
@@ -85,6 +90,48 @@ async def get_daily_lesson(
     date_: date = Path(alias="date"), devotion_service: DevotionService = Depends(Provide[Container.devotion_service])
 ) -> AnonymousDailyLessonResponse | DailyLessonResponse:
     return await _read_daily_lesson(date_, devotion_service)
+
+
+@router.post(
+    path="/lessons/{date}/start",
+    require_auth=True,
+    optional_auth=False,
+    response_model=LessonStartResponse,
+    response_model_by_alias=True,
+    status_code=status.HTTP_200_OK,
+    operation_id="start_daily_lesson",
+    summary="Record that the End user began today's Daily devotion",
+)
+@inject
+async def start_daily_lesson(
+    date_: date = Path(alias="date"), daily_lesson_start_service: DailyLessonStartService = Depends(Provide[Container.daily_lesson_start_service])
+) -> LessonStartResponse:
+    request_context = get_request_context()
+    result = await daily_lesson_start_service.start(
+        auth_user_id=_auth_user_id(), lesson_date=date_, time_zone=request_context.headers.time_zone if request_context else None
+    )
+    return start_evidence_to_api(result)
+
+
+@router.get(
+    path="/lessons/{date}/completion-eligibility",
+    require_auth=True,
+    optional_auth=False,
+    response_model=CompletionEligibilityResponse,
+    response_model_by_alias=True,
+    status_code=status.HTTP_200_OK,
+    operation_id="get_completion_eligibility",
+    summary="Whether the End user can still complete the Daily devotion for a date",
+)
+@inject
+async def get_completion_eligibility(
+    date_: date = Path(alias="date"), daily_lesson_start_service: DailyLessonStartService = Depends(Provide[Container.daily_lesson_start_service])
+) -> CompletionEligibilityResponse:
+    request_context = get_request_context()
+    result = await daily_lesson_start_service.get_completion_eligibility(
+        auth_user_id=_auth_user_id(), lesson_date=date_, time_zone=request_context.headers.time_zone if request_context else None
+    )
+    return completion_eligibility_to_api(result)
 
 
 @router.post(
