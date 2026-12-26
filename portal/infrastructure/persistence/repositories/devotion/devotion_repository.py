@@ -18,7 +18,7 @@ from portal.domain.devotion.entities import (
 from portal.domain.devotion.entities import Devotion as DevotionEntity
 from portal.domain.devotion.entities import DevotionTranslation as DevotionTranslationEntity
 from portal.domain.locale.entities import Locale
-from portal.infrastructure.persistence.repositories.devotion.reflection_expressions import ordered_prompts
+from portal.infrastructure.persistence.repositories.devotion.reflection_expressions import ordered_answers, ordered_prompts
 from portal.libs.database import Session
 from portal.libs.database.execute_result import affected_rows
 from portal.models import (
@@ -223,6 +223,42 @@ class DevotionRepository:
                 .on_conflict_do_update(index_elements=["lesson_note_id", "question_id"], set_={"answer": answer, "updated_at": sa.func.now()})
                 .execute()
             )
+
+    async def update_reflection_answer(self, user_id: UUID, note_date: date, question_id: UUID, answer: str) -> LessonNote | None:
+        """Replace one existing answer of a response. `None` when the reader has no response on that date."""
+        # The lock lets the legacy copy below see every answer that concurrent edits committed before this one.
+        # Session fetch helpers run outside a transaction, where FOR UPDATE is released at once; execute() keeps it until commit.
+        note_id_query = sa.select(LessonNoteModel.id).where(LessonNoteModel.user_id == user_id).where(LessonNoteModel.date == note_date)
+        if affected_rows(await self._session.execute(note_id_query.with_for_update())) < 1:
+            return None
+        note_id = await self._session.fetchval(note_id_query)
+        await (
+            self._session.update(ReflectionAnswerModel)
+            .values(answer=answer, updated_at=sa.func.now())
+            .where(ReflectionAnswerModel.lesson_note_id == note_id)
+            .where(ReflectionAnswerModel.question_id == question_id)
+            .execute()
+        )
+        await (
+            self._session.update(LessonNoteModel)
+            .values(reflect_answers=ordered_answers(), updated_at=sa.func.now())
+            .where(LessonNoteModel.id == note_id)
+            .execute()
+        )
+        return await self.get_lesson_note(user_id, note_date)
+
+    async def update_lesson_note_body(self, user_id: UUID, note_date: date, body: str | None) -> LessonNote | None:
+        """Replace only the optional note of an existing response. `None` when the reader has no response on that date."""
+        updated = await (
+            self._session.update(LessonNoteModel)
+            .values(body=body, updated_at=sa.func.now())
+            .where(LessonNoteModel.user_id == user_id)
+            .where(LessonNoteModel.date == note_date)
+            .execute()
+        )
+        if affected_rows(updated) < 1:
+            return None
+        return await self.get_lesson_note(user_id, note_date)
 
     async def get_devotion(self, devotion_id: UUID) -> DevotionEntity | None:
         devotion = await (

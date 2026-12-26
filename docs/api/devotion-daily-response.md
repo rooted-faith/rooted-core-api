@@ -9,7 +9,7 @@ All daily-response routes require a signed-in End user (`Authorization: Bearer �
 - **Required reflection answers, optional free notes.** Today's writing flow stays unchanged: every reflection prompt for that day must be answered (`reflects`, non-empty list where every answer is non-blank after trimming, matching the scheduled lesson's prompt count when a lesson is scheduled for that date), while free notes (`body`) are optional (`null` or omitted, and whitespace-only `body` is normalized to `null`). Clients must validate required `reflects` locally before calling the API; the server enforces the same rule independently (`400 LESSON_NOTE_REFLECTS_INCOMPLETE`).
 - **Answers belong to questions.** Each Reflection question has an `id` that is the same in every language and on every date the Devotion is scheduled. `PUT /api/v1/devotion/notes` still takes ordered text: the nth entry of `reflects` answers the nth question of the scheduled lesson. The server stores it under that question's `id` and returns it in `answers`. `reflect` and `reflects` both follow the questions' current order. The nth question is counted in the request locale (`Accept-Language`), so send the same locale as the lesson read.
 - **One canonical record per End user and date.** Writing is bound to `(user_id, date)`, not to a pooled `devotions` content row. Repeated saves on the same day update `body`, the answers, and `updatedAt` in place while keeping the same `id` and `createdAt`. Today (`GET /api/v1/devotion/today`, `GET /api/v1/devotion/lessons/{date}`), direct response reads (`GET /api/v1/devotion/notes/{date}`), Journal detail (rendered similarly to Today's saved devotion result), and Journey review all read this same canonical record.
-- **Current local date only for writes.** `PUT /api/v1/devotion/notes` requires `X-Timezone` containing a valid IANA time zone name (for example `America/Toronto` or `Asia/Taipei`). The server converts its current UTC instant into `X-Timezone` and accepts the write only when `date` equals that local calendar date. Missing or invalid `X-Timezone` returns `400 INVALID_TIME_ZONE`. Past dates, future dates, and saves that cross midnight return `400 LESSON_NOTE_DATE_NOT_TODAY` without mutating stored data.
+- **Current local date only for writes.** `PUT /api/v1/devotion/notes` and the two edit routes require `X-Timezone` containing a valid IANA time zone name (for example `America/Toronto` or `Asia/Taipei`). The server converts its current UTC instant into `X-Timezone` and accepts the write only when `date` equals that local calendar date. Missing or invalid `X-Timezone` returns `400 INVALID_TIME_ZONE`. Past dates, future dates, and saves that cross midnight return `400 LESSON_NOTE_DATE_NOT_TODAY` without mutating stored data.
 - **Historical responses are read-only; no individual deletion.** Past responses remain readable via `GET /api/v1/devotion/notes/{date}` and `GET /api/v1/devotion/lessons/{date}`. No `DELETE` route is exposed for daily responses (including today's): `DELETE /api/v1/devotion/notes` and `DELETE /api/v1/devotion/notes/{date}` return `405 Method Not Allowed`. Because all reflection answers are required on every save, blank replacement cannot act as an undocumented deletion path. Whole-account deletion (`DELETE /api/v1/users/me`) removes all rows in `devotion.lesson_notes` via `ON DELETE CASCADE`.
 - **Independent of Encounter day.** Writing a daily response is optional and never gates `POST /api/v1/devotion/encounters`. Saving a response does not record an Encounter day. This describes the two existing write APIs, which stay as they are until the atomic completion of [ADR 0020](../adr/0020-atomic-daily-devotion-completion.md) replaces them.
 - **Private to the author.** Every read and write is scoped to the authenticated caller's End user. `devotion.lesson_notes` and `devotion.reflection_answers` are never exposed in Fellowship queries, group analytics, or exports. The devotion routes log only route metadata, never bodies.
@@ -61,6 +61,47 @@ Response `200`:
 ```
 
 `answers` has the same text and order as `reflects`. It is `[]` when the date has no scheduled lesson, or when the content or the response predates normalized questions (ROO-447).
+
+### Edit one Reflection answer of today's response
+
+```
+PUT /api/v1/devotion/notes/{date}/answers/{question_id}
+X-Timezone: America/Toronto
+```
+
+Request body:
+
+```json
+{ "answer": "A corrected answer" }
+```
+
+- Changes only the answer to `question_id`. The other answers, `body`, `id`, and `createdAt` stay as they are. Encounter day and streak are never touched.
+- `date` must be the current local date in `X-Timezone`. This holds during the **Grace period** too: a response from an earlier date cannot be edited, even before 00:30.
+- The caller must already have a response on `date` (`404 LESSON_NOTE_NOT_FOUND` otherwise). Editing never creates one.
+- `question_id` must be a question of the Daily lesson scheduled on `date`, in any language (`404 REFLECTION_QUESTION_NOT_IN_LESSON` otherwise).
+- The response must already hold an answer to `question_id` in `answers` (`404 REFLECTION_ANSWER_NOT_FOUND` otherwise). Editing never adds an answer. A response whose `answers` is `[]` (saved before its lesson had questions, ROO-447) cannot be edited by question: save it again with `PUT /api/v1/devotion/notes`.
+- `answer` is trimmed and must not be blank or `null` (`400 LESSON_NOTE_REFLECTS_INCOMPLETE`). The key is required and no other field is allowed (`422`).
+- Returns `200` with the whole `LessonNoteResponse`.
+
+### Add, replace, or clear today's optional note
+
+```
+PUT /api/v1/devotion/notes/{date}/body
+X-Timezone: America/Toronto
+```
+
+Request body:
+
+```json
+{ "body": "A new note" }
+```
+
+- Changes only `body`. The answers, Encounter day, and streak stay as they are.
+- `body` is trimmed. `null`, `""`, or only whitespace clears the note. The key is required, so `{}` is a `422` and cannot clear it by accident.
+- The same date, time zone, and existing-response rules as the answer edit apply.
+- Returns `200` with the whole `LessonNoteResponse`.
+
+Edits of different answers and of the note can run at the same time without overwriting each other.
 
 ### Read the caller's daily devotion response by date
 
@@ -144,10 +185,12 @@ The standard error envelope: `{"detail": "…", "error_code": "…"}`.
 | --- | --- | --- |
 | 400 | `INVALID_TIME_ZONE` | Missing or invalid IANA `X-Timezone` header on any route above that requires it |
 | 400 | `LESSON_NOTE_DATE_NOT_TODAY` | Request `date` does not equal the server's current date in `X-Timezone` (past, future, or after midnight) |
-| 400 | `LESSON_NOTE_REFLECTS_INCOMPLETE` | `reflects` is empty, contains any null/blank answer, or does not match the scheduled Daily lesson's reflection prompt count |
+| 400 | `LESSON_NOTE_REFLECTS_INCOMPLETE` | `reflects` is empty, contains any null/blank answer, or does not match the scheduled Daily lesson's reflection prompt count; or an edited `answer` is null/blank |
 | 400 | `LESSON_START_DATE_NOT_TODAY` | `date` on `POST /api/v1/devotion/lessons/{date}/start` is not the current local date in `X-Timezone` |
 | 401 | — | Missing/invalid bearer token or credential has no End user |
-| 404 | `LESSON_NOTE_NOT_FOUND` | Caller has no saved response for `{date}` on `GET /api/v1/devotion/notes/{date}` |
+| 404 | `LESSON_NOTE_NOT_FOUND` | Caller has no saved response for `{date}` on `GET /api/v1/devotion/notes/{date}` or on an edit route |
+| 404 | `REFLECTION_ANSWER_NOT_FOUND` | The caller's response on `date` has no answer to `question_id` |
+| 404 | `REFLECTION_QUESTION_NOT_IN_LESSON` | `question_id` on `PUT /api/v1/devotion/notes/{date}/answers/{question_id}` is not a question of the lesson scheduled on `date` |
 | 405 | — | Unsupported method such as `DELETE /api/v1/devotion/notes` or `DELETE /api/v1/devotion/notes/{date}` |
 | 422 | — | Invalid JSON shape, missing `date`, or forbidden extra fields |
 | 503 | `START_EVIDENCE_UNAVAILABLE` | Redis cannot record or read start evidence; retry |

@@ -27,6 +27,18 @@ class LessonNoteUpsertRequest(BaseModel):
     reflects: list[str | None] = Field(default_factory=list)
 
 
+class ReflectionAnswerUpdateRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    answer: str | None
+
+
+class LessonNoteBodyUpdateRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    body: str | None
+
+
 class ReflectionAnswerResponse(BaseModel):
     question_id: UUID = Field(serialization_alias="questionId")
     answer: str
