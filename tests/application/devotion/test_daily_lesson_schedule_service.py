@@ -18,6 +18,12 @@ class StubDailyLessonScheduleRepository:
     async def get_devotion(self, devotion_id: UUID) -> Devotion | None:
         return self.devotions.get(devotion_id)
 
+    async def lock_devotion(self, devotion_id: UUID) -> None:
+        pass
+
+    async def daily_lesson_exists(self, lesson_date: date) -> bool:
+        return lesson_date in self.schedules
+
     async def insert_daily_lesson_schedule(self, lesson_date: date, devotion_id: UUID) -> bool:
         if lesson_date in self.schedules:
             return False
@@ -125,8 +131,8 @@ async def test_daily_lesson_schedule_changes_reject_past_dates():
 
 
 @pytest.mark.asyncio
-async def test_reschedule_and_unschedule_allow_future_dates():
-    future_date = TODAY + timedelta(days=1)
+async def test_reschedule_and_unschedule_allow_dates_after_the_protected_week():
+    future_date = TODAY + timedelta(days=7)
     repository = StubDailyLessonScheduleRepository(
         devotions={
             READY_DEVOTION_ID: devotion(READY_DEVOTION_ID, DevotionStatus.READY),

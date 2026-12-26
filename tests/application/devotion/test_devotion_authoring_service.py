@@ -93,6 +93,12 @@ class InMemoryDevotionRepository:
     async def get_devotion(self, devotion_id: UUID):
         return self.devotions.get(devotion_id)
 
+    async def lock_devotion(self, devotion_id: UUID):
+        pass
+
+    async def is_devotion_scheduled_through(self, devotion_id: UUID, last_date: date):
+        return any(schedule.devotion_id == devotion_id and schedule.date <= last_date for schedule in self.schedules)
+
     async def resolve_locale(self, locale_code: str):
         return self.active_locale if locale_code == self.active_locale.code else None
 

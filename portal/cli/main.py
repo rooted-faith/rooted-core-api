@@ -96,14 +96,16 @@ def refill_bible_chapters_cmd(bible_id: str, chapters: list[BibleChapterAddress]
 
 @cli.command(name="import-daily-devotions")
 @click.option("--csv-path", type=click.Path(dir_okay=False), default=str(DEFAULT_CSV_PATH), show_default=True, help="Daily devotion CSV to import")
-@click.option("--start-date", type=click.DateTime(formats=["%Y-%m-%d"]), default=None, help="Date for the first CSV row (default: host current date)")
+@click.option("--start-date", type=click.DateTime(formats=["%Y-%m-%d"]), default=None, help="Date for the first CSV row (default: current UTC date)")
 @click.option("--dry-run", is_flag=True, help="Validate and report the plan without writing")
-@click.option("--replace-schedule", is_flag=True, help="Replace conflicting Daily lesson schedules instead of aborting")
+@click.option("--replace-schedule", is_flag=True, help="Replace conflicting Daily lesson schedules from day seven on instead of aborting")
 def import_daily_devotions_cmd(csv_path: str, start_date, dry_run: bool, replace_schedule: bool):
     """
     Import the daily devotion CSV as ready Devotions, translations, and Daily lesson schedules.
 
     The first CSV date maps to the start date; later rows keep their source-date offsets.
+    Each reflect column holds one to three questions separated by "|", the same number in every language.
+    Daily lessons already scheduled through day six (UTC, today is day zero) are never replaced; empty dates can be filled.
     The whole batch is validated first and written in one transaction.
     """
     import_daily_devotions_process(csv_path=csv_path, start_date=start_date.date() if start_date else None, dry_run=dry_run, replace_schedule=replace_schedule)

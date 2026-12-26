@@ -1,7 +1,7 @@
 """Reflection question management and Devotion duplication through the mounted Admin API, on real PostgreSQL (ROO-449)."""
 
 from collections.abc import AsyncIterator
-from datetime import date
+from datetime import date, datetime, timezone
 from uuid import UUID, uuid4
 
 import pytest
@@ -9,6 +9,7 @@ import pytest_asyncio
 from dependency_injector import providers
 from httpx import ASGITransport, AsyncClient, Response
 
+from portal.application.devotion.devotion_service import DevotionService
 from portal.apps import get_public_application
 from portal.container import Container
 from portal.infrastructure.persistence.repositories.devotion.devotion_repository import DevotionRepository
@@ -33,6 +34,7 @@ class Editor:
         self.session = session
         self.client = client
         self.permissions = permissions
+        self.now = datetime.now(timezone.utc)
 
     async def call(self, method: str, path: str, body: dict | None = None) -> Response:
         return await self.client.request(method, f"{DEVOTIONS}{path}", json=body, headers=ADMIN)
@@ -97,8 +99,10 @@ async def editor(rolled_back_db_session) -> AsyncIterator[Editor]:  # noqa: F811
     container.jwt_provider.override(providers.Object(_StubJwtProvider()))
     container.user_read_service.override(providers.Object(_StubUserReadService()))
     container.permission_checker.override(providers.Object(permissions))
+    container.devotion_service.override(providers.Object(DevotionService(DevotionRepository(session), None, now_provider=lambda: built.now)))
     async with AsyncClient(transport=ASGITransport(app=get_public_application(container)), base_url="http://testserver") as client:
-        yield Editor(session, client, permissions)
+        built = Editor(session, client, permissions)
+        yield built
 
 
 @pytest.mark.asyncio

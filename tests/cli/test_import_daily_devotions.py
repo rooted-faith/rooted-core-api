@@ -3,7 +3,7 @@
 import copy
 import csv
 import operator
-from datetime import date
+from datetime import date, datetime, timezone
 from pathlib import Path
 from uuid import UUID, uuid4
 
@@ -60,7 +60,8 @@ class StubQuery:
 
 class StubSelect(StubQuery):
     def __init__(self, session: "StubSession", columns: tuple) -> None:
-        super().__init__(session, columns[0].class_)
+        # The next question position is read through an aggregate, which belongs to no model.
+        super().__init__(session, getattr(columns[0], "class_", ReflectionQuestion))
         self._columns = columns
 
     async def fetch(self, as_model=None):
@@ -73,6 +74,9 @@ class StubSelect(StubQuery):
         rows.sort(key=lambda row: row["date"])
         return [as_model(**row) for row in rows] if as_model else rows
 
+    async def fetchval(self) -> int:
+        return max((row["position"] for row in self._session.questions if self.matches(row)), default=0)
+
     async def fetchvals(self):
         return [row[self._columns[0].key] for row in self._session.translations if self.matches(row)]
 
@@ -80,6 +84,11 @@ class StubSelect(StubQuery):
 class StubInsert(StubQuery):
     async def execute(self):
         return self._session.apply_insert(self._model, self._values, self._on_conflict_nothing)
+
+
+class StubDelete(StubQuery):
+    async def execute(self) -> None:
+        """Only the prompts of a brand-new question are cleared, and it has none."""
 
 
 class StubUpdate(StubQuery):
@@ -118,6 +127,9 @@ class StubSession:
 
     def insert(self, model) -> StubInsert:
         return StubInsert(self, model)
+
+    def delete(self, model) -> StubDelete:
+        return StubDelete(self, model)
 
     def update(self, model) -> StubUpdate:
         return StubUpdate(self, model)
@@ -194,7 +206,7 @@ def write_csv(tmp_path: Path, rows: list[dict[str, str]], drop_columns: tuple[st
 def session(monkeypatch: pytest.MonkeyPatch) -> StubSession:
     stub = StubSession([make_locale(*spec) for spec in LOCALE_SPECS])
     monkeypatch.setattr(import_daily_devotions, "Container", lambda: StubContainer(stub))
-    monkeypatch.setattr(import_daily_devotions, "current_date", lambda: TODAY)
+    monkeypatch.setattr(import_daily_devotions, "utc_today", lambda: TODAY)
     return stub
 
 
@@ -227,7 +239,6 @@ def test_import_creates_ready_devotions_with_complete_parsed_translations(tmp_pa
     assert session.schedules == {date(2026, 10, 2): devotion["id"]}
     assert {t["locale_id"] for t in session.translations} == {locale.id for locale in session.locales}
     english = next(t for t in session.translations if t["locale_id"] == session.locales[2].id)
-    assert english["reflect"] == ["one", "two\nlines"]
     assert english["apply"] == "apply en" and english["pray"] == "pray en"
     first, second = session.questions
     assert [(question["devotion_id"], question["position"]) for question in (first, second)] == [(devotion["id"], 1), (devotion["id"], 2)]
@@ -237,7 +248,7 @@ def test_import_creates_ready_devotions_with_complete_parsed_translations(tmp_pa
     assert prompts[first["id"], session.locales[0].id] == "first prompt zh_hant_tw"
 
 
-def test_import_defaults_start_date_to_host_current_date(tmp_path: Path, session: StubSession) -> None:
+def test_import_defaults_start_date_to_today(tmp_path: Path, session: StubSession) -> None:
     path = write_csv(tmp_path, [csv_row("2025-01-01"), csv_row("2025-01-03")])
 
     result = run("--csv-path", str(path))
@@ -318,6 +329,16 @@ def test_persistence_failure_rolls_back_whole_batch_with_row_context(tmp_path: P
         ([csv_row("2026-03-01", reflect_en="one||two")], (), "reflect_en"),
         ([csv_row("2026-03-01", reflect_en="one|  ")], (), "reflect_en"),
         ([csv_row("2026-03-01", reflect_zh_hans_cn="")], (), "reflect_zh_hans_cn"),
+        (
+            [csv_row("2026-03-01", **{f"reflect_{suffix}": "one|two|three|four" for suffix in LOCALE_SUFFIXES})],
+            (),
+            "Row 1: reflect_en has 4 questions (expected 1 to 3)",
+        ),
+        (
+            [csv_row("2026-03-01", reflect_en="one|two|three")],
+            (),
+            "Row 1: languages have different numbers of questions (reflect_zh_hant_tw: 2, reflect_zh_hans_cn: 2, reflect_en: 3)",
+        ),
         ([csv_row("2026-03-01", apply_en="  ")], (), "apply_en is blank"),
         ([csv_row("2026-03-01", pray_zh_hant_tw="")], (), "pray_zh_hant_tw is blank"),
         ([csv_row("2026-03-01")], ("pray_en",), "Missing required column(s): pray_en"),
@@ -349,7 +370,7 @@ def test_newly_active_locale_without_csv_columns_blocks_import(tmp_path: Path, s
     assert session.insert_counts == {}
 
 
-def test_target_dates_before_host_current_date_are_rejected(tmp_path: Path, session: StubSession) -> None:
+def test_target_dates_before_today_are_rejected(tmp_path: Path, session: StubSession) -> None:
     path = write_csv(tmp_path, [csv_row("2026-03-01"), csv_row("2026-03-02")])
 
     result = run("--csv-path", str(path), "--start-date", "2026-09-30")
@@ -391,3 +412,56 @@ def test_duplicate_locale_column_is_rejected(tmp_path: Path, session: StubSessio
     assert result.exit_code != 0
     assert "Duplicate column(s): reflect_en" in result.output
     assert session.insert_counts == {}
+
+
+@pytest.mark.parametrize("mode", [("--dry-run",), ()], ids=["dry-run", "write"])
+@pytest.mark.parametrize("protected_date", [date(2026, 10, 1), date(2026, 10, 7)], ids=str)
+def test_replacing_a_protected_daily_lesson_rejects_the_whole_batch(tmp_path: Path, session: StubSession, protected_date: date, mode: tuple[str, ...]) -> None:
+    schedules = {protected_date: uuid4(), date(2026, 10, 8): uuid4()}
+    session.schedules = dict(schedules)
+    session._snapshot = session._state()
+    path = write_csv(tmp_path, [csv_row(f"2026-03-{day:02}") for day in range(1, 9)])
+
+    result = run("--csv-path", str(path), "--start-date", "2026-10-01", "--replace-schedule", *mode)
+
+    assert result.exit_code != 0
+    assert f"through 2026-10-07 cannot be replaced: {protected_date}\n" in result.output
+    assert session.insert_counts == {} and session.commits == 0
+    assert session.schedules == schedules
+
+
+def test_a_protected_conflict_does_not_suggest_replacing_it(tmp_path: Path, session: StubSession) -> None:
+    session.schedules = {date(2026, 10, 3): uuid4()}
+    path = write_csv(tmp_path, [csv_row("2026-03-01")])
+
+    result = run("--csv-path", str(path), "--start-date", "2026-10-03")
+
+    assert result.exit_code != 0
+    assert "cannot be replaced: 2026-10-03" in result.output and "--replace-schedule" not in result.output
+
+
+def test_day_seven_can_be_replaced(tmp_path: Path, session: StubSession) -> None:
+    replaced = uuid4()
+    session.schedules = {date(2026, 10, 8): replaced}
+    path = write_csv(tmp_path, [csv_row("2026-03-01")])
+
+    result = run("--csv-path", str(path), "--start-date", "2026-10-08", "--replace-schedule")
+
+    assert result.exit_code == 0, result.output
+    assert session.schedules[date(2026, 10, 8)] != replaced
+
+
+def test_today_is_the_utc_date(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    class LateEveningInToronto(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return datetime(2026, 10, 2, 3, 30, tzinfo=timezone.utc).astimezone(tz)
+
+    stub = StubSession([make_locale(*spec) for spec in LOCALE_SPECS])
+    monkeypatch.setattr(import_daily_devotions, "Container", lambda: StubContainer(stub))
+    monkeypatch.setattr(import_daily_devotions, "datetime", LateEveningInToronto, raising=False)
+
+    result = run("--csv-path", str(write_csv(tmp_path, [csv_row("2026-03-01")])), "--dry-run")
+
+    assert result.exit_code == 0, result.output
+    assert "Effective start date: 2026-10-02" in result.output

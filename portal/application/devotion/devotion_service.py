@@ -41,6 +41,7 @@ from portal.domain.devotion.entities import (
     ScheduledDailyLesson,
 )
 from portal.domain.devotion.ports import DevotionRepositoryPort
+from portal.domain.devotion.protection import protected_through
 from portal.domain.devotion.publication import PublicationGaps, find_publication_gaps
 from portal.exceptions.responses import BadRequestException, ConflictErrorException, NotFoundException, UnauthorizedException
 from portal.libs.decorators.sentry_tracer import distributed_trace
@@ -134,8 +135,11 @@ class DevotionService:
 
     @distributed_trace()
     async def update_devotion(self, devotion_id: UUID, command: UpdateDevotionCommand) -> DevotionDetailResult:
-        await self._get_devotion_or_raise(devotion_id)
-        await self._repository.update_devotion(devotion_id, command.passage_start.strip(), command.passage_end.strip())
+        devotion = await self._lock_devotion_or_raise(devotion_id)
+        passage_start, passage_end = command.passage_start.strip(), command.passage_end.strip()
+        if (passage_start, passage_end) != (devotion.passage_start, devotion.passage_end):
+            await self._raise_if_devotion_protected(devotion_id)
+        await self._repository.update_devotion(devotion_id, passage_start, passage_end)
         return self._to_detail_result(await self._get_devotion_or_raise(devotion_id))
 
     @distributed_trace()
@@ -156,10 +160,14 @@ class DevotionService:
 
     @distributed_trace()
     async def upsert_devotion_translation(self, devotion_id: UUID, locale_code: str, command: UpsertDevotionTranslationCommand) -> DevotionTranslationResult:
-        await self._get_devotion_or_raise(devotion_id)
+        devotion = await self._lock_devotion_or_raise(devotion_id)
         locale = await self._repository.resolve_locale(locale_code)
         if locale is None:
             raise NotFoundException(detail="System locale not found", error_code=DevotionErrorCode.LOCALE_NOT_FOUND, context={"locale_code": locale_code})
+        # Legacy clients send the prompts back with every Apply and Pray edit.
+        saved_reflect = next((translation.reflect for translation in devotion.translations if translation.locale_id == locale.id), [])
+        if command.reflect is not None and command.reflect != saved_reflect:
+            await self._raise_if_devotion_protected(devotion_id)
         await self._repository.upsert_translation(devotion_id, locale.id, command.reflect, command.apply, command.pray)
         devotion = await self._get_devotion_or_raise(devotion_id)
         for translation in devotion.translations:
@@ -204,6 +212,19 @@ class DevotionService:
         await self._repository.lock_devotion(devotion_id)
         return await self._get_devotion_or_raise(devotion_id)
 
+    def _utc_today(self) -> date:
+        return self._now_provider().astimezone(timezone.utc).date()
+
+    async def _raise_if_devotion_protected(self, devotion_id: UUID) -> None:
+        """Call with the Devotion locked, so it cannot be scheduled onto a protected date before the edit commits."""
+        last_protected_date = protected_through(self._utc_today())
+        if await self._repository.is_devotion_scheduled_through(devotion_id, last_protected_date):
+            raise ConflictErrorException(
+                detail="The Scripture and Reflection questions of a past or upcoming Daily lesson cannot be changed; duplicate the Devotion to revise it",
+                error_code=DevotionErrorCode.DEVOTION_PROTECTED,
+                context={"devotion_id": str(devotion_id), "protected_through": str(last_protected_date)},
+            )
+
     @staticmethod
     def _find_question_or_raise(devotion: Devotion, question_id: UUID) -> AuthoredReflectionQuestion:
         for question in devotion.questions:
@@ -244,6 +265,7 @@ class DevotionService:
     async def add_reflection_question(self, devotion_id: UUID, command: SaveReflectionQuestionCommand) -> DevotionDetailResult:
         devotion = await self._lock_devotion_or_raise(devotion_id)
         prompts = await self._resolve_prompts(command.translations)
+        await self._raise_if_devotion_protected(devotion_id)
         if len(devotion.questions) >= MAX_REFLECTION_QUESTIONS:
             self._raise_question_count("A Devotion has at most three Reflection questions", devotion)
         question = AuthoredReflectionQuestion(id=uuid7(), position=len(devotion.questions) + 1, translations=prompts)
@@ -254,8 +276,10 @@ class DevotionService:
     @distributed_trace()
     async def update_reflection_question(self, devotion_id: UUID, question_id: UUID, command: SaveReflectionQuestionCommand) -> DevotionDetailResult:
         devotion = await self._lock_devotion_or_raise(devotion_id)
-        self._find_question_or_raise(devotion, question_id)
+        current = self._find_question_or_raise(devotion, question_id)
         prompts = await self._resolve_prompts(command.translations)
+        if {prompt.locale_id: prompt.prompt for prompt in prompts} != {prompt.locale_id: prompt.prompt for prompt in current.translations}:
+            await self._raise_if_devotion_protected(devotion_id)
         questions = [question.model_copy(update={"translations": prompts}) if question.id == question_id else question for question in devotion.questions]
         await self._raise_if_ready_and_incomplete(devotion.model_copy(update={"questions": questions}))
         await self._repository.replace_reflection_prompts(question_id, prompts)
@@ -271,6 +295,8 @@ class DevotionService:
                 error_code=DevotionErrorCode.QUESTION_ORDER_MISMATCH,
                 context={"question_ids": [str(question_id) for question_id in current]},
             )
+        if command.question_ids != current:
+            await self._raise_if_devotion_protected(devotion_id)
         await self._repository.reorder_reflection_questions(devotion_id, command.question_ids)
         return self._to_detail_result(await self._get_devotion_or_raise(devotion_id))
 
@@ -278,6 +304,7 @@ class DevotionService:
     async def delete_reflection_question(self, devotion_id: UUID, question_id: UUID) -> None:
         devotion = await self._lock_devotion_or_raise(devotion_id)
         self._find_question_or_raise(devotion, question_id)
+        await self._raise_if_devotion_protected(devotion_id)
         if len(devotion.questions) <= MIN_REFLECTION_QUESTIONS:
             self._raise_question_count("A Devotion keeps at least one Reflection question", devotion)
         if await self._repository.question_has_answers(question_id):
@@ -328,15 +355,26 @@ class DevotionService:
         return DailyLessonScheduleResult(date=lesson_date, devotion_id=devotion_id)
 
     def _raise_if_past_daily_lesson_schedule_date(self, lesson_date: date) -> None:
-        if lesson_date < self._now_provider().date():
+        if lesson_date < self._utc_today():
             raise ConflictErrorException(
                 detail="Daily lesson schedules for past dates cannot be changed",
                 error_code=DevotionErrorCode.DAILY_LESSON_DATE_IN_PAST,
                 context={"date": str(lesson_date)},
             )
 
-    async def _get_ready_devotion_or_raise(self, devotion_id: UUID) -> Devotion:
-        devotion = await self._get_devotion_or_raise(devotion_id)
+    async def _raise_if_daily_lesson_protected(self, lesson_date: date) -> None:
+        self._raise_if_past_daily_lesson_schedule_date(lesson_date)
+        last_protected_date = protected_through(self._utc_today())
+        if lesson_date <= last_protected_date and await self._repository.daily_lesson_exists(lesson_date):
+            raise ConflictErrorException(
+                detail="The Daily lessons of today and the next six days cannot be replaced or removed",
+                error_code=DevotionErrorCode.DAILY_LESSON_DATE_PROTECTED,
+                context={"date": str(lesson_date), "protected_through": str(last_protected_date)},
+            )
+
+    async def _lock_ready_devotion_or_raise(self, devotion_id: UUID) -> Devotion:
+        # Locked like content edits, so none can land after its date becomes protected.
+        devotion = await self._lock_devotion_or_raise(devotion_id)
         if devotion.status != DevotionStatus.READY:
             raise ConflictErrorException(
                 detail="Only a ready Devotion can be scheduled", error_code=DevotionErrorCode.DEVOTION_NOT_READY, context={"devotion_id": str(devotion_id)}
@@ -347,7 +385,7 @@ class DevotionService:
     async def schedule_daily_lesson(self, lesson_date: date, command: ScheduleDailyLessonCommand) -> DailyLessonScheduleResult:
         self._raise_if_past_daily_lesson_schedule_date(lesson_date)
         devotion_id = command.devotion_id
-        await self._get_ready_devotion_or_raise(devotion_id)
+        await self._lock_ready_devotion_or_raise(devotion_id)
         if not await self._repository.insert_daily_lesson_schedule(lesson_date, devotion_id):
             raise ConflictErrorException(
                 detail="A Daily lesson is already scheduled for this date",
@@ -358,9 +396,9 @@ class DevotionService:
 
     @distributed_trace()
     async def reschedule_daily_lesson(self, lesson_date: date, command: ScheduleDailyLessonCommand) -> DailyLessonScheduleResult:
-        self._raise_if_past_daily_lesson_schedule_date(lesson_date)
+        await self._raise_if_daily_lesson_protected(lesson_date)
         devotion_id = command.devotion_id
-        await self._get_ready_devotion_or_raise(devotion_id)
+        await self._lock_ready_devotion_or_raise(devotion_id)
         if await self._repository.update_daily_lesson_schedule(lesson_date, devotion_id) < 1:
             raise NotFoundException(
                 detail="Daily lesson schedule not found", error_code=DevotionErrorCode.DAILY_LESSON_SCHEDULE_NOT_FOUND, context={"date": str(lesson_date)}
@@ -369,7 +407,7 @@ class DevotionService:
 
     @distributed_trace()
     async def unschedule_daily_lesson(self, lesson_date: date) -> None:
-        self._raise_if_past_daily_lesson_schedule_date(lesson_date)
+        await self._raise_if_daily_lesson_protected(lesson_date)
         if await self._repository.delete_daily_lesson_schedule(lesson_date) < 1:
             raise NotFoundException(
                 detail="Daily lesson schedule not found", error_code=DevotionErrorCode.DAILY_LESSON_SCHEDULE_NOT_FOUND, context={"date": str(lesson_date)}
