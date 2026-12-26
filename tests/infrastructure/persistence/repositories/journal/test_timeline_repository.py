@@ -13,6 +13,7 @@ from portal.infrastructure.persistence.repositories.journal.timeline_repository 
 from portal.libs.database import Session
 from portal.models import BibleBook, BibleVersion, LessonNote
 from portal.models.journal import Diary
+from tests.infrastructure.persistence.db import skip_unless_reflection_questions
 
 DAY_1 = date(2198, 3, 1)
 DAY_2 = date(2198, 3, 2)
@@ -36,6 +37,7 @@ async def _insert_end_user(session: Session) -> UUID:
 async def _skip_if_table_missing(session: Session) -> None:
     if await session.fetchval("SELECT to_regclass('journal.diaries')") is None:
         pytest.skip("journal.diaries table is not migrated yet")
+    await skip_unless_reflection_questions(session)
 
 
 async def _insert_diary(session: Session, user_id: UUID, day: date, title: str, body: str, created_at: datetime) -> UUID:
@@ -310,8 +312,8 @@ async def test_response_saved_through_today_appears_in_timeline_as_the_same_reco
     repository = JournalTimelineRepository(db_session)
     devotion_repository = DevotionRepository(db_session)
 
-    saved = await devotion_repository.upsert_lesson_note(seed.bob, DAY_3, "First save", ["Answer"])
-    resaved = await devotion_repository.upsert_lesson_note(seed.bob, DAY_3, "Second save", ["Answer"])
+    saved = await devotion_repository.upsert_lesson_note(seed.bob, DAY_3, "First save", ["Answer"], [])
+    resaved = await devotion_repository.upsert_lesson_note(seed.bob, DAY_3, "Second save", ["Answer"], [])
 
     records, _ = await _list(repository, seed, user_id=seed.bob, record_date=DAY_3)
     assert [record.id for record in records] == [saved.id] == [resaved.id]

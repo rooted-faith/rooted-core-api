@@ -39,6 +39,7 @@ from portal.serializers.apis.v1.devotion import (
     LessonNoteResponse,
     LessonNoteUpsertRequest,
     PassageResponse,
+    ReflectionQuestionResponse,
     RhythmResponse,
 )
 
@@ -53,6 +54,7 @@ def daily_lesson_to_api(result: AnonymousDailyLesson | DailyLesson) -> Anonymous
             date=result.date,
             passage=PassageResponse(**result.passage.model_dump()),
             reflect=result.reflect,
+            questions=[ReflectionQuestionResponse(**question.model_dump()) for question in result.questions],
             apply=result.apply,
             pray=result.pray,
             note=lesson_note_to_api(result.note) if result.note else None,
@@ -94,11 +96,11 @@ def devotion_pages_query_to_command(model: AdminDevotionQuery) -> DevotionPagesQ
 
 
 def devotion_translation_to_api(result: DevotionTranslationResult) -> AdminDevotionTranslation:
-    return AdminDevotionTranslation.model_validate(result)
+    return AdminDevotionTranslation.model_validate(result, from_attributes=True)
 
 
 def devotion_item_to_api(result: DevotionListItemResult) -> AdminDevotionItem:
-    return AdminDevotionItem.model_validate(result)
+    return AdminDevotionItem.model_validate(result, from_attributes=True)
 
 
 def devotion_detail_to_api(result: DevotionDetailResult) -> AdminDevotionDetail:
@@ -130,7 +132,7 @@ def daily_lesson_schedule_query_to_command(model: AdminDailyLessonScheduleQuery)
 
 
 def daily_lesson_schedule_to_api(result: DailyLessonScheduleResult) -> AdminDailyLessonScheduleItem:
-    return AdminDailyLessonScheduleItem.model_validate(result)
+    return AdminDailyLessonScheduleItem.model_validate(result, from_attributes=True)
 
 
 def daily_lesson_schedule_range_to_api(result: DailyLessonScheduleRangeResult) -> AdminDailyLessonScheduleRange:

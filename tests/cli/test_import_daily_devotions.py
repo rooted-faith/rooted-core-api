@@ -14,7 +14,7 @@ from portal.cli import import_daily_devotions
 from portal.cli.main import cli
 from portal.domain.devotion.entities import DailyLessonSchedule
 from portal.domain.locale.entities import Locale
-from portal.models import Devotion, DevotionDailyLessonSchedule, DevotionTranslation, SystemLocale
+from portal.models import Devotion, DevotionDailyLessonSchedule, DevotionTranslation, ReflectionQuestion, ReflectionQuestionTranslation, SystemLocale
 
 TODAY = date(2026, 10, 1)
 LOCALE_SPECS = [("zh", "Hant", "TW"), ("zh", "Hans", "CN"), ("en", None, None)]
@@ -66,6 +66,9 @@ class StubSelect(StubQuery):
     async def fetch(self, as_model=None):
         if self._model is SystemLocale:
             return list(self._session.locales)
+        if self._model is ReflectionQuestion:
+            with_prompts = {prompt["question_id"] for prompt in self._session.prompts}
+            return [{**row, "has_prompt": row["id"] in with_prompts} for row in self._session.questions if self.matches(row)]
         rows = [{c.key: row[c.key] for c in self._columns} for row in self._session.schedules_rows() if self.matches(row)]
         rows.sort(key=lambda row: row["date"])
         return [as_model(**row) for row in rows] if as_model else rows
@@ -91,6 +94,8 @@ class StubSession:
         self.locales = locales
         self.devotions: dict[UUID, dict] = devotions or {}
         self.translations: list[dict] = []
+        self.questions: list[dict] = []
+        self.prompts: list[dict] = []
         self.schedules: dict[date, UUID] = schedules or {}
         self.fail_on: tuple[type, int] | None = None
         self.insert_counts: dict[type, int] = {}
@@ -100,13 +105,16 @@ class StubSession:
         self._snapshot = self._state()
 
     def _state(self):
-        return copy.deepcopy((self.devotions, self.translations, self.schedules))
+        return copy.deepcopy((self.devotions, self.translations, self.schedules, self.questions, self.prompts))
 
     def schedules_rows(self) -> list[dict]:
         return [{"date": lesson_date, "devotion_id": devotion_id} for lesson_date, devotion_id in self.schedules.items()]
 
     def select(self, *columns) -> StubSelect:
         return StubSelect(self, columns)
+
+    async def execute(self, _statement) -> None:
+        """Row locks have no meaning in memory."""
 
     def insert(self, model) -> StubInsert:
         return StubInsert(self, model)
@@ -122,6 +130,10 @@ class StubSession:
             self.devotions[values["id"]] = dict(values)
         elif model is DevotionTranslation:
             self.translations.append(dict(values))
+        elif model is ReflectionQuestion:
+            self.questions.append(dict(values))
+        elif model is ReflectionQuestionTranslation:
+            self.prompts.append(dict(values))
         elif model is DevotionDailyLessonSchedule:
             if values["date"] in self.schedules:
                 return "INSERT 0 0"
@@ -144,7 +156,7 @@ class StubSession:
 
     async def rollback(self) -> None:
         self.rollbacks += 1
-        self.devotions, self.translations, self.schedules = copy.deepcopy(self._snapshot)
+        self.devotions, self.translations, self.schedules, self.questions, self.prompts = copy.deepcopy(self._snapshot)
 
     async def close(self) -> None:
         self.closed = True
@@ -217,6 +229,12 @@ def test_import_creates_ready_devotions_with_complete_parsed_translations(tmp_pa
     english = next(t for t in session.translations if t["locale_id"] == session.locales[2].id)
     assert english["reflect"] == ["one", "two\nlines"]
     assert english["apply"] == "apply en" and english["pray"] == "pray en"
+    first, second = session.questions
+    assert [(question["devotion_id"], question["position"]) for question in (first, second)] == [(devotion["id"], 1), (devotion["id"], 2)]
+    prompts = {(prompt["question_id"], prompt["locale_id"]): prompt["prompt"] for prompt in session.prompts}
+    assert len(prompts) == 6
+    assert (prompts[first["id"], session.locales[2].id], prompts[second["id"], session.locales[2].id]) == ("one", "two\nlines")
+    assert prompts[first["id"], session.locales[0].id] == "first prompt zh_hant_tw"
 
 
 def test_import_defaults_start_date_to_host_current_date(tmp_path: Path, session: StubSession) -> None:

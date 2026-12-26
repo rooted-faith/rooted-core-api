@@ -150,3 +150,16 @@ async def skip_unless_application_dismissal(session: Session, *, close_on_skip: 
     if close_on_skip:
         await session.close()
     pytest.skip("ROO-324 applicant_dismissed_at column is not migrated yet (docs/migrations/roo-324-application-dismissal-checklist.md)")
+
+
+async def skip_unless_reflection_questions(session: Session, *, close_on_skip: bool = False) -> None:
+    """ROO-447 normalizes Reflection questions and answers; skip until the human migration checklist is applied."""
+    count = await session.fetchval(
+        "SELECT count(*) FROM information_schema.tables WHERE table_schema = 'devotion'"
+        " AND table_name IN ('reflection_questions', 'reflection_question_translations', 'reflection_answers')"
+    )
+    if count == 3:
+        return
+    if close_on_skip:
+        await session.close()
+    pytest.skip("ROO-447 reflection tables are not migrated yet (docs/migrations/roo-447-reflection-questions-checklist.md)")

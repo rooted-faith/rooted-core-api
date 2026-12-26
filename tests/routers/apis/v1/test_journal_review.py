@@ -193,7 +193,7 @@ async def test_review_reads_only_the_callers_records_and_reflects_source_changes
         await prayers.delete_for_user(user_id=seed.alice, prayer_id=prayer.id)
 
         # Saved again through Today: the same record, with the new text.
-        await DevotionRepository(rolled_back_db_session).upsert_lesson_note(seed.alice, DAY_2, "Added later", ["Edited answer"])
+        await DevotionRepository(rolled_back_db_session).upsert_lesson_note(seed.alice, DAY_2, "Added later", ["Edited answer"], [])
 
         after = await _get(client, DAY_2)
         assert [(item["id"], item["body"], item["reflects"]) for item in after["devotionResponses"]] == [

@@ -49,7 +49,7 @@ class StubDevotionService:
     async def get_lesson_note(self, *, auth_user_id, note_date):
         return LessonNote(id=NOTE_ID, date=note_date, body="Saved note", reflects=["Saved answer"], created_at=NOTE_TIMESTAMP, updated_at=NOTE_TIMESTAMP)
 
-    async def upsert_lesson_note(self, *, auth_user_id, command, time_zone):
+    async def upsert_lesson_note(self, *, auth_user_id, command, time_zone, locale_id):
         assert time_zone == "America/Toronto"
         return LessonNote(
             id=NOTE_ID,
@@ -219,6 +219,7 @@ async def test_upsert_lesson_note_uses_the_timezone_header_and_returns_the_singl
         "date": "2026-09-08",
         "body": "My note",
         "reflects": ["My answer"],
+        "answers": [],
         "createdAt": "2026-09-08T12:00:00Z",
         "updatedAt": "2026-09-08T12:00:00Z",
     }
@@ -235,6 +236,7 @@ async def test_get_lesson_note_returns_camel_case_response(monkeypatch):
         "date": "2026-09-08",
         "body": "Saved note",
         "reflects": ["Saved answer"],
+        "answers": [],
         "createdAt": "2026-09-08T12:00:00Z",
         "updatedAt": "2026-09-08T12:00:00Z",
     }

@@ -17,10 +17,11 @@ from portal.domain.journal.constants import ReviewPeriod
 from portal.exceptions.responses import UnauthorizedException
 from portal.libs.contexts.request_context import get_resolved_locale_code, get_resolved_locale_id
 from portal.libs.contexts.user_context import get_user_context
+from portal.route_classes.auth_route import PrivateAuthRoute
 from portal.routers.auth_router import AuthRouter
 from portal.serializers.apis.v1.journal import JourneyReviewResponse
 
-router: AuthRouter = AuthRouter(require_auth=True, optional_auth=False)
+router: AuthRouter = AuthRouter(require_auth=True, optional_auth=False, route_class=PrivateAuthRoute)
 
 
 def _auth_user_id() -> UUID:

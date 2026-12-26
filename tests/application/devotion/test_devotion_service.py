@@ -8,7 +8,7 @@ from portal.application.devotion.devotion_service import DevotionService
 from portal.domain.app.entities import EndUser
 from portal.domain.bible.entities import BibleChapter, BibleVerse
 from portal.domain.devotion.constants import DevotionErrorCode
-from portal.domain.devotion.entities import AnonymousDailyLesson, DailyLesson, EncounterStreak, LessonNote, Passage, ScheduledDailyLesson
+from portal.domain.devotion.entities import AnonymousDailyLesson, DailyLesson, EncounterStreak, LessonNote, Passage, ReflectionAnswer, ScheduledDailyLesson
 from portal.exceptions.responses import BadRequestException, NotFoundException
 
 BOOK_ID = UUID("33333333-3333-3333-3333-333333333333")
@@ -17,7 +17,7 @@ LOVED_LINES = [{"type": "line", "style": "p", "fragments": [{"type": "text", "te
 
 
 class StubDevotionRepository:
-    def __init__(self, lesson=None, scheduled=True, *, inserted=True, streak=None, recent_dates=None, notes=None, reflect_count=None):
+    def __init__(self, lesson=None, scheduled=True, *, inserted=True, streak=None, recent_dates=None, notes=None, reflect_count=None, question_ids=None):
         self.lesson = lesson
         self.scheduled = scheduled
         self.inserted = inserted
@@ -27,6 +27,7 @@ class StubDevotionRepository:
         self.inserted_dates = []
         self.notes = notes or {}
         self.reflect_count = reflect_count
+        self.question_ids = question_ids or []
 
     async def fetch_daily_lesson(self, lesson_date, locale_id, locale_code, include_authored_sections):
         return self.lesson
@@ -51,6 +52,9 @@ class StubDevotionRepository:
     async def get_lesson_note(self, user_id, note_date):
         return self.notes.get((user_id, note_date))
 
+    async def list_scheduled_question_ids(self, lesson_date, locale_id):
+        return self.question_ids
+
     async def get_scheduled_reflect_count(self, lesson_date):
         if self.reflect_count is not None:
             return self.reflect_count
@@ -58,13 +62,14 @@ class StubDevotionRepository:
             return len(self.lesson.reflect)
         return None
 
-    async def upsert_lesson_note(self, user_id, note_date, body, reflects):
+    async def upsert_lesson_note(self, user_id, note_date, body, reflects, question_ids):
+        answers = [ReflectionAnswer(question_id=question_id, answer=answer) for question_id, answer in zip(question_ids, reflects)]
         existing = self.notes.get((user_id, note_date))
         now = datetime(2026, 9, 10, 2, 30, tzinfo=timezone.utc)
         if existing is not None:
-            saved = existing.model_copy(update={"body": body, "reflects": reflects, "updated_at": now})
+            saved = existing.model_copy(update={"body": body, "reflects": reflects, "answers": answers, "updated_at": now})
         else:
-            saved = LessonNote(id=uuid4(), date=note_date, body=body, reflects=reflects, created_at=now, updated_at=now)
+            saved = LessonNote(id=uuid4(), date=note_date, body=body, reflects=reflects, answers=answers, created_at=now, updated_at=now)
         self.notes[(user_id, note_date)] = saved
         return saved
 
@@ -594,3 +599,23 @@ async def test_record_encounter_succeeds_without_writing_any_daily_response():
     assert result.date == date(2026, 9, 8)
     assert result.current_streak == 1
     assert repository.notes == {}
+
+
+@pytest.mark.asyncio
+async def test_upsert_lesson_note_links_ordered_answers_to_the_scheduled_questions():
+    question_ids = [uuid4(), uuid4()]
+    end_user = EndUser(id=uuid4(), auth_user_id=uuid4())
+    service = DevotionService(
+        StubDevotionRepository(question_ids=question_ids), StubEndUserRepository(end_user), now_provider=lambda: datetime(2026, 9, 9, 12, tzinfo=timezone.utc)
+    )
+
+    async def save(*reflects: str) -> LessonNote:
+        command = UpsertLessonNoteCommand(date=date(2026, 9, 9), reflects=list(reflects))
+        return await service.upsert_lesson_note(auth_user_id=end_user.auth_user_id, command=command, time_zone="UTC")
+
+    note = await save(" First ", "Second")
+
+    assert [(answer.question_id, answer.answer) for answer in note.answers] == [(question_ids[0], "First"), (question_ids[1], "Second")]
+    with pytest.raises(BadRequestException) as error:
+        await save("Only one")
+    assert error.value.error_code == DevotionErrorCode.LESSON_NOTE_REFLECTS_INCOMPLETE

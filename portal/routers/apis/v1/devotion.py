@@ -16,6 +16,7 @@ from portal.container import Container
 from portal.exceptions.responses import UnauthorizedException
 from portal.libs.contexts.request_context import get_request_context, get_resolved_locale_code, get_resolved_locale_id
 from portal.libs.contexts.user_context import get_user_context
+from portal.route_classes.auth_route import PrivateAuthRoute
 from portal.routers.auth_router import AuthRouter
 from portal.serializers.apis.v1.devotion import (
     AnonymousDailyLessonResponse,
@@ -27,7 +28,8 @@ from portal.serializers.apis.v1.devotion import (
     RhythmResponse,
 )
 
-router: AuthRouter = AuthRouter(require_auth=False, optional_auth=True)
+# Bodies carry private answers and notes, so only route metadata is logged.
+router: AuthRouter = AuthRouter(require_auth=False, optional_auth=True, route_class=PrivateAuthRoute)
 
 
 def _auth_user_id():
@@ -138,7 +140,10 @@ async def upsert_lesson_note(
 ) -> LessonNoteResponse:
     request_context = get_request_context()
     result = await devotion_service.upsert_lesson_note(
-        auth_user_id=_auth_user_id(), command=upsert_lesson_note_to_command(request), time_zone=request_context.headers.time_zone if request_context else None
+        auth_user_id=_auth_user_id(),
+        command=upsert_lesson_note_to_command(request),
+        time_zone=request_context.headers.time_zone if request_context else None,
+        locale_id=get_resolved_locale_id(),
     )
     return lesson_note_to_api(result)
 

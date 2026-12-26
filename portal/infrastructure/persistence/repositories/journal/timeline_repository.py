@@ -14,6 +14,7 @@ from sqlalchemy.dialects.postgresql import JSONB
 from portal.domain.devotion.constants import DevotionStatus
 from portal.domain.journal.constants import JournalSource
 from portal.domain.journal.entities import TimelinePassage, TimelineRecord
+from portal.infrastructure.persistence.repositories.devotion.reflection_expressions import ordered_answers, ordered_prompts
 from portal.libs.database import Session
 from portal.models import BibleBook, BibleVersion, Devotion, DevotionDailyLessonSchedule, DevotionTranslation, LessonNote
 from portal.models.journal import Diary
@@ -117,8 +118,8 @@ class JournalTimelineRepository:
                 LessonNote.date.label("date"),
                 sa.cast(sa.null(), _TEXT).label("title"),
                 LessonNote.body.label("body"),
-                LessonNote.reflect_answers.label("reflects"),
-                DevotionTranslation.reflect.label("reflect_prompts"),
+                ordered_answers().label("reflects"),
+                ordered_prompts().label("reflect_prompts"),
                 lesson.c.passage_start.label("passage_start"),
                 lesson.c.passage_end.label("passage_end"),
                 passage_ref.label("passage_ref"),
@@ -133,7 +134,7 @@ class JournalTimelineRepository:
         if record_date is not None:
             query = query.where(LessonNote.date == record_date)
         if text:
-            answer = sa.func.jsonb_array_elements_text(LessonNote.reflect_answers).table_valued("value").alias("answer")
+            answer = sa.func.jsonb_array_elements_text(ordered_answers()).table_valued("value").alias("answer")
             matching_answer = sa.exists(sa.select(sa.literal_column("1")).select_from(answer).where(answer.c.value.icontains(text, autoescape=True)))
             query = query.where(sa.or_(LessonNote.body.icontains(text, autoescape=True), matching_answer, passage_ref.icontains(text, autoescape=True)))
         return query

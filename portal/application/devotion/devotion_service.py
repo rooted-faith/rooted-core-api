@@ -90,12 +90,14 @@ class DevotionService:
             ref += f"–{last_chapter}:{last_verse.verse}"
         passage = Passage(start=source.passage_start, end=source.passage_end, ref=ref, verses=[verse for _, verse in chosen])
         if include_authored_sections:
-            return DailyLesson(date=source.date, passage=passage, reflect=source.reflect or [], apply=source.apply or "", pray=source.pray or "")
+            return DailyLesson(
+                date=source.date, passage=passage, reflect=source.reflect or [], questions=source.questions, apply=source.apply or "", pray=source.pray or ""
+            )
         return AnonymousDailyLesson(date=source.date, passage=passage)
 
     @staticmethod
     def _to_detail_result(devotion: Devotion) -> DevotionDetailResult:
-        return DevotionDetailResult.model_validate(devotion)
+        return DevotionDetailResult.model_validate(devotion, from_attributes=True)
 
     async def _get_devotion_or_raise(self, devotion_id: UUID) -> Devotion:
         devotion = await self._repository.get_devotion(devotion_id)
@@ -126,6 +128,12 @@ class DevotionService:
             raise ConflictErrorException(
                 detail="A scheduled Devotion cannot be deleted", error_code=DevotionErrorCode.DEVOTION_SCHEDULED, context={"devotion_id": str(devotion_id)}
             )
+        if await self._repository.has_reflection_answers(devotion_id):
+            raise ConflictErrorException(
+                detail="A Devotion with saved Reflection answers cannot be deleted",
+                error_code=DevotionErrorCode.DEVOTION_HAS_RESPONSES,
+                context={"devotion_id": str(devotion_id)},
+            )
         if await self._repository.delete_devotion(devotion_id) < 1:
             raise NotFoundException(detail="Devotion not found", error_code=DevotionErrorCode.DEVOTION_NOT_FOUND, context={"devotion_id": str(devotion_id)})
 
@@ -139,7 +147,7 @@ class DevotionService:
         devotion = await self._get_devotion_or_raise(devotion_id)
         for translation in devotion.translations:
             if translation.locale_id == locale.id:
-                return DevotionTranslationResult.model_validate(translation)
+                return DevotionTranslationResult.model_validate(translation, from_attributes=True)
         raise NotFoundException(detail="Devotion translation not found", error_code=DevotionErrorCode.TRANSLATION_NOT_FOUND)
 
     @distributed_trace()
@@ -178,7 +186,7 @@ class DevotionService:
             page_size=query.page_size,
             total=total,
             total_pages=(total + query.page_size - 1) // query.page_size,
-            items=[DevotionDetailResult.model_validate(item) for item in items],
+            items=[DevotionDetailResult.model_validate(item, from_attributes=True) for item in items],
         )
 
     @staticmethod
@@ -299,16 +307,20 @@ class DevotionService:
         return note
 
     @distributed_trace()
-    async def upsert_lesson_note(self, *, auth_user_id: UUID, command: UpsertLessonNoteCommand, time_zone: str | None) -> LessonNote:
+    async def upsert_lesson_note(
+        self, *, auth_user_id: UUID, command: UpsertLessonNoteCommand, time_zone: str | None, locale_id: UUID | None = None
+    ) -> LessonNote:
         current_local_date = self._current_local_date(time_zone)
         if command.date != current_local_date:
             raise BadRequestException(
                 detail="Daily devotion response must be written for the caller's current local date", error_code=DevotionErrorCode.LESSON_NOTE_DATE_NOT_TODAY
             )
-        expected_count = await self._repository.get_scheduled_reflect_count(command.date)
+        question_ids = await self._repository.list_scheduled_question_ids(command.date, locale_id)
+        expected_count = len(question_ids) or await self._repository.get_scheduled_reflect_count(command.date)
         cleaned_reflects = self._clean_required_reflects(command.reflects, expected_count)
         cleaned_body = self._clean_optional_body(command.body)
-        return await self._repository.upsert_lesson_note(await self._get_end_user_id(auth_user_id), command.date, cleaned_body, cleaned_reflects)
+        end_user_id = await self._get_end_user_id(auth_user_id)
+        return await self._repository.upsert_lesson_note(end_user_id, command.date, cleaned_body, cleaned_reflects, question_ids)
 
     def _current_local_date(self, time_zone: str | None) -> date:
         try:
