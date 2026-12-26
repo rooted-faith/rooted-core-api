@@ -26,6 +26,7 @@ from portal.exceptions.responses import UnauthorizedException
 from portal.libs.contexts.request_context import get_request_context
 from portal.libs.contexts.user_context import get_user_context
 from portal.libs.depends.rate_limiters import WRITE_RATE_LIMITERS
+from portal.route_classes.auth_route import PrivateAuthRoute
 from portal.routers.auth_router import AuthRouter
 from portal.serializers.apis.v1.journal import (
     ChangePrayerStatusRequest,
@@ -36,7 +37,7 @@ from portal.serializers.apis.v1.journal import (
     PrayerFollowupRequest,
 )
 
-router: AuthRouter = AuthRouter(require_auth=True, optional_auth=False)
+router: AuthRouter = AuthRouter(require_auth=True, optional_auth=False, route_class=PrivateAuthRoute)
 
 
 def _auth_user_id() -> UUID:
