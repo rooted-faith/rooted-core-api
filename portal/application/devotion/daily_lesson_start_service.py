@@ -52,6 +52,11 @@ class DailyLessonStartService:
         """
         zone = self._zone_or_raise(time_zone)
         user_id = await self._get_end_user_id(auth_user_id)
+        return await self.decide_eligibility(user_id, lesson_date, zone)
+
+    @distributed_trace()
+    async def decide_eligibility(self, user_id: UUID, lesson_date: date, zone: ZoneInfo) -> CompletionEligibilityResult:
+        """`get_completion_eligibility` for an End user already resolved, at the caller's zone."""
         now = self._now_provider()
         if lesson_date == now.astimezone(zone).date():
             return CompletionEligibilityResult(date=lesson_date, eligible=True)

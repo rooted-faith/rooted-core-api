@@ -1,7 +1,11 @@
+from datetime import date
+
 from portal.application.devotion.commands import (
+    CompleteDailyDevotionCommand,
     CreateDevotionCommand,
     DailyLessonScheduleQuery,
     DevotionPagesQuery,
+    ReflectionAnswerCommand,
     ReflectionPromptCommand,
     ReorderReflectionQuestionsCommand,
     SaveReflectionQuestionCommand,
@@ -12,6 +16,7 @@ from portal.application.devotion.commands import (
 )
 from portal.application.devotion.results import (
     CompletionEligibilityResult,
+    DailyDevotionCompletionResult,
     DailyLessonScheduleRangeResult,
     DailyLessonScheduleResult,
     DevotionDetailResult,
@@ -42,6 +47,8 @@ from portal.serializers.admin.v1.devotion import (
 from portal.serializers.apis.v1.devotion import (
     AnonymousDailyLessonResponse,
     CompletionEligibilityResponse,
+    DailyDevotionCompletionRequest,
+    DailyDevotionCompletionResponse,
     DailyLessonResponse,
     EncounterResponse,
     LessonNoteResponse,
@@ -90,6 +97,18 @@ def lesson_note_to_api(result: LessonNote) -> LessonNoteResponse:
 
 def upsert_lesson_note_to_command(model: LessonNoteUpsertRequest) -> UpsertLessonNoteCommand:
     return UpsertLessonNoteCommand(date=model.date, body=model.body, reflects=model.reflects)
+
+
+def complete_daily_devotion_to_command(lesson_date: date, model: DailyDevotionCompletionRequest) -> CompleteDailyDevotionCommand:
+    return CompleteDailyDevotionCommand(
+        date=lesson_date, body=model.body, answers=[ReflectionAnswerCommand(question_id=answer.question_id, answer=answer.answer) for answer in model.answers]
+    )
+
+
+def daily_devotion_completion_to_api(result: DailyDevotionCompletionResult) -> DailyDevotionCompletionResponse:
+    return DailyDevotionCompletionResponse(
+        note=lesson_note_to_api(result.note), encounter=encounter_result_to_api(result.encounter), already_completed=result.already_completed
+    )
 
 
 def rhythm_result_to_api(result: RhythmResult) -> RhythmResponse:

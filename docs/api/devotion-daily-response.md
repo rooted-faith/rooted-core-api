@@ -1,6 +1,6 @@
 # Daily devotion response: HTTP contract
 
-Contract for the signed-in End user's single private saved response to a Daily lesson date (**每日靈修**; ROO-240, parent ROO-238). Design decisions live in [ADR 0013](../adr/0013-verify-write-local-date-from-timezone-header.md), [ADR 0018](../adr/0018-diary-and-daily-devotion-response-boundary.md), and [ADR 0019](../adr/0019-normalize-reflection-questions-translations-and-answers.md).
+Contract for the signed-in End user's single private saved response to a Daily lesson date (**每日靈修**; ROO-240, parent ROO-238), and for completing it together with its Encounter day (ROO-453). Design decisions live in [ADR 0013](../adr/0013-verify-write-local-date-from-timezone-header.md), [ADR 0018](../adr/0018-diary-and-daily-devotion-response-boundary.md), and [ADR 0019](../adr/0019-normalize-reflection-questions-translations-and-answers.md).
 
 All daily-response routes require a signed-in End user (`Authorization: Bearer …`). Responses are camelCase JSON with no `data` wrapper.
 
@@ -11,7 +11,7 @@ All daily-response routes require a signed-in End user (`Authorization: Bearer �
 - **One canonical record per End user and date.** Writing is bound to `(user_id, date)`, not to a pooled `devotions` content row. Repeated saves on the same day update `body`, the answers, and `updatedAt` in place while keeping the same `id` and `createdAt`. Today (`GET /api/v1/devotion/today`, `GET /api/v1/devotion/lessons/{date}`), direct response reads (`GET /api/v1/devotion/notes/{date}`), Journal detail (rendered similarly to Today's saved devotion result), and Journey review all read this same canonical record.
 - **Current local date only for writes.** `PUT /api/v1/devotion/notes` and the two edit routes require `X-Timezone` containing a valid IANA time zone name (for example `America/Toronto` or `Asia/Taipei`). The server converts its current UTC instant into `X-Timezone` and accepts the write only when `date` equals that local calendar date. Missing or invalid `X-Timezone` returns `400 INVALID_TIME_ZONE`. Past dates, future dates, and saves that cross midnight return `400 LESSON_NOTE_DATE_NOT_TODAY` without mutating stored data.
 - **Historical responses are read-only; no individual deletion.** Past responses remain readable via `GET /api/v1/devotion/notes/{date}` and `GET /api/v1/devotion/lessons/{date}`. No `DELETE` route is exposed for daily responses (including today's): `DELETE /api/v1/devotion/notes` and `DELETE /api/v1/devotion/notes/{date}` return `405 Method Not Allowed`. Because all reflection answers are required on every save, blank replacement cannot act as an undocumented deletion path. Whole-account deletion (`DELETE /api/v1/users/me`) removes all rows in `devotion.lesson_notes` via `ON DELETE CASCADE`.
-- **Independent of Encounter day.** Writing a daily response is optional and never gates `POST /api/v1/devotion/encounters`. Saving a response does not record an Encounter day. This describes the two existing write APIs, which stay as they are until the atomic completion of [ADR 0020](../adr/0020-atomic-daily-devotion-completion.md) replaces them.
+- **Completion saves both, the legacy writes neither.** `POST /api/v1/devotion/lessons/{date}/complete` saves the response and credits the Encounter day in one transaction ([ADR 0020](../adr/0020-atomic-daily-devotion-completion.md)). The two existing write APIs stay independent until clients have switched: `PUT /api/v1/devotion/notes` does not record an Encounter day, and a response is never required for `POST /api/v1/devotion/encounters`.
 - **Private to the author.** Every read and write is scoped to the authenticated caller's End user. `devotion.lesson_notes` and `devotion.reflection_answers` are never exposed in Fellowship queries, group analytics, or exports. The devotion routes log only route metadata, never bodies.
 
 ## Routes
@@ -103,6 +103,48 @@ Request body:
 
 Edits of different answers and of the note can run at the same time without overwriting each other.
 
+### Complete a Daily devotion
+
+```
+POST /api/v1/devotion/lessons/{date}/complete
+X-Timezone: America/Toronto
+```
+
+Saves the response and credits the Encounter day for `date` together: both are committed, or neither.
+
+Request body:
+
+```json
+{
+  "answers": [
+    { "question_id": "0193…a1", "answer": "Answer to question 1" },
+    { "question_id": "0193…a2", "answer": "Answer to question 2" }
+  ],
+  "body": "Optional free notes."
+}
+```
+
+- `answers`: exactly one non-blank answer for each `id` in the lesson's `questions`, in any order. Answers are trimmed. Send the same `Accept-Language` as the lesson read, because the set of questions is taken in that locale.
+- `body`: optional (`string | null`). Trimmed; empty or whitespace-only becomes `null`.
+- Unknown fields are forbidden (`422`).
+
+Response `200`:
+
+```json
+{
+  "note": { "id": "0193…", "date": "2026-09-09", "body": "Optional free notes.", "reflects": ["…", "…"], "answers": [{ "questionId": "0193…a1", "answer": "…" }], "createdAt": "…", "updatedAt": "…" },
+  "encounter": { "date": "2026-09-09", "currentStreak": 3, "longestStreak": 5, "welcomeBack": false, "message": "今日已與主相遇" },
+  "alreadyCompleted": false
+}
+```
+
+- **When.** `date` must be eligible, as `completion-eligibility` below decides: the current local date in `X-Timezone`, or yesterday before the deadline of a start recorded before midnight. A completion during the Grace period credits `date`, not the day it arrives.
+- **Replay.** A date that already has both a response and an Encounter day is complete. Completing it again, for example after a lost response, returns `200` with `alreadyCompleted: true` and the stored response and streak, and writes nothing. Edits saved since are kept, and the day is not credited twice. This holds after the deadline too, so a client can always reconcile an uncertain completion. The answers are not validated on replay.
+- **Existing writes from the legacy APIs.** If the date has an Encounter day but no response, the completion saves the response and keeps the existing credit. If it has a response but no Encounter day, the completion replaces that response with the submitted one and credits the day. Both return `alreadyCompleted: false`.
+- **Streak.** `currentStreak` and `longestStreak` are counted from all Encounter days, so a late completion for yesterday joins an Encounter day already recorded for today. `currentStreak` is validated against the current local date in `X-Timezone`. `welcomeBack` is `true` when the previous Encounter day before `date` is older than the day before `date`.
+- **Concurrency.** Completions and legacy Encounter writes of one reader take turns. Of several identical completions sent at once, one saves and the others return `alreadyCompleted: true`.
+- Checks run in this order: `X-Timezone`, replay, eligibility, scheduled questions, answers.
+
 ### Read the caller's daily devotion response by date
 
 ```
@@ -153,7 +195,7 @@ Response `200`:
 | Any other date, without a recorded start or from the deadline on | `eligible: false`, `expiresAt: null` |
 | Any other date that may still be before its deadline in some time zone, while Redis is unavailable | `503 START_EVIDENCE_UNAVAILABLE`: undecided, retry |
 
-This answers only whether time allows a first completion. It does not check that a lesson is scheduled or that a response already exists, and it never makes a saved response from an earlier date editable. `PUT /api/v1/devotion/notes` and `POST /api/v1/devotion/encounters` are unchanged: they accept the current local date only.
+This answers only whether time allows a first completion. It does not check that a lesson is scheduled or that a response already exists, and it never makes a saved response from an earlier date editable. `POST …/complete` applies the same rule. `PUT /api/v1/devotion/notes` and `POST /api/v1/devotion/encounters` are unchanged: they accept the current local date only.
 
 ### Embedded response on Daily lesson reads
 
@@ -185,15 +227,18 @@ The standard error envelope: `{"detail": "…", "error_code": "…"}`.
 | --- | --- | --- |
 | 400 | `INVALID_TIME_ZONE` | Missing or invalid IANA `X-Timezone` header on any route above that requires it |
 | 400 | `LESSON_NOTE_DATE_NOT_TODAY` | Request `date` does not equal the server's current date in `X-Timezone` (past, future, or after midnight) |
-| 400 | `LESSON_NOTE_REFLECTS_INCOMPLETE` | `reflects` is empty, contains any null/blank answer, or does not match the scheduled Daily lesson's reflection prompt count; or an edited `answer` is null/blank |
+| 400 | `LESSON_NOTE_REFLECTS_INCOMPLETE` | `reflects` is empty, contains any null/blank answer, or does not match the scheduled Daily lesson's reflection prompt count; or an edited `answer` is null/blank; on `…/complete`, a question has no answer or a blank one |
+| 400 | `REFLECTION_ANSWERS_MISMATCH` | On `…/complete`, `answers` names a question twice or a question that is not in the lesson |
+| 400 | `LESSON_COMPLETION_NOT_ELIGIBLE` | On `…/complete`, `date` is not eligible (future, yesterday without a start before midnight, or from the deadline on) |
 | 400 | `LESSON_START_DATE_NOT_TODAY` | `date` on `POST /api/v1/devotion/lessons/{date}/start` is not the current local date in `X-Timezone` |
 | 401 | — | Missing/invalid bearer token or credential has no End user |
+| 404 | `DATE_NOT_SCHEDULED` | On `…/complete`, no ready Daily lesson with Reflection questions is scheduled for `date` |
 | 404 | `LESSON_NOTE_NOT_FOUND` | Caller has no saved response for `{date}` on `GET /api/v1/devotion/notes/{date}` or on an edit route |
 | 404 | `REFLECTION_ANSWER_NOT_FOUND` | The caller's response on `date` has no answer to `question_id` |
 | 404 | `REFLECTION_QUESTION_NOT_IN_LESSON` | `question_id` on `PUT /api/v1/devotion/notes/{date}/answers/{question_id}` is not a question of the lesson scheduled on `date` |
 | 405 | — | Unsupported method such as `DELETE /api/v1/devotion/notes` or `DELETE /api/v1/devotion/notes/{date}` |
 | 422 | — | Invalid JSON shape, missing `date`, or forbidden extra fields |
-| 503 | `START_EVIDENCE_UNAVAILABLE` | Redis cannot record or read start evidence; retry |
+| 503 | `START_EVIDENCE_UNAVAILABLE` | Redis cannot record or read start evidence; retry. Completion of the current local date never needs Redis |
 
 ## Schema and migration notes
 

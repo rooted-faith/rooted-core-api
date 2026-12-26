@@ -83,6 +83,26 @@ class EncounterResponse(BaseModel):
     message: str
 
 
+class ReflectionAnswerRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    question_id: UUID
+    answer: str | None = None
+
+
+class DailyDevotionCompletionRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    body: str | None = None
+    answers: list[ReflectionAnswerRequest] = Field(default_factory=list)
+
+
+class DailyDevotionCompletionResponse(BaseModel):
+    note: LessonNoteResponse
+    encounter: EncounterResponse
+    already_completed: bool = Field(serialization_alias="alreadyCompleted")
+
+
 class LessonStartResponse(BaseModel):
     date: date
     time_zone: str = Field(serialization_alias="timeZone")

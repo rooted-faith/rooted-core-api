@@ -22,6 +22,7 @@ from portal.infrastructure.persistence.repositories.devotion.reflection_expressi
 from portal.libs.database import Session
 from portal.libs.database.execute_result import affected_rows
 from portal.models import (
+    AppUser,
     BibleBook,
     BibleVersion,
     Devotion,
@@ -95,6 +96,26 @@ class DevotionRepository:
             self._session.insert(EncounterDay).values(user_id=user_id, date=encounter_date).on_conflict_do_nothing(index_elements=["user_id", "date"]).execute()
         )
         return status == "INSERT 0 1"
+
+    async def lock_encounter_writes(self, user_id: UUID) -> None:
+        # execute() opens the transaction, so the lock lasts until the request commits. NO KEY UPDATE still lets rows that
+        # reference the reader be inserted elsewhere.
+        await self._session.execute(sa.select(AppUser.id).where(AppUser.id == user_id).with_for_update(key_share=True))
+
+    async def encounter_day_exists(self, user_id: UUID, encounter_date: date) -> bool:
+        encounter_id = await self._session.select(EncounterDay.id).where(EncounterDay.user_id == user_id).where(EncounterDay.date == encounter_date).fetchval()
+        return encounter_id is not None
+
+    async def get_previous_encounter_date(self, user_id: UUID, before: date) -> date | None:
+        # fetchval and fetchvals return dates as ISO text.
+        previous = (
+            await self._session.select(sa.func.max(EncounterDay.date)).where(EncounterDay.user_id == user_id).where(EncounterDay.date < before).fetchval()
+        )
+        return date.fromisoformat(previous) if previous else None
+
+    async def list_encounter_dates(self, user_id: UUID) -> list[date]:
+        dates = await self._session.select(EncounterDay.date).where(EncounterDay.user_id == user_id).order_by(EncounterDay.date).fetchvals()
+        return [date.fromisoformat(value) for value in dates]
 
     async def get_encounter_streak(self, user_id: UUID) -> EncounterStreak | None:
         return await (

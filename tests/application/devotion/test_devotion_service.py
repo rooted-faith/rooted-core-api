@@ -35,6 +35,9 @@ class StubDevotionRepository:
     async def daily_lesson_exists(self, lesson_date):
         return self.scheduled
 
+    async def lock_encounter_writes(self, user_id):
+        return None
+
     async def insert_encounter_day(self, user_id, encounter_date):
         self.inserted_dates.append(encounter_date)
         return self.inserted

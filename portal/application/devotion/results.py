@@ -4,6 +4,7 @@ from uuid import UUID
 from pydantic import BaseModel, Field
 
 from portal.domain.devotion.constants import DevotionStatus
+from portal.domain.devotion.entities import LessonNote
 
 
 class EncounterResult(BaseModel):
@@ -12,6 +13,14 @@ class EncounterResult(BaseModel):
     longest_streak: int
     welcome_back: bool
     message: str = "今日已與主相遇"
+
+
+class DailyDevotionCompletionResult(BaseModel):
+    """`already_completed` means the date was complete before this request, which then changed nothing."""
+
+    note: LessonNote
+    encounter: EncounterResult
+    already_completed: bool
 
 
 class RhythmResult(BaseModel):
