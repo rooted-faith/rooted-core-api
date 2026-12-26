@@ -95,7 +95,7 @@ class DevotionService:
 
     @staticmethod
     def _to_detail_result(devotion: Devotion) -> DevotionDetailResult:
-        return DevotionDetailResult.model_validate(devotion)
+        return DevotionDetailResult.model_validate(devotion, from_attributes=True)
 
     async def _get_devotion_or_raise(self, devotion_id: UUID) -> Devotion:
         devotion = await self._repository.get_devotion(devotion_id)
@@ -139,7 +139,7 @@ class DevotionService:
         devotion = await self._get_devotion_or_raise(devotion_id)
         for translation in devotion.translations:
             if translation.locale_id == locale.id:
-                return DevotionTranslationResult.model_validate(translation)
+                return DevotionTranslationResult.model_validate(translation, from_attributes=True)
         raise NotFoundException(detail="Devotion translation not found", error_code=DevotionErrorCode.TRANSLATION_NOT_FOUND)
 
     @distributed_trace()
@@ -178,7 +178,7 @@ class DevotionService:
             page_size=query.page_size,
             total=total,
             total_pages=(total + query.page_size - 1) // query.page_size,
-            items=[DevotionDetailResult.model_validate(item) for item in items],
+            items=[DevotionDetailResult.model_validate(item, from_attributes=True) for item in items],
         )
 
     @staticmethod

@@ -94,11 +94,11 @@ def devotion_pages_query_to_command(model: AdminDevotionQuery) -> DevotionPagesQ
 
 
 def devotion_translation_to_api(result: DevotionTranslationResult) -> AdminDevotionTranslation:
-    return AdminDevotionTranslation.model_validate(result)
+    return AdminDevotionTranslation.model_validate(result, from_attributes=True)
 
 
 def devotion_item_to_api(result: DevotionListItemResult) -> AdminDevotionItem:
-    return AdminDevotionItem.model_validate(result)
+    return AdminDevotionItem.model_validate(result, from_attributes=True)
 
 
 def devotion_detail_to_api(result: DevotionDetailResult) -> AdminDevotionDetail:
@@ -130,7 +130,7 @@ def daily_lesson_schedule_query_to_command(model: AdminDailyLessonScheduleQuery)
 
 
 def daily_lesson_schedule_to_api(result: DailyLessonScheduleResult) -> AdminDailyLessonScheduleItem:
-    return AdminDailyLessonScheduleItem.model_validate(result)
+    return AdminDailyLessonScheduleItem.model_validate(result, from_attributes=True)
 
 
 def daily_lesson_schedule_range_to_api(result: DailyLessonScheduleRangeResult) -> AdminDailyLessonScheduleRange:

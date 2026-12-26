@@ -1,10 +1,19 @@
+from datetime import date
 from uuid import UUID, uuid4
 
 import pytest
 
+from portal.application.devotion.commands import (
+    CreateDevotionCommand,
+    DailyLessonScheduleQuery,
+    DevotionPagesQuery,
+    UpdateDevotionCommand,
+    UpsertDevotionTranslationCommand,
+)
 from portal.application.devotion.devotion_service import DevotionService
-from portal.application.devotion.results import DevotionDetailResult
+from portal.application.devotion.mappers import daily_lesson_schedule_range_to_api, devotion_detail_to_api, devotion_page_to_api, devotion_translation_to_api
 from portal.domain.devotion.constants import DevotionErrorCode, DevotionStatus
+from portal.domain.devotion.entities import DailyLessonSchedule, Devotion, DevotionTranslation
 from portal.domain.locale.entities import Locale
 from portal.exceptions.responses import ConflictErrorException, NotFoundException
 
@@ -17,7 +26,7 @@ class StubAuthoringDevotionRepository:
         self.status = DevotionStatus.DRAFT
 
     async def get_devotion(self, devotion_id: UUID):
-        return DevotionDetailResult(id=devotion_id, passage_start="JHN.3.16", passage_end="JHN.3.16", status=self.status)
+        return Devotion(id=devotion_id, passage_start="JHN.3.16", passage_end="JHN.3.16", status=self.status)
 
     async def list_active_locales(self):
         return self.active_locales
@@ -38,7 +47,7 @@ class StubDeletableDevotionRepository:
     async def get_devotion(self, devotion_id: UUID):
         if self.deleted:
             return None
-        return DevotionDetailResult(id=devotion_id, passage_start="JHN.3.16", passage_end="JHN.3.16", status=DevotionStatus.DRAFT)
+        return Devotion(id=devotion_id, passage_start="JHN.3.16", passage_end="JHN.3.16", status=DevotionStatus.DRAFT)
 
     async def is_devotion_scheduled(self, devotion_id: UUID):
         return self.scheduled
@@ -46,6 +55,38 @@ class StubDeletableDevotionRepository:
     async def delete_devotion(self, devotion_id: UUID):
         self.deleted = True
         return 1
+
+
+class InMemoryDevotionRepository:
+    """Stores domain entities, like the PostgreSQL repository returns."""
+
+    def __init__(self, active_locale: Locale):
+        self.active_locale = active_locale
+        self.devotions: dict[UUID, Devotion] = {}
+        self.schedules: list[DailyLessonSchedule] = []
+
+    async def insert_devotion(self, devotion_id: UUID, passage_start: str, passage_end: str):
+        self.devotions[devotion_id] = Devotion(id=devotion_id, passage_start=passage_start, passage_end=passage_end, status=DevotionStatus.DRAFT)
+
+    async def update_devotion(self, devotion_id: UUID, passage_start: str, passage_end: str):
+        self.devotions[devotion_id] = self.devotions[devotion_id].model_copy(update={"passage_start": passage_start, "passage_end": passage_end})
+        return 1
+
+    async def get_devotion(self, devotion_id: UUID):
+        return self.devotions.get(devotion_id)
+
+    async def resolve_locale(self, locale_code: str):
+        return self.active_locale if locale_code == self.active_locale.code else None
+
+    async def upsert_translation(self, devotion_id: UUID, locale_id: UUID, reflect: list[str], apply: str, pray: str):
+        translation = DevotionTranslation(locale_id=locale_id, locale_code=self.active_locale.code, reflect=reflect, apply=apply, pray=pray)
+        self.devotions[devotion_id] = self.devotions[devotion_id].model_copy(update={"translations": [translation]})
+
+    async def fetch_devotion_pages(self, page: int, page_size: int, status: DevotionStatus | None, missing_locale_id: UUID | None):
+        return list(self.devotions.values()), len(self.devotions)
+
+    async def list_daily_lesson_schedules(self, from_date: date, to_date: date):
+        return self.schedules
 
 
 def locale(identifier: str, language_code: str) -> Locale:
@@ -117,3 +158,37 @@ async def test_delete_devotion_rejects_a_scheduled_devotion():
         await service.delete_devotion(repository.devotion_id)
 
     assert error.value.error_code == DevotionErrorCode.DEVOTION_SCHEDULED
+
+
+@pytest.mark.asyncio
+async def test_authoring_reads_and_writes_reach_the_admin_api_shape():
+    english = locale("11111111-1111-1111-1111-111111111111", "en")
+    repository = InMemoryDevotionRepository(english)
+    service = DevotionService(repository, None)
+
+    created = devotion_detail_to_api(await service.create_devotion(CreateDevotionCommand(passage_start="JHN.3.16", passage_end="JHN.3.16")))
+    updated = devotion_detail_to_api(await service.update_devotion(created.id, UpdateDevotionCommand(passage_start="JHN.3.16", passage_end="JHN.3.18")))
+    translation = devotion_translation_to_api(
+        await service.upsert_devotion_translation(created.id, "en", UpsertDevotionTranslationCommand(reflect=["One?", "Two?"], apply="Apply", pray="Pray"))
+    )
+    detail = devotion_detail_to_api(await service.get_devotion(created.id)).model_dump(mode="json", by_alias=True)
+    page = devotion_page_to_api(await service.get_devotion_pages(DevotionPagesQuery()))
+
+    assert (updated.passage_end, updated.status) == ("JHN.3.18", "draft")
+    assert translation.reflect == ["One?", "Two?"]
+    assert detail["translations"] == [{"localeId": str(english.id), "localeCode": "en", "reflect": ["One?", "Two?"], "apply": "Apply", "pray": "Pray"}]
+    assert [item.id for item in page.items] == [created.id]
+
+
+@pytest.mark.asyncio
+async def test_schedule_range_reaches_the_admin_api_shape():
+    repository = InMemoryDevotionRepository(locale("11111111-1111-1111-1111-111111111111", "en"))
+    devotion_id = uuid4()
+    repository.schedules = [DailyLessonSchedule(date=date(2026, 9, 8), devotion_id=devotion_id)]
+
+    result = await DevotionService(repository, None).get_daily_lesson_schedule(DailyLessonScheduleQuery(from_date=date(2026, 9, 8), to_date=date(2026, 9, 9)))
+
+    assert daily_lesson_schedule_range_to_api(result).model_dump(mode="json", by_alias=True) == {
+        "items": [{"date": "2026-09-08", "devotionId": str(devotion_id)}, {"date": "2026-09-09", "devotionId": None}],
+        "scheduledThrough": "2026-09-08",
+    }
