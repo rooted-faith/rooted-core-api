@@ -111,6 +111,33 @@ async def test_saving_a_protected_devotion_without_changes_is_accepted(desk: Edi
 
 
 @pytest.mark.asyncio
+async def test_a_legacy_save_cannot_wipe_or_shift_the_wording_of_a_partly_translated_language(desk: Editor) -> None:
+    await desk.session.execute("UPDATE public.system_locale SET is_active = false WHERE language_code = 'zh' AND script_code = 'Hans'")
+    devotion_id, first = await _devotion_with_only_question_two_in(desk, "zh-Hans-CN")
+    await use(desk, devotion_id, TODAY)
+    before = (await desk.ok("GET", f"/{devotion_id}"))["questions"]
+
+    # Without Apply and Pray in this language the client has never been shown its prompts.
+    await desk.ok("PUT", f"/{devotion_id}/translations/zh-Hans-CN", {"reflect": [], "apply": "Apply", "pray": "Pray"})
+    assert (await desk.ok("GET", f"/{devotion_id}"))["questions"] == before
+    # The list does not say that its only prompt belongs to the second question.
+    await desk.ok("PUT", f"/{devotion_id}/translations/zh-Hans-CN", {"reflect": ["Second (zh-Hans-CN)"], "apply": "Apply", "pray": "Pray"})
+    assert (await desk.ok("GET", f"/{devotion_id}"))["questions"] == before
+    assert before[0]["id"] == first and len(before[0]["translations"]) == 2
+
+
+async def _devotion_with_only_question_two_in(desk: Editor, partial_locale: str) -> tuple[str, str]:
+    active = tuple(code for code in LOCALES if code != partial_locale)
+    devotion = await desk.create()
+    first, second = (question["id"] for question in devotion["questions"])
+    await desk.ok("PUT", f"/{devotion['id']}/questions/{first}", prompts("First", active))
+    await desk.ok("PUT", f"/{devotion['id']}/questions/{second}", prompts("Second"))
+    await desk.translate(devotion["id"], active)
+    await desk.ok("POST", f"/{devotion['id']}/publish")
+    return devotion["id"], first
+
+
+@pytest.mark.asyncio
 async def test_a_duplicate_of_a_protected_devotion_can_be_revised(desk: Editor) -> None:
     source = await desk.publish()
     await use(desk, source["id"], TODAY)

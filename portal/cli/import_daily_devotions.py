@@ -15,7 +15,7 @@ import click
 from portal.container import Container
 from portal.domain.devotion.constants import MAX_REFLECTION_QUESTIONS, MIN_REFLECTION_QUESTIONS, DevotionStatus
 from portal.domain.devotion.entities import ReflectionPrompt
-from portal.domain.devotion.protection import protected_through
+from portal.domain.devotion.protection import last_protected_date
 from portal.domain.locale.entities import Locale
 from portal.infrastructure.persistence.repositories.devotion.devotion_repository import DevotionRepository
 from portal.libs.logger import logger
@@ -235,10 +235,10 @@ async def import_daily_devotions(csv_path: Path | None = None, start_date: date 
         click.echo(f"Schedule conflicts: {len(conflicts)}" + (f" ({', '.join(str(d) for d in conflicts)})" if conflicts else ""))
         click.echo(f"Would create {creating} Daily lessons, replace {replacing}" if dry_run else f"Planned {creating} Daily lessons, replace {replacing}")
 
-        last_protected_date = protected_through(today)
-        protected = [str(conflict) for conflict in conflicts if conflict <= last_protected_date]
+        protected_through = last_protected_date(today)
+        protected = [str(conflict) for conflict in conflicts if conflict <= protected_through]
         if protected:
-            raise click.ClickException(f"Daily lessons scheduled through {last_protected_date} cannot be replaced: {', '.join(protected)}")
+            raise click.ClickException(f"Daily lessons scheduled through {protected_through} cannot be replaced: {', '.join(protected)}")
         if conflicts and not replace_schedule:
             raise click.ClickException("Daily lesson schedules already exist for the conflicting dates above; rerun with --replace-schedule to replace them")
         if dry_run:

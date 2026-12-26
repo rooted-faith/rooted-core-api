@@ -1,4 +1,4 @@
-from datetime import date
+from datetime import date, datetime, timezone
 from uuid import UUID, uuid4
 
 import pytest
@@ -7,6 +7,9 @@ from portal.application.devotion.commands import (
     CreateDevotionCommand,
     DailyLessonScheduleQuery,
     DevotionPagesQuery,
+    ReflectionPromptCommand,
+    ReorderReflectionQuestionsCommand,
+    SaveReflectionQuestionCommand,
     UpdateDevotionCommand,
     UpsertDevotionTranslationCommand,
 )
@@ -102,8 +105,8 @@ class InMemoryDevotionRepository:
     async def resolve_locale(self, locale_code: str):
         return self.active_locale if locale_code == self.active_locale.code else None
 
-    async def upsert_translation(self, devotion_id: UUID, locale_id: UUID, reflect: list[str], apply: str, pray: str):
-        translation = DevotionTranslation(locale_id=locale_id, locale_code=self.active_locale.code, reflect=reflect, apply=apply, pray=pray)
+    async def upsert_translation(self, devotion_id: UUID, locale_id: UUID, reflect: list[str] | None, apply: str, pray: str):
+        translation = DevotionTranslation(locale_id=locale_id, locale_code=self.active_locale.code, reflect=reflect or [], apply=apply, pray=pray)
         self.devotions[devotion_id] = self.devotions[devotion_id].model_copy(update={"translations": [translation]})
 
     async def fetch_devotion_pages(self, page: int, page_size: int, status: DevotionStatus | None, missing_locale_id: UUID | None):
@@ -229,3 +232,31 @@ async def test_schedule_range_reaches_the_admin_api_shape():
         "items": [{"date": "2026-09-08", "devotionId": str(devotion_id)}, {"date": "2026-09-09", "devotionId": None}],
         "scheduledThrough": "2026-09-08",
     }
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("used_on", [date(2026, 9, 7), date(2026, 9, 8), date(2026, 9, 14)], ids=str)
+async def test_a_devotion_used_on_a_protected_date_keeps_its_scripture_and_questions(used_on: date):
+    english = locale("11111111-1111-1111-1111-111111111111", "en")
+    repository = InMemoryDevotionRepository(english)
+    service = DevotionService(repository, None, now_provider=lambda: datetime(2026, 9, 8, 12, tzinfo=timezone.utc))
+    created = await service.create_devotion(CreateDevotionCommand(passage_start="JHN.3.16", passage_end="JHN.3.16"))
+    first, second = (question.id for question in created.questions)
+    repository.schedules = [DailyLessonSchedule(date=used_on, devotion_id=created.id), DailyLessonSchedule(date=date(2027, 1, 1), devotion_id=created.id)]
+    wording = SaveReflectionQuestionCommand(translations=[ReflectionPromptCommand(locale_code="en", prompt="New?")])
+
+    for change in (
+        lambda: service.update_devotion(created.id, UpdateDevotionCommand(passage_start="JHN.3.16", passage_end="JHN.3.18")),
+        lambda: service.upsert_devotion_translation(created.id, "en", UpsertDevotionTranslationCommand(reflect=["New?"], apply="Apply", pray="Pray")),
+        lambda: service.add_reflection_question(created.id, wording),
+        lambda: service.update_reflection_question(created.id, first, wording),
+        lambda: service.reorder_reflection_questions(created.id, ReorderReflectionQuestionsCommand(question_ids=[second, first])),
+        lambda: service.delete_reflection_question(created.id, second),
+    ):
+        with pytest.raises(ConflictErrorException) as error:
+            await change()
+        assert error.value.error_code == DevotionErrorCode.DEVOTION_PROTECTED
+    assert await service.get_devotion(created.id) == created
+
+    saved = await service.upsert_devotion_translation(created.id, "en", UpsertDevotionTranslationCommand(apply="Apply", pray="Pray"))
+    assert (saved.apply, saved.pray) == ("Apply", "Pray")

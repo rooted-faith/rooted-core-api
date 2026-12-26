@@ -459,7 +459,7 @@ def test_today_is_the_utc_date(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) 
 
     stub = StubSession([make_locale(*spec) for spec in LOCALE_SPECS])
     monkeypatch.setattr(import_daily_devotions, "Container", lambda: StubContainer(stub))
-    monkeypatch.setattr(import_daily_devotions, "datetime", LateEveningInToronto, raising=False)
+    monkeypatch.setattr(import_daily_devotions, "datetime", LateEveningInToronto)
 
     result = run("--csv-path", str(write_csv(tmp_path, [csv_row("2026-03-01")])), "--dry-run")
 

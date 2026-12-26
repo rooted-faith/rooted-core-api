@@ -7,7 +7,7 @@ from portal.application.devotion.commands import DailyLessonScheduleQuery, Sched
 from portal.application.devotion.devotion_service import DevotionService
 from portal.domain.devotion.constants import DevotionErrorCode, DevotionStatus
 from portal.domain.devotion.entities import DailyLessonSchedule, Devotion
-from portal.exceptions.responses import ConflictErrorException
+from portal.exceptions.responses import ConflictErrorException, NotFoundException
 
 
 class StubDailyLessonScheduleRepository:
@@ -128,6 +128,43 @@ async def test_daily_lesson_schedule_changes_reject_past_dates():
             await operation()
 
         assert error.value.error_code == DevotionErrorCode.DAILY_LESSON_DATE_IN_PAST
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("days_ahead", [0, 6])
+async def test_reschedule_and_unschedule_reject_the_protected_week(days_ahead: int):
+    lesson_date = TODAY + timedelta(days=days_ahead)
+    repository = StubDailyLessonScheduleRepository(
+        devotions={OTHER_READY_DEVOTION_ID: devotion(OTHER_READY_DEVOTION_ID, DevotionStatus.READY)}, schedules={lesson_date: READY_DEVOTION_ID}
+    )
+    schedule_service = service(repository)
+
+    for operation in (
+        lambda: schedule_service.reschedule_daily_lesson(lesson_date, ScheduleDailyLessonCommand(devotion_id=OTHER_READY_DEVOTION_ID)),
+        lambda: schedule_service.unschedule_daily_lesson(lesson_date),
+    ):
+        with pytest.raises(ConflictErrorException) as error:
+            await operation()
+
+        assert error.value.error_code == DevotionErrorCode.DAILY_LESSON_DATE_PROTECTED
+    assert repository.schedules == {lesson_date: READY_DEVOTION_ID}
+
+
+@pytest.mark.asyncio
+async def test_a_daily_lesson_scheduled_during_the_protection_check_is_not_replaced_or_removed():
+    class ScheduledRightAfterTheCheck(StubDailyLessonScheduleRepository):
+        async def daily_lesson_exists(self, lesson_date: date) -> bool:
+            self.schedules[lesson_date] = READY_DEVOTION_ID
+            return False
+
+    for operation in (
+        lambda schedule_service: schedule_service.reschedule_daily_lesson(TODAY, ScheduleDailyLessonCommand(devotion_id=OTHER_READY_DEVOTION_ID)),
+        lambda schedule_service: schedule_service.unschedule_daily_lesson(TODAY),
+    ):
+        repository = ScheduledRightAfterTheCheck(devotions={OTHER_READY_DEVOTION_ID: devotion(OTHER_READY_DEVOTION_ID, DevotionStatus.READY)})
+        with pytest.raises(NotFoundException):
+            await operation(service(repository))
+        assert repository.schedules == {TODAY: READY_DEVOTION_ID}
 
 
 @pytest.mark.asyncio
