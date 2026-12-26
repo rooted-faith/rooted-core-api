@@ -433,28 +433,64 @@ class DevotionService:
     @distributed_trace()
     async def get_lesson_note(self, *, auth_user_id: UUID, note_date: date) -> LessonNote:
         end_user_id = await self._get_end_user_id(auth_user_id)
-        note = await self._repository.get_lesson_note(end_user_id, note_date)
-        if note is None:
-            raise NotFoundException(
-                detail="Daily devotion response not found for this date", error_code=DevotionErrorCode.LESSON_NOTE_NOT_FOUND, context={"date": str(note_date)}
-            )
-        return note
+        return self._lesson_note_or_raise(await self._repository.get_lesson_note(end_user_id, note_date), note_date)
 
     @distributed_trace()
     async def upsert_lesson_note(
         self, *, auth_user_id: UUID, command: UpsertLessonNoteCommand, time_zone: str | None, locale_id: UUID | None = None
     ) -> LessonNote:
-        current_local_date = self._current_local_date(time_zone)
-        if command.date != current_local_date:
-            raise BadRequestException(
-                detail="Daily devotion response must be written for the caller's current local date", error_code=DevotionErrorCode.LESSON_NOTE_DATE_NOT_TODAY
-            )
+        self._raise_unless_current_local_date(command.date, time_zone)
         question_ids = await self._repository.list_scheduled_question_ids(command.date, locale_id)
         expected_count = len(question_ids) or await self._repository.get_scheduled_reflect_count(command.date)
         cleaned_reflects = self._clean_required_reflects(command.reflects, expected_count)
         cleaned_body = self._clean_optional_body(command.body)
         end_user_id = await self._get_end_user_id(auth_user_id)
         return await self._repository.upsert_lesson_note(end_user_id, command.date, cleaned_body, cleaned_reflects, question_ids)
+
+    @distributed_trace()
+    async def update_reflection_answer(
+        self, *, auth_user_id: UUID, note_date: date, question_id: UUID, answer: str | None, time_zone: str | None
+    ) -> LessonNote:
+        self._raise_unless_current_local_date(note_date, time_zone)
+        cleaned_answer = (answer or "").strip()
+        if not cleaned_answer:
+            raise BadRequestException(detail="A Reflection answer must not be blank", error_code=DevotionErrorCode.LESSON_NOTE_REFLECTS_INCOMPLETE)
+        end_user_id = await self._get_end_user_id(auth_user_id)
+        if question_id not in await self._repository.list_scheduled_question_ids(note_date, locale_id=None):
+            raise NotFoundException(
+                detail="This Reflection question is not part of the date's Daily lesson",
+                error_code=DevotionErrorCode.REFLECTION_QUESTION_NOT_IN_LESSON,
+                context={"date": str(note_date), "question_id": str(question_id)},
+            )
+        note = self._lesson_note_or_raise(await self._repository.get_lesson_note(end_user_id, note_date), note_date)
+        # Answers kept only in the legacy JSONB copy have no question to edit; replacing one would drop the others.
+        if question_id not in {saved.question_id for saved in note.answers}:
+            raise NotFoundException(
+                detail="The response has no answer to this Reflection question",
+                error_code=DevotionErrorCode.REFLECTION_ANSWER_NOT_FOUND,
+                context={"date": str(note_date), "question_id": str(question_id)},
+            )
+        return self._lesson_note_or_raise(await self._repository.update_reflection_answer(end_user_id, note_date, question_id, cleaned_answer), note_date)
+
+    @distributed_trace()
+    async def update_lesson_note_body(self, *, auth_user_id: UUID, note_date: date, body: str | None, time_zone: str | None) -> LessonNote:
+        self._raise_unless_current_local_date(note_date, time_zone)
+        end_user_id = await self._get_end_user_id(auth_user_id)
+        return self._lesson_note_or_raise(await self._repository.update_lesson_note_body(end_user_id, note_date, self._clean_optional_body(body)), note_date)
+
+    def _raise_unless_current_local_date(self, note_date: date, time_zone: str | None) -> None:
+        if note_date != self._current_local_date(time_zone):
+            raise BadRequestException(
+                detail="Daily devotion response must be written for the caller's current local date", error_code=DevotionErrorCode.LESSON_NOTE_DATE_NOT_TODAY
+            )
+
+    @staticmethod
+    def _lesson_note_or_raise(note: LessonNote | None, note_date: date) -> LessonNote:
+        if note is None:
+            raise NotFoundException(
+                detail="Daily devotion response not found for this date", error_code=DevotionErrorCode.LESSON_NOTE_NOT_FOUND, context={"date": str(note_date)}
+            )
+        return note
 
     def _current_local_date(self, time_zone: str | None) -> date:
         try:

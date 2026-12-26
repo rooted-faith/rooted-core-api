@@ -63,6 +63,7 @@ class World:
         self.reader: UUID | None = None
         self.locale_code = "en"
         self.today = DAY
+        self.now: datetime | None = None
 
     async def add_reader(self) -> UUID:
         auth_user_id = await self.session.fetchval(
@@ -137,7 +138,7 @@ async def world(monkeypatch, rolled_back_db_session) -> AsyncIterator[World]:  #
             version_id,
         )
 
-    now: Callable[[], datetime] = lambda: datetime(built.today.year, built.today.month, built.today.day, 12, tzinfo=timezone.utc)
+    now: Callable[[], datetime] = lambda: built.now or datetime(built.today.year, built.today.month, built.today.day, 12, tzinfo=timezone.utc)
     end_users = EndUserRepository(session)
     service = DevotionService(repository, end_users, now_provider=now, bible_service=JohnThree())
     container = Container()

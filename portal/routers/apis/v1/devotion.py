@@ -1,4 +1,5 @@
 from datetime import date
+from uuid import UUID
 
 from dependency_injector.wiring import Provide, inject
 from fastapi import Depends, Path, Query
@@ -27,9 +28,11 @@ from portal.serializers.apis.v1.devotion import (
     DailyLessonResponse,
     EncounterRequest,
     EncounterResponse,
+    LessonNoteBodyUpdateRequest,
     LessonNoteResponse,
     LessonNoteUpsertRequest,
     LessonStartResponse,
+    ReflectionAnswerUpdateRequest,
     RhythmResponse,
 )
 
@@ -184,6 +187,47 @@ async def upsert_lesson_note(
     result = await devotion_service.upsert_lesson_note(
         auth_user_id=_auth_user_id(), command=upsert_lesson_note_to_command(request), time_zone=_time_zone(), locale_id=get_resolved_locale_id()
     )
+    return lesson_note_to_api(result)
+
+
+@router.put(
+    path="/notes/{date}/answers/{question_id}",
+    require_auth=True,
+    optional_auth=False,
+    response_model=LessonNoteResponse,
+    response_model_by_alias=True,
+    status_code=status.HTTP_200_OK,
+    operation_id="update_reflection_answer",
+    summary="Replace one Reflection answer of today's daily devotion response",
+)
+@inject
+async def update_reflection_answer(
+    request: ReflectionAnswerUpdateRequest,
+    date_: date = Path(alias="date"),
+    question_id: UUID = Path(),
+    devotion_service: DevotionService = Depends(Provide[Container.devotion_service]),
+) -> LessonNoteResponse:
+    result = await devotion_service.update_reflection_answer(
+        auth_user_id=_auth_user_id(), note_date=date_, question_id=question_id, answer=request.answer, time_zone=_time_zone()
+    )
+    return lesson_note_to_api(result)
+
+
+@router.put(
+    path="/notes/{date}/body",
+    require_auth=True,
+    optional_auth=False,
+    response_model=LessonNoteResponse,
+    response_model_by_alias=True,
+    status_code=status.HTTP_200_OK,
+    operation_id="update_lesson_note_body",
+    summary="Add, replace, or clear the optional note of today's daily devotion response",
+)
+@inject
+async def update_lesson_note_body(
+    request: LessonNoteBodyUpdateRequest, date_: date = Path(alias="date"), devotion_service: DevotionService = Depends(Provide[Container.devotion_service])
+) -> LessonNoteResponse:
+    result = await devotion_service.update_lesson_note_body(auth_user_id=_auth_user_id(), note_date=date_, body=request.body, time_zone=_time_zone())
     return lesson_note_to_api(result)
 
 
