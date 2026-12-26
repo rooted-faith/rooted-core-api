@@ -20,7 +20,7 @@ Source of truth for product scope: `rooted-docs/docs/product/prd.md` (v1.0). Thi
 ### Devotion
 
 **Devotion (靈修篇章)**:
-One authored piece of devotional content in the editorial pool: a Scripture **verse** reference plus reflection prompts, today's application, and prayer. Written by Rooted staff, versioned through `draft` → `ready`, and only becomes a **Daily lesson** once scheduled onto a date. Exists independently of any date — an unscheduled Devotion is real content, just not yet anyone's day. Its authored text lives in per-locale **Devotion translation** rows; a Devotion cannot reach `ready` until every locale active in the system locale catalog is filled.
+An authored Scripture reference, one to three **Reflection questions**, an application, and a prayer. A Devotion becomes ready when all active languages are complete. Scheduling a ready Devotion for a date makes it a **Daily lesson**.
 _Avoid_: calling an unscheduled piece a "daily lesson", storing the Scripture text on it (it holds a **Passage** reference; the text comes from the reader's **Bible version**), one row carrying all locales in JSONB, a hardcoded list of supported languages
 
 **Daily lesson (日課)**:
@@ -28,11 +28,20 @@ A **Devotion** scheduled onto one calendar date — what the End user meets when
 _Avoid_: generic "content item", feed post, "day N of a series", letting the client pick the day's lesson, auto-filling an unscheduled date from the pool
 
 **Devotion translation**:
-The authored text of one **Devotion** in one locale — reflection prompts, today's application, prayer. One row per locale, never one row carrying all locales. Every locale marked active in the system locale catalog must have a row before the Devotion can reach `ready`, so a reader is never served a half-translated day. No locale is privileged as a base — that idea only existed to name a fallback target, and there is no fallback. Does **not** carry Scripture text — that comes from the reader's **Bible version**.
+The application and prayer of a **Devotion** in one language. Each **Reflection question** has its own translation in that language. Readers receive the complete lesson in their language, with Scripture from their selected **Bible version**.
 _Avoid_: JSONB multi-locale columns, falling back to another locale at read time, treating a missing translation as a runtime concern rather than a publishing gate, hardcoding the language list in devotion code, hanging the rule on the catalog's `is_default` flag (it governs unrelated admin-console behaviour)
 
+**Reflection question (反思問題)**:
+One ordered prompt belonging to a **Devotion**. Its translations express the same question across languages.
+
+**Reflection answer (反思回答)**:
+A reader’s private answer to one **Reflection question** for a specific **Daily lesson** date.
+
+**Grace period (跨日寬限期)**:
+A reader who started before local midnight may finish that lesson until 00:30 in the starting time zone. The original lesson date receives credit. This window excludes new starts for yesterday and edits to completed responses.
+
 **Encounter day (相遇日)**:
-A record that an End user met God through the **Daily lesson** on one calendar date — one row per user per date. Sign-in required, and recordable **only for the End user's own current local date** (BR-02): there is no backfilling a missed day. Marks spiritual rhythm, never gamified points exposed to others.
+A signed-in reader’s personal record of completing a **Daily devotion response** for one lesson date. Each date counts once toward the reader’s spiritual rhythm, including a completion during the **Grace period**.
 _Avoid_: Amen (the word is a response of assent, not a completion; product copy now says 「今日已與主相遇」), Walk day (「同行」 already names the shepherd's pastoral view), check-in, backfill/make-up days, publicly comparable streaks
 
 **Encounter streak**:
@@ -40,7 +49,7 @@ How many consecutive dates an End user has an **Encounter day** for, shown only 
 _Avoid_: trusting a stored current-streak value without date validation, exposing either number to other members, "streak broken" copy
 
 **Daily devotion response (每日靈修; legacy term: Lesson note)**:
-A signed-in End user's single optional private saved response to the **Daily lesson** for one calendar date — required non-blank answers to every reflection prompt (`reflects`) plus optional free notes (`body`), created from Today and read again in Journal as the same record (displayed similarly to Today's saved devotion result); writing it is never required for an **Encounter day**. Only the current local date is writable, past dates cannot be backfilled or edited, and no response can be individually deleted.
+A signed-in reader’s single private response to a **Daily lesson**, created in Today and visible in Journal. Completion requires a nonblank **Reflection answer** for every question. Free notes are optional. The reader can edit the response only on its local lesson date. The **Grace period** applies to initial completion only. Individual responses cannot be deleted.
 _Avoid_: 靈修紀錄, 靈修回應 as the record name, a second Journal copy, Bible-reader notes, allowing incomplete reflection answers on save, treating account deletion as forbidden
 
 ---
