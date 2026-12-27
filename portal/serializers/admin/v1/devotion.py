@@ -35,6 +35,16 @@ class AdminReflectionQuestionSave(BaseModel):
     translations: list[AdminReflectionPromptInput] = Field(default_factory=list, description="The question's full wording; locales left out lose their prompt.")
 
 
+class AdminReflectionQuestionWordingItem(AdminReflectionQuestionSave):
+    question_id: UUID = Field(serialization_alias="questionId")
+
+
+class AdminReflectionQuestionsReword(BaseModel):
+    questions: list[AdminReflectionQuestionWordingItem] = Field(
+        min_length=1, description="Each question listed gets exactly this wording; questions left out keep theirs."
+    )
+
+
 class AdminReflectionQuestionOrder(BaseModel):
     question_ids: list[UUID] = Field(min_length=1, serialization_alias="questionIds")
 

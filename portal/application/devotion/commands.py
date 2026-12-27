@@ -33,6 +33,14 @@ class SaveReflectionQuestionCommand(BaseModel):
     translations: list[ReflectionPromptCommand] = Field(default_factory=list)
 
 
+class ReflectionQuestionWordingItem(SaveReflectionQuestionCommand):
+    question_id: UUID
+
+
+class RewordReflectionQuestionsCommand(BaseModel):
+    questions: list[ReflectionQuestionWordingItem] = Field(min_length=1)
+
+
 class ReorderReflectionQuestionsCommand(BaseModel):
     question_ids: list[UUID] = Field(min_length=1)
 

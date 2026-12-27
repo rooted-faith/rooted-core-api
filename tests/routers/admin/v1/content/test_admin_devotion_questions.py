@@ -29,6 +29,11 @@ def prompts(text: str, locales: tuple[str, ...] = LOCALES) -> dict:
     return {"translations": [{"locale_code": code, "prompt": f"{text} ({code})"} for code in locales]}
 
 
+def wording(*questions: tuple[str, str, tuple[str, ...]]) -> dict:
+    """Body for PUT …/questions/wording: (question id, text, locales) per question."""
+    return {"questions": [{"question_id": question_id, **prompts(text, locales)} for question_id, text, locales in questions]}
+
+
 class Editor:
     def __init__(self, session: Session, client: AsyncClient, permissions: _StubPermissionChecker) -> None:
         self.session = session
@@ -233,6 +238,114 @@ async def test_a_ready_devotion_only_accepts_question_edits_that_keep_it_complet
     assert ([question["id"] for question in after["questions"]], after["status"]) == ([second, first], "ready")
 
 
+NEW_LOCALE = "zh-Hans-CN"
+EARLIER_LOCALES = tuple(code for code in LOCALES if code != NEW_LOCALE)
+
+
+async def _ready_before_a_locale_was_activated(editor: Editor, question_count: int, *, apply_and_pray: bool = True) -> tuple[dict, list[str]]:
+    """A ready Devotion complete in the earlier locales; then NEW_LOCALE is activated and, by default, gets Apply and Pray."""
+    await editor.session.execute("UPDATE public.system_locale SET is_active = false WHERE language_code = 'zh' AND script_code = 'Hans'")
+    devotion = await editor.create()
+    devotion_id = devotion["id"]
+    if question_count == 3:
+        await editor.ok("POST", f"/{devotion_id}/questions", prompts("Third", EARLIER_LOCALES))
+    question_ids = [question["id"] for question in (await editor.ok("GET", f"/{devotion_id}"))["questions"]]
+    for index, question_id in enumerate(question_ids, 1):
+        await editor.ok("PUT", f"/{devotion_id}/questions/{question_id}", prompts(f"Q{index}", EARLIER_LOCALES))
+    await editor.translate(devotion_id, EARLIER_LOCALES)
+    await editor.ok("POST", f"/{devotion_id}/publish")
+    await editor.session.execute("UPDATE public.system_locale SET is_active = true WHERE language_code = 'zh' AND script_code = 'Hans'")
+    if apply_and_pray:
+        await editor.translate(devotion_id, (NEW_LOCALE,))
+    return await editor.ok("GET", f"/{devotion_id}"), question_ids
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("question_count", [2, 3])
+async def test_a_ready_devotion_gains_a_newly_activated_locale_in_one_request(editor: Editor, question_count: int) -> None:
+    devotion, question_ids = await _ready_before_a_locale_was_activated(editor, question_count)
+    devotion_id = devotion["id"]
+    note_id = await editor.answer(question_ids[0])
+
+    one_at_a_time = await editor.call("PUT", f"/{devotion_id}/questions/{question_ids[0]}", prompts("Q1"))
+    assert (one_at_a_time.status_code, one_at_a_time.json()["error_code"]) == (409, "TRANSLATIONS_INCOMPLETE")
+
+    saved = await editor.ok(
+        "PUT", f"/{devotion_id}/questions/wording", wording(*((question_id, f"Q{index}", LOCALES) for index, question_id in enumerate(question_ids, 1)))
+    )
+
+    assert (saved["status"], [question["id"] for question in saved["questions"]]) == ("ready", question_ids)
+    assert _summary(saved) == [(index, [(code, f"Q{index} ({code})") for code in LOCALES]) for index in range(1, question_count + 1)]
+    assert await editor.ok("GET", f"/{devotion_id}") == saved
+    assert await editor.session.fetchval("SELECT count(*) FROM devotion.reflection_answers WHERE lesson_note_id = $1", note_id) == 1
+
+
+@pytest.mark.asyncio
+async def test_a_wording_request_that_leaves_a_ready_devotion_incomplete_changes_nothing(editor: Editor) -> None:
+    devotion, (first, second) = await _ready_before_a_locale_was_activated(editor, 2)
+    devotion_id = devotion["id"]
+
+    rejected = await editor.call("PUT", f"/{devotion_id}/questions/wording", wording((first, "New Q1", LOCALES), (second, "New Q2", EARLIER_LOCALES)))
+
+    assert (rejected.status_code, rejected.json()["error_code"]) == (409, "TRANSLATIONS_INCOMPLETE")
+    detail = rejected.json()["detail"]
+    assert (detail["missingLocales"], detail["questionCount"]) == ([], 2)
+    assert detail["missingPrompts"] == [{"questionId": second, "position": 2, "missingLocales": [NEW_LOCALE]}]
+    assert await editor.ok("GET", f"/{devotion_id}") == devotion
+
+
+@pytest.mark.asyncio
+async def test_a_wording_request_waits_for_apply_and_pray_in_the_new_locale(editor: Editor) -> None:
+    devotion, (first, second) = await _ready_before_a_locale_was_activated(editor, 2, apply_and_pray=False)
+    devotion_id = devotion["id"]
+
+    rejected = await editor.call("PUT", f"/{devotion_id}/questions/wording", wording((first, "Q1", LOCALES), (second, "Q2", LOCALES)))
+
+    assert (rejected.status_code, rejected.json()["error_code"]) == (409, "TRANSLATIONS_INCOMPLETE")
+    assert (rejected.json()["detail"]["missingLocales"], rejected.json()["detail"]["missingPrompts"]) == ([NEW_LOCALE], [])
+    assert await editor.ok("GET", f"/{devotion_id}") == devotion
+
+
+@pytest.mark.asyncio
+async def test_wording_several_questions_of_a_draft_leaves_the_unlisted_ones_alone(editor: Editor) -> None:
+    devotion = await editor.create()
+    devotion_id = devotion["id"]
+    first, second = (question["id"] for question in devotion["questions"])
+    third = (await editor.ok("POST", f"/{devotion_id}/questions", prompts("Third", ("en",))))["questions"][2]["id"]
+
+    saved = await editor.ok("PUT", f"/{devotion_id}/questions/wording", wording((second, "Second", ("en",)), (first, "First", ("zh-Hant-TW",))))
+
+    assert [question["id"] for question in saved["questions"]] == [first, second, third]
+    assert _summary(saved) == [(1, [("zh-Hant-TW", "First (zh-Hant-TW)")]), (2, [("en", "Second (en)")]), (3, [("en", "Third (en)")])]
+
+
+@pytest.mark.asyncio
+async def test_a_wording_request_that_does_not_match_the_devotion_changes_nothing(editor: Editor) -> None:
+    devotion = await editor.create()
+    other = await editor.create()
+    devotion_id = devotion["id"]
+    first, second = (question["id"] for question in devotion["questions"])
+    foreign = other["questions"][0]["id"]
+    path = f"/{devotion_id}/questions/wording"
+
+    async def error(body: dict) -> tuple[int, str | None]:
+        response = await editor.call("PUT", path, body)
+        return response.status_code, response.json().get("error_code")
+
+    assert await error(wording((first, "Mine", LOCALES), (foreign, "Hijack", LOCALES))) == (404, "QUESTION_NOT_FOUND")
+    assert await error(wording((first, "Once", LOCALES), (first, "Twice", LOCALES))) == (400, "DUPLICATE_QUESTION")
+    bad_locale = wording((first, "Mine", LOCALES))
+    bad_locale["questions"].append({"question_id": second, "translations": [{"locale_code": "xx", "prompt": "?"}]})
+    assert await error(bad_locale) == (404, "LOCALE_NOT_FOUND")
+    duplicate_locale = {
+        "questions": [{"question_id": second, "translations": [{"locale_code": "en", "prompt": "One"}, {"locale_code": "EN", "prompt": "Two"}]}]
+    }
+    assert await error(duplicate_locale) == (400, "DUPLICATE_PROMPT_LOCALE")
+    assert (await editor.call("PUT", path, {"questions": []})).status_code == 422
+    assert (await editor.call("PUT", f"/{uuid4()}/questions/wording", wording((first, "Nowhere", LOCALES)))).status_code == 404
+    assert (await editor.ok("GET", f"/{devotion_id}"))["questions"] == devotion["questions"]
+
+
 @pytest.mark.asyncio
 async def test_saving_apply_and_pray_leaves_the_questions_alone(editor: Editor) -> None:
     devotion = await editor.complete()
@@ -301,6 +414,7 @@ async def test_question_management_and_duplication_need_their_permissions(editor
     writes = [
         ("POST", f"/{devotion_id}/questions", prompts("Third"), UPDATE),
         ("PUT", f"/{devotion_id}/questions/{first}", prompts("Reworded"), UPDATE),
+        ("PUT", f"/{devotion_id}/questions/wording", wording((first, "Reworded", LOCALES)), UPDATE),
         ("PUT", f"/{devotion_id}/questions/order", {"question_ids": [question["id"] for question in devotion["questions"]]}, UPDATE),
         ("DELETE", f"/{devotion_id}/questions/{first}", None, UPDATE),
         ("POST", f"/{devotion_id}/duplicate", None, CREATE),

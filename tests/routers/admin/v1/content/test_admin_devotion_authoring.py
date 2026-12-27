@@ -17,6 +17,7 @@ def test_admin_devotion_routes_require_the_matching_content_permissions():
         ("/{devotion_id}/duplicate", frozenset({"POST"})),
         ("/{devotion_id}/questions", frozenset({"POST"})),
         ("/{devotion_id}/questions/order", frozenset({"PUT"})),
+        ("/{devotion_id}/questions/wording", frozenset({"PUT"})),
         ("/{devotion_id}/questions/{question_id}", frozenset({"PUT"})),
         ("/{devotion_id}/questions/{question_id}", frozenset({"DELETE"})),
     }
@@ -31,6 +32,7 @@ def test_admin_devotion_routes_require_the_matching_content_permissions():
     for question_route in (
         ("/{devotion_id}/questions", frozenset({"POST"})),
         ("/{devotion_id}/questions/order", frozenset({"PUT"})),
+        ("/{devotion_id}/questions/wording", frozenset({"PUT"})),
         ("/{devotion_id}/questions/{question_id}", frozenset({"PUT"})),
         ("/{devotion_id}/questions/{question_id}", frozenset({"DELETE"})),
     ):
