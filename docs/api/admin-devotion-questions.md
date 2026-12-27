@@ -13,6 +13,7 @@ All routes are under `/admin/api/v1/content/devotions` and need an Admin bearer 
 - **A question's wording is replaced as a whole.** `PUT …/questions/{questionId}` sets exactly the locales sent. A locale left out loses its prompt. Prompts are trimmed; a blank prompt is rejected with `422`.
 - **Publication needs everything.** `POST …/publish` accepts only a Devotion with one to three questions, Apply and Pray in every active locale, and a nonblank prompt for every question in every active locale. Otherwise it returns `409` with every gap at once (see [Publication errors](#publication-errors)).
 - **A ready Devotion stays complete.** On a `ready` Devotion, adding, rewording, or removing a question must leave it publishable. An edit that would leave a gap returns the same `409` as publication and changes nothing. Reordering never leaves a gap.
+- **Reword several questions at once.** `PUT …/questions/wording` saves the wording of several questions in one request and checks completeness once, against the result. Use it when a ready Devotion gains a newly activated locale: with two or more questions, rewording one at a time always leaves the others without the new locale and returns `409` (ROO-463).
 - **Protected Devotions keep their Scripture and questions.** See [Protection](#protection-of-past-and-upcoming-daily-lessons).
 - **Readers' answers are kept.** A question that a reader has answered cannot be removed (`409 QUESTION_HAS_ANSWERS`).
 - **Apply and Pray without touching questions.** `PUT …/translations/{locale}` without `reflect` saves only `apply` and `pray`. Sending `reflect` keeps the legacy behaviour: the nth prompt rewords the nth question for that locale. Before ROO-449 an omitted `reflect` cleared that locale's prompts.
@@ -80,6 +81,7 @@ Prompts are listed in the locale catalog's order. A question without wording has
 | --- | --- | --- |
 | `POST /devotions/{devotionId}/questions` | `content:devotion:update` | `201` Devotion detail |
 | `PUT /devotions/{devotionId}/questions/{questionId}` | `content:devotion:update` | `200` Devotion detail |
+| `PUT /devotions/{devotionId}/questions/wording` | `content:devotion:update` | `200` Devotion detail |
 | `PUT /devotions/{devotionId}/questions/order` | `content:devotion:update` | `200` Devotion detail |
 | `DELETE /devotions/{devotionId}/questions/{questionId}` | `content:devotion:update` | `204` |
 | `POST /devotions/{devotionId}/duplicate` | `content:devotion:create` | `201` Devotion detail of the copy |
@@ -98,6 +100,37 @@ Prompts are listed in the locale catalog's order. A question without wording has
 ```
 
 `translations` may be empty or partial on a draft. Locale codes are matched without regard to case.
+
+### Reword several questions
+
+`PUT …/questions/wording` replaces the wording of every question listed, in one atomic request: either every question is saved or none is.
+
+```json
+{
+  "questions": [
+    {
+      "question_id": "0193…a1",
+      "translations": [
+        { "locale_code": "en", "prompt": "Who is God?" },
+        { "locale_code": "zh-Hans-CN", "prompt": "神是谁？" }
+      ]
+    },
+    {
+      "question_id": "0193…a2",
+      "translations": [
+        { "locale_code": "en", "prompt": "How will you respond?" },
+        { "locale_code": "zh-Hans-CN", "prompt": "你会如何回应？" }
+      ]
+    }
+  ]
+}
+```
+
+- Each listed question gets exactly its `translations`, as with `PUT …/questions/{questionId}`: a locale left out loses its prompt.
+- Questions not listed keep their wording. Question `id`s, positions, and readers' answers do not change.
+- List at least one question, each once. A question of another Devotion returns `404 QUESTION_NOT_FOUND`.
+- On a `ready` Devotion the result is checked once: a gap left anywhere returns the [publication `409`](#publication-errors) and nothing is saved. Apply and Pray in the new locale come from `PUT …/translations/{locale}`, so save them first.
+- On a protected Devotion, changing any listed wording returns `409 DEVOTION_PROTECTED`.
 
 ### Reorder questions
 
@@ -136,6 +169,7 @@ The standard error envelope: `{"detail": "…", "error_code": "…", "context": 
 | Status | `error_code` | When |
 | --- | --- | --- |
 | 400 | `DUPLICATE_PROMPT_LOCALE` | The same locale appears twice in one question's `translations` |
+| 400 | `DUPLICATE_QUESTION` | The same `question_id` appears twice in one wording request; `context.question_id` names it |
 | 400 | `QUESTION_ORDER_MISMATCH` | `question_ids` does not list every question of the Devotion exactly once; `context.question_ids` holds the current set |
 | 401 | — | Missing or invalid Admin bearer token |
 | 403 | — | The Admin lacks the route's permission |
@@ -146,7 +180,7 @@ The standard error envelope: `{"detail": "…", "error_code": "…", "context": 
 | 409 | `QUESTION_COUNT_OUT_OF_RANGE` | Adding a fourth question, removing the last one, or publishing outside one to three |
 | 409 | `QUESTION_HAS_ANSWERS` | Removing a question a reader has answered |
 | 409 | `TRANSLATIONS_INCOMPLETE` | Publishing, or editing a ready Devotion, with a missing translation or prompt |
-| 422 | — | Blank prompt, empty `question_ids`, or a malformed id |
+| 422 | — | Blank prompt, empty `question_ids` or `questions`, or a malformed id |
 
 ## Not covered yet
 

@@ -7,7 +7,9 @@ from portal.application.devotion.commands import (
     DevotionPagesQuery,
     ReflectionAnswerCommand,
     ReflectionPromptCommand,
+    ReflectionQuestionWordingItem,
     ReorderReflectionQuestionsCommand,
+    RewordReflectionQuestionsCommand,
     SaveReflectionQuestionCommand,
     ScheduleDailyLessonCommand,
     UpdateDevotionCommand,
@@ -43,6 +45,7 @@ from portal.serializers.admin.v1.devotion import (
     AdminReflectionQuestion,
     AdminReflectionQuestionOrder,
     AdminReflectionQuestionSave,
+    AdminReflectionQuestionsReword,
 )
 from portal.serializers.apis.v1.devotion import (
     AnonymousDailyLessonResponse,
@@ -130,6 +133,15 @@ def upsert_devotion_translation_to_command(model: AdminDevotionTranslationUpsert
 def save_reflection_question_to_command(model: AdminReflectionQuestionSave) -> SaveReflectionQuestionCommand:
     return SaveReflectionQuestionCommand(
         translations=[ReflectionPromptCommand(locale_code=item.locale_code, prompt=item.prompt) for item in model.translations]
+    )
+
+
+def reword_reflection_questions_to_command(model: AdminReflectionQuestionsReword) -> RewordReflectionQuestionsCommand:
+    return RewordReflectionQuestionsCommand(
+        questions=[
+            ReflectionQuestionWordingItem(question_id=item.question_id, translations=save_reflection_question_to_command(item).translations)
+            for item in model.questions
+        ]
     )
 
 

@@ -7,7 +7,7 @@ import pytest
 from httpx import Response
 
 from tests.fixtures.rolled_back_db import rolled_back_db_session  # noqa: F401 - pytest fixture
-from tests.routers.admin.v1.content.test_admin_devotion_questions import LOCALES, SCHEDULE, Editor, editor, prompts  # noqa: F401 - pytest fixture
+from tests.routers.admin.v1.content.test_admin_devotion_questions import LOCALES, SCHEDULE, Editor, editor, prompts, wording  # noqa: F401 - pytest fixture
 from tests.routers.apis.v1.test_app_support import ADMIN
 
 TODAY = date(2197, 5, 1)
@@ -50,6 +50,7 @@ def content_changes(devotion: dict) -> list[tuple[str, str, dict | None]]:
     return [
         ("PUT", "", {"passage_start": "JHN.3.16", "passage_end": "JHN.3.17"}),
         ("PUT", f"/questions/{first}", prompts("Reworded")),
+        ("PUT", "/questions/wording", wording((first, "Reworded", LOCALES), (second, "Reworded too", LOCALES))),
         ("PUT", "/translations/en", {"reflect": ["Reworded", "How will you respond? (en)"], "apply": "Apply", "pray": "Pray"}),
         ("PUT", "/questions/order", {"question_ids": [second, first]}),
         ("POST", "/questions", prompts("Third")),
@@ -105,6 +106,7 @@ async def test_saving_a_protected_devotion_without_changes_is_accepted(desk: Edi
 
     await desk.ok("PUT", f"/{devotion['id']}", {"passage_start": "JHN.3.16", "passage_end": "JHN.3.18"})
     await desk.ok("PUT", f"/{devotion['id']}/questions/{first}", prompts("Who is God?", tuple(reversed(LOCALES))))
+    await desk.ok("PUT", f"/{devotion['id']}/questions/wording", wording((second, "How will you respond?", LOCALES), (first, "Who is God?", LOCALES)))
     await desk.ok("PUT", f"/{devotion['id']}/questions/order", {"question_ids": [first, second]})
 
     assert await desk.ok("GET", f"/{devotion['id']}") == devotion

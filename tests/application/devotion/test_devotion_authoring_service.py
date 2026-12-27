@@ -8,7 +8,9 @@ from portal.application.devotion.commands import (
     DailyLessonScheduleQuery,
     DevotionPagesQuery,
     ReflectionPromptCommand,
+    ReflectionQuestionWordingItem,
     ReorderReflectionQuestionsCommand,
+    RewordReflectionQuestionsCommand,
     SaveReflectionQuestionCommand,
     UpdateDevotionCommand,
     UpsertDevotionTranslationCommand,
@@ -250,6 +252,9 @@ async def test_a_devotion_used_on_a_protected_date_keeps_its_scripture_and_quest
         lambda: service.upsert_devotion_translation(created.id, "en", UpsertDevotionTranslationCommand(reflect=["New?"], apply="Apply", pray="Pray")),
         lambda: service.add_reflection_question(created.id, wording),
         lambda: service.update_reflection_question(created.id, first, wording),
+        lambda: service.reword_reflection_questions(
+            created.id, RewordReflectionQuestionsCommand(questions=[ReflectionQuestionWordingItem(question_id=second, translations=wording.translations)])
+        ),
         lambda: service.reorder_reflection_questions(created.id, ReorderReflectionQuestionsCommand(question_ids=[second, first])),
         lambda: service.delete_reflection_question(created.id, second),
     ):

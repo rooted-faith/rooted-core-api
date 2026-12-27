@@ -14,6 +14,7 @@ from portal.application.devotion.mappers import (
     devotion_pages_query_to_command,
     devotion_translation_to_api,
     reorder_reflection_questions_to_command,
+    reword_reflection_questions_to_command,
     save_reflection_question_to_command,
     update_devotion_to_command,
     upsert_devotion_translation_to_command,
@@ -31,6 +32,7 @@ from portal.serializers.admin.v1.devotion import (
     AdminDevotionUpdate,
     AdminReflectionQuestionOrder,
     AdminReflectionQuestionSave,
+    AdminReflectionQuestionsReword,
 )
 
 router: AuthRouter = AuthRouter(is_admin=True)
@@ -122,7 +124,17 @@ async def add_reflection_question(
     return devotion_detail_to_api(await devotion_service.add_reflection_question(devotion_id, save_reflection_question_to_command(body)))
 
 
-# Declared before "/questions/{question_id}" so "order" is not read as a question id.
+# Declared before "/questions/{question_id}" so "wording" and "order" are not read as question ids.
+@router.put(
+    path="/{devotion_id}/questions/wording", response_model=AdminDevotionDetail, response_model_by_alias=True, permissions=[Permission.CONTENT_DEVOTION.modify]
+)
+@inject
+async def reword_reflection_questions(
+    devotion_id: UUID, body: AdminReflectionQuestionsReword, devotion_service: DevotionService = Depends(Provide[Container.devotion_service])
+) -> AdminDevotionDetail:
+    return devotion_detail_to_api(await devotion_service.reword_reflection_questions(devotion_id, reword_reflection_questions_to_command(body)))
+
+
 @router.put(
     path="/{devotion_id}/questions/order", response_model=AdminDevotionDetail, response_model_by_alias=True, permissions=[Permission.CONTENT_DEVOTION.modify]
 )

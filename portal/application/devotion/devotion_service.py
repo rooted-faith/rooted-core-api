@@ -11,6 +11,7 @@ from portal.application.devotion.commands import (
     DevotionPagesQuery,
     ReflectionPromptCommand,
     ReorderReflectionQuestionsCommand,
+    RewordReflectionQuestionsCommand,
     SaveReflectionQuestionCommand,
     ScheduleDailyLessonCommand,
     UpdateDevotionCommand,
@@ -281,14 +282,35 @@ class DevotionService:
     @distributed_trace()
     async def update_reflection_question(self, devotion_id: UUID, question_id: UUID, command: SaveReflectionQuestionCommand) -> DevotionDetailResult:
         devotion = await self._lock_devotion_or_raise(devotion_id)
-        current = self._find_question_or_raise(devotion, question_id)
-        prompts = await self._resolve_prompts(command.translations)
-        if {prompt.locale_id: prompt.prompt for prompt in prompts} != {prompt.locale_id: prompt.prompt for prompt in current.translations}:
-            await self._raise_if_devotion_protected(devotion_id)
-        questions = [question.model_copy(update={"translations": prompts}) if question.id == question_id else question for question in devotion.questions]
+        self._find_question_or_raise(devotion, question_id)
+        return await self._save_wording(devotion, {question_id: await self._resolve_prompts(command.translations)})
+
+    @distributed_trace()
+    async def reword_reflection_questions(self, devotion_id: UUID, command: RewordReflectionQuestionsCommand) -> DevotionDetailResult:
+        devotion = await self._lock_devotion_or_raise(devotion_id)
+        wording: dict[UUID, list[ReflectionPrompt]] = {}
+        for item in command.questions:
+            self._find_question_or_raise(devotion, item.question_id)
+            if item.question_id in wording:
+                raise BadRequestException(
+                    detail="Each question may be listed only once",
+                    error_code=DevotionErrorCode.DUPLICATE_QUESTION,
+                    context={"question_id": str(item.question_id)},
+                )
+            wording[item.question_id] = await self._resolve_prompts(item.translations)
+        return await self._save_wording(devotion, wording)
+
+    async def _save_wording(self, devotion: Devotion, wording: dict[UUID, list[ReflectionPrompt]]) -> DevotionDetailResult:
+        """Every check runs against the final wording before the first write, so a refused request changes nothing."""
+        if any(_prompt_texts(wording[question.id]) != _prompt_texts(question.translations) for question in devotion.questions if question.id in wording):
+            await self._raise_if_devotion_protected(devotion.id)
+        questions = [
+            question.model_copy(update={"translations": wording[question.id]}) if question.id in wording else question for question in devotion.questions
+        ]
         await self._raise_if_ready_and_incomplete(devotion.model_copy(update={"questions": questions}))
-        await self._repository.replace_reflection_prompts(question_id, prompts)
-        return self._to_detail_result(await self._get_devotion_or_raise(devotion_id))
+        for question_id, prompts in wording.items():
+            await self._repository.replace_reflection_prompts(question_id, prompts)
+        return self._to_detail_result(await self._get_devotion_or_raise(devotion.id))
 
     @distributed_trace()
     async def reorder_reflection_questions(self, devotion_id: UUID, command: ReorderReflectionQuestionsCommand) -> DevotionDetailResult:
@@ -593,6 +615,10 @@ class DevotionService:
         if streak.last_encounter_date in {reader_date, reader_date - timedelta(days=1)}:
             return streak.current_streak_length
         return 0
+
+
+def _prompt_texts(prompts: list[ReflectionPrompt]) -> dict[UUID, str]:
+    return {prompt.locale_id: prompt.prompt for prompt in prompts}
 
 
 def _parse_passage_id(passage_id: str) -> tuple[str, int, int]:
