@@ -434,6 +434,16 @@ class DevotionRepository:
         schedule_id = await self._session.select(DevotionDailyLessonSchedule.id).where(DevotionDailyLessonSchedule.devotion_id == devotion_id).fetchval()
         return schedule_id is not None
 
+    async def is_devotion_scheduled_through(self, devotion_id: UUID, last_date: date) -> bool:
+        schedule_id = await (
+            self._session.select(DevotionDailyLessonSchedule.id)
+            .where(DevotionDailyLessonSchedule.devotion_id == devotion_id)
+            .where(DevotionDailyLessonSchedule.date <= last_date)
+            .limit(1)
+            .fetchval()
+        )
+        return schedule_id is not None
+
     async def has_reflection_answers(self, devotion_id: UUID) -> bool:
         answer_id = await (
             self._session.select(ReflectionAnswerModel.id)

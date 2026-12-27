@@ -27,6 +27,10 @@ _Avoid_: calling an unscheduled piece a "daily lesson", storing the Scripture te
 A **Devotion** scheduled onto one calendar date — what the End user meets when they open Today. Identified by its date, not by a position in a course. The backend decides it; the End user never chooses it and the client never resolves it from a bundled catalog. A date with no scheduled Daily lesson is an operational gap that surfaces as an error, never as silently substituted content.
 _Avoid_: generic "content item", feed post, "day N of a series", letting the client pick the day's lesson, auto-filling an unscheduled date from the pool
 
+**Protected date**:
+A past date, or one of the seven dates starting today, by the UTC calendar. A **Daily lesson** already scheduled on it cannot be replaced or removed, and its **Devotion** keeps its Scripture and **Reflection questions** wherever else it is scheduled. An empty date from today on can still be filled.
+_Avoid_: the reader's local date, locking the application or prayer, treating an empty date in the window as closed
+
 **Devotion translation**:
 The application and prayer of a **Devotion** in one language. Each **Reflection question** has its own translation in that language. Readers receive the complete lesson in their language, with Scripture from their selected **Bible version**.
 _Avoid_: JSONB multi-locale columns, falling back to another locale at read time, treating a missing translation as a runtime concern rather than a publishing gate, hardcoding the language list in devotion code, hanging the rule on the catalog's `is_default` flag (it governs unrelated admin-console behaviour)

@@ -6,14 +6,16 @@ import asyncio
 import csv
 import re
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, datetime, timezone
 from pathlib import Path
-from uuid import uuid4
+from uuid import uuid4, uuid7
 
 import click
 
 from portal.container import Container
-from portal.domain.devotion.constants import DevotionStatus
+from portal.domain.devotion.constants import MAX_REFLECTION_QUESTIONS, MIN_REFLECTION_QUESTIONS, DevotionStatus
+from portal.domain.devotion.entities import ReflectionPrompt
+from portal.domain.devotion.protection import last_protected_date
 from portal.domain.locale.entities import Locale
 from portal.infrastructure.persistence.repositories.devotion.devotion_repository import DevotionRepository
 from portal.libs.logger import logger
@@ -42,9 +44,9 @@ class PlannedLesson:
     translations: dict[str, tuple[list[str], str, str]]  # locale code -> (reflect, apply, pray)
 
 
-def current_date() -> date:
-    """Host local calendar date; the CLI is content-operations, not device-date based."""
-    return date.today()
+def utc_today() -> date:
+    """The date the Admin API protects from, so the import follows the same rules on any host."""
+    return datetime.now(timezone.utc).date()
 
 
 def locale_column_suffix(locale_code: str) -> str:
@@ -152,12 +154,20 @@ def plan_lessons(csv_path: Path, locales: list[Locale], start_date: date, today:
             reflect = _parse_reflect(raw_reflect) if raw_reflect.strip() else None
             if reflect is None:
                 problems.append(f"{label}: reflect_{suffix} is blank or has an empty prompt segment")
+            elif not MIN_REFLECTION_QUESTIONS <= len(reflect) <= MAX_REFLECTION_QUESTIONS:
+                problems.append(f"{label}: reflect_{suffix} has {len(reflect)} questions (expected {MIN_REFLECTION_QUESTIONS} to {MAX_REFLECTION_QUESTIONS})")
             if not apply:
                 problems.append(f"{label}: apply_{suffix} is blank")
             if not pray:
                 problems.append(f"{label}: pray_{suffix} is blank")
             if reflect is not None and apply and pray:
                 translations[locale.code] = (reflect, apply, pray)
+
+        # The nth prompt of every language words the nth question, so the languages must agree on how many there are.
+        question_counts = {locale_column_suffix(code): len(reflect) for code, (reflect, _, _) in translations.items()}
+        if len(set(question_counts.values())) > 1:
+            counts = ", ".join(f"reflect_{suffix}: {count}" for suffix, count in question_counts.items())
+            problems.append(f"{label}: languages have different numbers of questions ({counts})")
 
         if source_date is not None and start is not None and end is not None:
             planned.append(
@@ -197,12 +207,12 @@ async def import_daily_devotions(csv_path: Path | None = None, start_date: date 
     Create ready Devotions, complete translations, and Daily lesson schedules from the CSV.
 
     :param csv_path: Source CSV (default: docs/daily_devotion.csv)
-    :param start_date: Date for the first CSV row (default: host current date)
+    :param start_date: Date for the first CSV row (default: current UTC date)
     :param dry_run: Validate and report only; never write
-    :param replace_schedule: Update conflicting Daily lesson schedules instead of aborting
+    :param replace_schedule: Update conflicting Daily lesson schedules instead of aborting; protected dates always abort
     """
     csv_path = csv_path or DEFAULT_CSV_PATH
-    today = current_date()
+    today = utc_today()
     effective_start = start_date or today
     click.echo(f"Effective start date: {effective_start}")
 
@@ -225,6 +235,10 @@ async def import_daily_devotions(csv_path: Path | None = None, start_date: date 
         click.echo(f"Schedule conflicts: {len(conflicts)}" + (f" ({', '.join(str(d) for d in conflicts)})" if conflicts else ""))
         click.echo(f"Would create {creating} Daily lessons, replace {replacing}" if dry_run else f"Planned {creating} Daily lessons, replace {replacing}")
 
+        protected_through = last_protected_date(today)
+        protected = [str(conflict) for conflict in conflicts if conflict <= protected_through]
+        if protected:
+            raise click.ClickException(f"Daily lessons scheduled through {protected_through} cannot be replaced: {', '.join(protected)}")
         if conflicts and not replace_schedule:
             raise click.ClickException("Daily lesson schedules already exist for the conflicting dates above; rerun with --replace-schedule to replace them")
         if dry_run:
@@ -252,9 +266,12 @@ async def _write_lesson(repository: DevotionRepository, locales: list[Locale], l
     try:
         devotion_id = uuid4()
         await repository.insert_devotion(devotion_id, lesson.passage_start, lesson.passage_end)
+        for wording in zip(*(lesson.translations[locale.code][0] for locale in locales), strict=True):
+            prompts = [ReflectionPrompt(locale_id=locale.id, locale_code=locale.code, prompt=prompt) for locale, prompt in zip(locales, wording)]
+            await repository.append_reflection_question(devotion_id, uuid7(), prompts)
         for locale in locales:
-            reflect, apply, pray = lesson.translations[locale.code]
-            await repository.upsert_translation(devotion_id, locale.id, reflect, apply, pray)
+            _, apply, pray = lesson.translations[locale.code]
+            await repository.upsert_translation(devotion_id, locale.id, None, apply, pray)
 
         translated = await repository.list_translation_locale_ids(devotion_id)
         missing = [locale.code for locale in locales if locale.id not in translated]

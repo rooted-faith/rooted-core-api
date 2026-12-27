@@ -31,6 +31,7 @@ from tests.fixtures.rolled_back_db import rolled_back_db_session  # noqa: F401 -
 from tests.infrastructure.persistence.db import skip_unless_reflection_questions
 
 DAY = date(2197, 5, 1)
+EDITING_TIME = datetime(2197, 4, 1, 12, tzinfo=timezone.utc)
 NEXT_WEEK = DAY + timedelta(days=7)
 LOCALES = ("en", "zh-Hant-TW", "zh-Hans-CN")
 PROMPTS = {
@@ -72,10 +73,15 @@ class World:
         await self.session.fetchval("INSERT INTO app.\"user\" (auth_user_id, created_by, updated_by) VALUES ($1, 'test', 'test') RETURNING id", auth_user_id)
         return auth_user_id
 
-    async def edit(self, method: str, path: str, body: dict | None = None) -> dict:
-        response = await self.client.request(method, f"/admin{path}", json=body)
-        assert response.status_code in {200, 201}, response.text
-        return response.json()
+    async def edit(self, method: str, path: str, body: dict | None = None) -> dict | None:
+        """Editors work before their Daily lessons become protected, whatever day the reader is on."""
+        reader_now, self.now = self.now, EDITING_TIME
+        try:
+            response = await self.client.request(method, f"/admin{path}", json=body)
+        finally:
+            self.now = reader_now
+        assert response.status_code in {200, 201, 204}, response.text
+        return response.json() if response.content else None
 
     async def translate(self, devotion_id: str, prompts: dict[str, list[str]]) -> None:
         for locale_code, reflect in prompts.items():
@@ -325,7 +331,7 @@ async def test_a_devotion_with_saved_answers_cannot_be_deleted(world: World) -> 
     devotion_id = await world.publish_devotion(DAY)
     unanswered = await world.publish_devotion()
     saved = (await world.save(["He is near", "I will call my sister"])).json()
-    await world.client.delete(f"/admin/schedule/{DAY}")
+    await world.edit("DELETE", f"/schedule/{DAY}")
 
     rejected = await world.client.delete(f"/admin/devotions/{devotion_id}")
 
